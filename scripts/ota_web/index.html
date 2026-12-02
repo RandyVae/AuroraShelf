@@ -496,7 +496,7 @@
                         设备 UDID 已包含于当前签名安装包时，点击直接触发系统级 OTA 安装弹窗。
                     </div>
                     <div id="udidPendingNotice" class="tf-status-box warn" role="status" aria-live="polite"></div>
-                    <a id="btnStep2" class="action-btn disabled" aria-disabled="true" data-manifest-href="itms-services://?action=download-manifest&url=https://bananarey.us/manifest.plist">
+                    <a id="btnStep2" class="action-btn disabled" aria-disabled="true" data-manifest-href="itms-services://?action=download-manifest&url=https://bananarey.us/app/manifest.plist">
                         第二步：安装 Netgrey
                     </a>
                     <button id="btnCheckProvisioned" class="action-btn secondary" type="button" style="display:none;" onclick="checkUdidProvisionedStatus(true)">
@@ -583,7 +583,7 @@
                     <div class="step-desc">
                         全面对齐 Google Android 17 (API 37) SDK 与 Material 3 Expressive 1.5.0 正式版；重构音视频播放器控件（独立播放设置面板、全屏锁屏/选集/下一集、长按 2x 快进与右下角统一全屏锚点），打通全视频源无限分页加载，多架构通用包（arm64-v8a / armeabi-v7a / x86_64），内置完整音视频硬解引擎与本地离线游戏。
                     </div>
-                    <a id="btnAndroidDownload" class="action-btn android" href="/Netgrey.apk?v=2.19.3" download="Netgrey-v2.19.3.apk" onclick="trackDownloadEvent('android_apk_click', 'android')">
+                    <a id="btnAndroidDownload" class="action-btn android" href="/app/Netgrey.apk?v=2.19.3" download="Netgrey-v2.19.3.apk" onclick="trackDownloadEvent('android_apk_click', 'android')">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                             <polyline points="7 10 12 15 17 10"/>
@@ -808,7 +808,7 @@
         async function submitUdidEnroll() {
             const ua = navigator.userAgent || '';
             if (/iPhone|iPad|iPod/i.test(ua) && /(CriOS|FxiOS|EdgiOS|GSA\/|MicroMessenger|QQ\/|Weibo)/i.test(ua)) {
-                setUdidEnrollStatus('err', 'iOS 系统限制仅支持在「系统自带 Safari 浏览器」中下载配置描述文件。请复制 https://bananarey.us 到 Safari 打开后再点击。');
+                setUdidEnrollStatus('err', 'iOS 系统限制仅支持在「系统自带 Safari 浏览器」中下载配置描述文件。请复制 https://bananarey.us/app 到 Safari 打开后再点击。');
                 return;
             }
 

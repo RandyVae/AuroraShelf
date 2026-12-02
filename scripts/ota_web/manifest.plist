@@ -11,7 +11,7 @@
 					<key>kind</key>
 					<string>software-package</string>
 					<key>url</key>
-					<string>https://bananarey.us/Netgrey.ipa</string>
+					<string>https://bananarey.us/app/Netgrey.ipa</string>
 				</dict>
 				<dict>
 					<key>kind</key>
@@ -19,7 +19,7 @@
 					<key>needs-shine</key>
 					<false/>
 					<key>url</key>
-					<string>https://bananarey.us/icon57.png?v=2.19.3</string>
+					<string>https://bananarey.us/app/icon57.png?v=2.19.3</string>
 				</dict>
 				<dict>
 					<key>kind</key>
@@ -27,7 +27,7 @@
 					<key>needs-shine</key>
 					<false/>
 					<key>url</key>
-					<string>https://bananarey.us/icon512.png?v=2.19.3</string>
+					<string>https://bananarey.us/app/icon512.png?v=2.19.3</string>
 				</dict>
 			</array>
 			<key>metadata</key>

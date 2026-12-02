@@ -1,4 +1,21 @@
-## 最新交接：2026-12-02 — 全量 18 视频源封面加载失败双端根治、UI 零截断修复、三端 Release 实机验收与全通道同步发布 · v2.19.3 (Build 278)
+## 最新交接：2026-12-02 — 发布入口迁移至 `https://bananarey.us/app` 并释放根域供新网站使用
+
+### 本次完成
+1. **发布页与清单路径迁移（不改客户端代码、不递增版本号，保持 `v2.19.3 Build 278`）**：
+   - [manifest.plist](file:///Users/itou/Documents/ChatGPT/91pron/scripts/ota_web/manifest.plist)：将 `Netgrey.ipa`、`icon57.png`、`icon512.png` 下载 URL 迁至 `https://bananarey.us/app/...`。
+   - [index.html](file:///Users/itou/Documents/ChatGPT/91pron/scripts/ota_web/index.html)：将 `itms-services` manifest URL、`/app/Netgrey.apk?v=2.19.3` 链接及 Safari 引导提示更新至 `https://bananarey.us/app`；所有 `/api/*` 相对调用保持不变。
+2. **服务端后端与管理后台文案**：
+   - [ota_service.py](file:///Users/itou/Documents/ChatGPT/91pron/scripts/server/ota_service.py)：`PROVISIONED_UDIDS_FILE` 迁入私有状态目录 `/var/lib/netgrey-ota/provisioned_udids.json`（含旧文件自动迁移与 `0600` 权限）；`/api/receive-udid` 登记完成后 301 重定向至 `https://bananarey.us/app/?...`。
+   - [analytics_store.py](file:///Users/itou/Documents/ChatGPT/91pron/scripts/server/analytics_store.py)：同步 `DEFAULT_PROVISIONED_UDIDS_FILE` 与 `DEFAULT_MANIFEST_PLIST_PATH`（`/var/www/netgrey/app/manifest.plist`）；[app.js](file:///Users/itou/Documents/ChatGPT/91pron/scripts/admin_web/app.js) 漏斗说明同步为 `https://bananarey.us/app`。
+3. **Nginx 路由隔离、发布脚本与线上一键迁移**：
+   - [netgrey-auth-location.conf](file:///Users/itou/Documents/ChatGPT/91pron/server/pocketbase/netgrey-auth-location.conf)：移除根路径 `location = /` / `/index.html` / `/Netgrey.apk` 占用，新增自包含 `/app`（`return 301 https://$host/app/;` 避免透出内部 `:8443` 端口）及 `/app/*`（显式 `root /var/www/netgrey;`）；保留 `/source-manifest.json`（`alias` 至 `/var/www/netgrey/app/source-manifest.json`）、`/auth-api`、`/api/*`、`/admin/` 与兄弟子站兼容；收窄敏感 JSON 屏蔽仅限 `registered_devices.json` / `testflight_invites.json` / `provisioned_udids.json`。
+   - [publish_ota.sh](file:///Users/itou/Documents/ChatGPT/91pron/scripts/publish_ota.sh)、[deploy_admin_portal.sh](file:///Users/itou/Documents/ChatGPT/91pron/scripts/deploy_admin_portal.sh) 与 [AGENTS.md](file:///Users/itou/Documents/ChatGPT/91pron/AGENTS.md) 同步更新（其中 `publish_ota.sh` 明确分离 `REMOTE_DIR=/var/www/netgrey/app`、`REMOTE_ADMIN_DIR=/var/www/netgrey/admin` 与 `REMOTE_STATE_DIR=/var/lib/netgrey-ota`）。
+   - 服务器已原子迁移既有 `v2.19.3` 安装包至 `/var/www/netgrey/app/`，清理根目录遗留静态文件（`/` 剩余空间 `11G`），重启 `netgrey-ota.service` 并经 `./scripts/configure_auth_proxy.sh` 重载 Nginx。
+4. **验证结果**：
+   - 本地：`./scripts/publish_ota.sh --check-versions` 通过（`v2.19.3 Build 278`）、`py_compile` 通过、`test_analytics_store.py` 4/4 通过。
+   - 线上：`https://bananarey.us/app` -> `301 https://bananarey.us/app/`；`/app/` -> `200`（`no-store`）；`/app/manifest.plist` -> `200`；`/app/Netgrey.apk`（`143,645,788` B）与 `/app/Netgrey.ipa`（`140,498,752` B）-> `200`；`/app/icon57.png` & `icon512.png` -> `200`；`/app/source-manifest.json` 与 `/source-manifest.json` -> `200`；`/app/provisioned_udids.json` & `/provisioned_udids.json` -> `404`；`/` -> `403`（已释放根路径）；`/admin/` -> `200`、`/api/admin/overview` -> `401`、`/api/telemetry/batch` -> `400`；`./scripts/verify_auth_api.sh` 全通；`/dsh/`、`/gestaltx/`、`/palemarrow/` -> `200`。
+
+## 历史交接：2026-12-02 — 全量 18 视频源封面加载失败双端根治、UI 零截断修复、三端 Release 实机验收与全通道同步发布 · v2.19.3 (Build 278)
 
 ### 本次完成
 1. **根因定位与双端协同修复（覆盖 Android + iOS / iPadOS）**：

@@ -49,8 +49,15 @@ if manifest_ver != and_ver:
 expected_badge = f"v{and_ver} (Build {and_code})"
 if index_html.count(expected_badge) < 2:
     errors.append(f"scripts/ota_web/index.html missing dual-tab badge '{expected_badge}'")
-if f"/Netgrey.apk?v={and_ver}" not in index_html or f"Netgrey-v{and_ver}.apk" not in index_html:
+if f"/app/Netgrey.apk?v={and_ver}" not in index_html or f"Netgrey-v{and_ver}.apk" not in index_html:
     errors.append(f"scripts/ota_web/index.html APK download link does not match v{and_ver}")
+if "https://bananarey.us/app/manifest.plist" not in index_html:
+    errors.append("scripts/ota_web/index.html missing https://bananarey.us/app/manifest.plist")
+
+manifest_assets = manifest["items"][0].get("assets") or []
+ipa_urls = [str(a.get("url") or "") for a in manifest_assets if a.get("kind") == "software-package"]
+if "https://bananarey.us/app/Netgrey.ipa" not in ipa_urls:
+    errors.append(f"manifest.plist software-package url mismatch: {ipa_urls}")
 
 if errors:
     for err in errors:
@@ -76,7 +83,9 @@ fi
 : "${SERVER_IP:?Missing SERVER_IP in .server_credentials or env}"
 SERVER_USER="${SERVER_USER:-root}"
 SERVER_PASS="${SERVER_PASS:-}"
-REMOTE_DIR="/var/www/netgrey"
+REMOTE_DIR="/var/www/netgrey/app"
+REMOTE_ADMIN_DIR="/var/www/netgrey/admin"
+REMOTE_STATE_DIR="/var/lib/netgrey-ota"
 RUN_ID="$$"
 
 case "${TARGET}" in
@@ -300,6 +309,8 @@ stage_upload() {
 
 echo "[4/4] 正在分阶段上传临时产物并执行单次原子切换..."
 
+run_ssh "mkdir -p '${REMOTE_DIR}' '${REMOTE_ADMIN_DIR}' '${REMOTE_STATE_DIR}' && chmod 700 '${REMOTE_STATE_DIR}'"
+
 if [ "${UPLOAD_IPA}" -eq 1 ]; then
   echo "  -> 上传 iOS 通用包 Netgrey.ipa (临时暂存)..."
   stage_upload "${OUTPUT_DIR}/Netgrey.ipa" "Netgrey.ipa"
@@ -310,9 +321,11 @@ if [ "${UPLOAD_APK}" -eq 1 ]; then
   stage_upload "${PROJECT_ROOT}/dist/Netgrey.apk" "Netgrey.apk"
 fi
 
+STAGE_PROVISIONED=0
 if [ -f "${PROVISIONED_JSON}" ]; then
   echo "  -> 上传签名设备状态清单 provisioned_udids.json (临时暂存)..."
-  stage_upload "${PROVISIONED_JSON}" "provisioned_udids.json"
+  run_scp "${PROVISIONED_JSON}" "/tmp/provisioned_udids.json.tmp.${RUN_ID}"
+  STAGE_PROVISIONED=1
 fi
 
 for asset in "icon57.png" "icon512.png" "source-manifest.json" "manifest.plist" "index.html"; do
@@ -351,15 +364,16 @@ for pub in Netgrey.ipa Netgrey.apk icon57.png icon512.png source-manifest.json m
   fi
 done
 
-if [ -f 'provisioned_udids.json.tmp.${RUN_ID}' ]; then
-  chmod 600 'provisioned_udids.json.tmp.${RUN_ID}'
-fi
-
-for target_file in Netgrey.ipa Netgrey.apk provisioned_udids.json icon57.png icon512.png source-manifest.json manifest.plist index.html; do
+for target_file in Netgrey.ipa Netgrey.apk icon57.png icon512.png source-manifest.json manifest.plist index.html; do
   if [ -f \"\${target_file}.tmp.${RUN_ID}\" ]; then
     mv -f \"\${target_file}.tmp.${RUN_ID}\" \"\${target_file}\"
   fi
 done
+
+if [ '${STAGE_PROVISIONED}' = '1' ] && [ -f '/tmp/provisioned_udids.json.tmp.${RUN_ID}' ]; then
+  install -o root -g root -m 600 '/tmp/provisioned_udids.json.tmp.${RUN_ID}' '${REMOTE_STATE_DIR}/provisioned_udids.json'
+  rm -f '/tmp/provisioned_udids.json.tmp.${RUN_ID}' '/var/www/netgrey/provisioned_udids.json' '${REMOTE_DIR}/provisioned_udids.json'
+fi
 
 # 同步更新远端 ota_service.py 与 analytics_store.py 至独立目录 /usr/local/lib/netgrey-ota/ 并移除 Web 根目录旧脚本
 if [ '${STAGE_OTA_SERVICE}' = '1' ] && [ -f '/tmp/ota_service.py.tmp.${RUN_ID}' ]; then
@@ -382,15 +396,15 @@ if [ '${STAGE_OTA_SERVICE}' = '1' ] && [ -f '/tmp/ota_service.py.tmp.${RUN_ID}' 
 fi
 
 if [ '${STAGE_ADMIN_WEB}' = '1' ] && [ -f '/tmp/admin_index.html.tmp.${RUN_ID}' ]; then
-  mkdir -p '${REMOTE_DIR}/admin'
-  install -o root -g root -m 644 '/tmp/admin_index.html.tmp.${RUN_ID}' '${REMOTE_DIR}/admin/index.html'
-  install -o root -g root -m 644 '/tmp/admin_styles.css.tmp.${RUN_ID}' '${REMOTE_DIR}/admin/styles.css'
-  install -o root -g root -m 644 '/tmp/admin_app.js.tmp.${RUN_ID}' '${REMOTE_DIR}/admin/app.js'
+  mkdir -p '${REMOTE_ADMIN_DIR}'
+  install -o root -g root -m 644 '/tmp/admin_index.html.tmp.${RUN_ID}' '${REMOTE_ADMIN_DIR}/index.html'
+  install -o root -g root -m 644 '/tmp/admin_styles.css.tmp.${RUN_ID}' '${REMOTE_ADMIN_DIR}/styles.css'
+  install -o root -g root -m 644 '/tmp/admin_app.js.tmp.${RUN_ID}' '${REMOTE_ADMIN_DIR}/app.js'
   rm -f '/tmp/admin_index.html.tmp.${RUN_ID}' '/tmp/admin_styles.css.tmp.${RUN_ID}' '/tmp/admin_app.js.tmp.${RUN_ID}'
 fi
 
 # 清理任何历史残留、临时碎片与备份文件
-find '${REMOTE_DIR}' -maxdepth 2 -type f \\( -name '*.tmp*' -o -name '*.old' -o -name '*.bak' -o -name '*~' \\) -delete
+find '${REMOTE_DIR}' -maxdepth 2 -type f \\( -name '*.tmp*' -o -name '*.old' -o -name '*.bak' -o -name '*~' \) -delete
 
 echo '--- 服务器最新版本清单 ---'
 ls -lh '${REMOTE_DIR}'/Netgrey.* '${REMOTE_DIR}'/index.html '${REMOTE_DIR}'/manifest.plist 2>/dev/null || true
@@ -399,5 +413,5 @@ df -h /"
 
 echo "=========================================="
 echo "发布成功！双端原子覆盖与清理已完成。"
-echo "访问地址: https://bananarey.us"
+echo "访问地址: https://bananarey.us/app"
 echo "=========================================="

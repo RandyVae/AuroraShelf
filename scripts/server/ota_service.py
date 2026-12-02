@@ -36,10 +36,13 @@ DEVICES_FILE = f'{STATE_DIR}/registered_devices.json'
 INVITES_FILE = f'{STATE_DIR}/testflight_invites.json'
 LEGACY_DEVICES_FILE = f'{LEGACY_WEB_DIR}/registered_devices.json'
 LEGACY_INVITES_FILE = f'{LEGACY_WEB_DIR}/testflight_invites.json'
-PROVISIONED_UDIDS_FILE = f'{LEGACY_WEB_DIR}/provisioned_udids.json'
+PROVISIONED_UDIDS_FILE = f'{STATE_DIR}/provisioned_udids.json'
+LEGACY_PROVISIONED_UDIDS_FILE = f'{LEGACY_WEB_DIR}/provisioned_udids.json'
+APP_PROVISIONED_UDIDS_FILE = f'{LEGACY_WEB_DIR}/app/provisioned_udids.json'
 CONFIG_FILE = '/etc/netgrey-ota/api_config.json'
 TF_CONFIG_FILE = '/etc/netgrey-ota/testflight_invite_config.json'
 ALLOWED_ORIGIN = 'https://bananarey.us'
+OTA_PUBLIC_URL = f'{ALLOWED_ORIGIN}/app/'
 
 EMAIL_RE = re.compile(r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$')
 UDID_RE = re.compile(r'^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16})$')
@@ -184,6 +187,22 @@ def migrate_legacy_state_files():
                     os.chmod(new_path, 0o600)
                 except OSError:
                     pass
+
+        for legacy_prov_path in (LEGACY_PROVISIONED_UDIDS_FILE, APP_PROVISIONED_UDIDS_FILE):
+            if os.path.exists(legacy_prov_path):
+                try:
+                    if not os.path.exists(PROVISIONED_UDIDS_FILE):
+                        prov_data = load_json_file(legacy_prov_path, {})
+                        save_json_file(PROVISIONED_UDIDS_FILE, prov_data)
+                    os.unlink(legacy_prov_path)
+                    print(f'[State Migration] Moved {legacy_prov_path} -> {PROVISIONED_UDIDS_FILE} and deleted public copy')
+                except Exception as e:
+                    print(f'[State Migration Error] {legacy_prov_path} -> {PROVISIONED_UDIDS_FILE}: {e}')
+        if os.path.exists(PROVISIONED_UDIDS_FILE):
+            try:
+                os.chmod(PROVISIONED_UDIDS_FILE, 0o600)
+            except OSError:
+                pass
 
 
 def is_udid_provisioned_in_current_ipa(udid):
@@ -1140,7 +1159,7 @@ class OTAHandler(http.server.BaseHTTPRequestHandler):
                 'registered': 'true' if apple_reg else 'false',
                 'provisioned': '1' if provisioned else '0',
             })
-            redirect_url = f'{ALLOWED_ORIGIN}/?{redirect_params}'
+            redirect_url = f'{OTA_PUBLIC_URL}?{redirect_params}'
 
             self.send_response(301)
             self.send_header('Location', redirect_url)

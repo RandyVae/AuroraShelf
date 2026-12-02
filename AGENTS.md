@@ -47,7 +47,7 @@ Check `git status` before editing. Update `.ai` after each meaningful stage. Rec
      ```sh
      ./scripts/publish_ota.sh Release
      ```
-     确保用户通过 `https://bananarey.us` 网页端下载到的永远是最新编译的完整安装包（`Netgrey.ipa` 与 `Netgrey.apk`）。
+     确保用户通过 `https://bananarey.us/app` 网页端下载到的永远是最新编译的完整安装包（`Netgrey.ipa` 与 `Netgrey.apk`）。
   2. **TestFlight 同步上线**：同步执行 iOS 归档与 App Store Connect 直传，更新 TestFlight 内部测试（`Internal` 群组）：
      ```sh
      ./scripts/publish_testflight.sh

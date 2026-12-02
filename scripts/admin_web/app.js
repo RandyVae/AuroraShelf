@@ -1037,7 +1037,7 @@
             <div class="card-header">
                 <div>
                     <h2 class="card-title">近 30 天下载页行为漏斗</h2>
-                    <p class="card-subtitle">来自 https://bananarey.us 下载引导页的匿名点击统计</p>
+                    <p class="card-subtitle">来自 https://bananarey.us/app 下载引导页的匿名点击统计</p>
                 </div>
             </div>
             ${dlSummary.length ? `

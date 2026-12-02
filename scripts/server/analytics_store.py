@@ -18,10 +18,10 @@ HKT = timezone(timedelta(hours=8))
 DEFAULT_DB_PATH = '/var/lib/netgrey-ota/analytics.db'
 DEFAULT_DEVICES_FILE = '/var/lib/netgrey-ota/registered_devices.json'
 DEFAULT_INVITES_FILE = '/var/lib/netgrey-ota/testflight_invites.json'
-DEFAULT_PROVISIONED_UDIDS_FILE = '/var/www/netgrey/provisioned_udids.json'
+DEFAULT_PROVISIONED_UDIDS_FILE = '/var/lib/netgrey-ota/provisioned_udids.json'
 DEFAULT_PB_DB_PATH = '/var/lib/netgrey-pocketbase/pb_data/data.db'
 DEFAULT_ADMIN_AUTH_FILE = '/etc/netgrey-ota/admin_auth.json'
-DEFAULT_MANIFEST_PLIST_PATH = '/var/www/netgrey/manifest.plist'
+DEFAULT_MANIFEST_PLIST_PATH = '/var/www/netgrey/app/manifest.plist'
 
 DB_PATH = os.environ.get('NETGREY_ANALYTICS_DB', DEFAULT_DB_PATH)
 DEVICES_FILE = os.environ.get('NETGREY_DEVICES_FILE', DEFAULT_DEVICES_FILE)
