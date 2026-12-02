@@ -1,5 +1,16 @@
 # Existing Architectural Decisions
 
+## Cross-Platform Video Cover Resilience & Multi-Host Fallback Architecture (v2.19.3 Build 278)
+
+Date: 2026-12-02
+
+Status: Implemented, unit-tested, verified across 18/18 live video sources (100% cover decode on iOS), verified on serial iPhone/iPad/Android Release builds, and published in `v2.19.3 (Build 278)`.
+
+Decisions:
+1. **Strict ASCII Header Hygiene & Non-Double-Encoding Normalization (`CoverImageLoader.kt` & `CoverImageLoader.swift`)**: Encode non-ASCII characters in both cover URLs and page `Referer` values cleanly without double-encoding existing `%XX` escapes (mitigating OkHttp `IllegalArgumentException` crashes on `KissJAV`/`MRDOUGA`/`TOKYO Motion` and Swift 6 `URL(string:)` silently accepting raw UTF-8), pass `forceRefresh = attempt > 0` on Compose retries to bypass negative caches, drop `image/avif,` from Android `Accept` headers where AVIF decoding is not bundled, and fall back to permissive TLS on `SSLException`.
+2. **Huangguo AES WebP Gateway & Dynamic Protocol Sync**: Rewrite Huangguo (`qnlycc.cn` / `aluxvl.cn` / `huangguoai.com`) image URLs (excluding `/static/` and local `/upload/`) to `https://new2.qnlycc.cn<path>.webp`, prioritize the WebP gateway on Huangguo requests while excluding `91动漫` (`drleao.cn` / `/md-204/`), and support parsing AES keys/IVs from `crypto-image-protocol.js`.
+3. **Deterministic Multi-Host Fallbacks (`SpankBang`, `MissAV`, `xHamster`, `EPORNER`)**: Add `/t(\d+)-enh/` -> `/t$1/` path fallback for `sb-cd.com`, ordered MissAV `d.surrit.com`/`d-surrit.mrstcdn.store` -> `fourhoi.com` -> `fourhoi.mrstcdn.store` (+ `cover-t.jpg <-> cover-n.jpg`) fallbacks with `"surrit.com"` Referer recognition, restrict iOS `xhamster` `isVideoPage` to `/videos/` or `/movies/` paths, and resolve `EPORNER` streams via `/xhr/video/` when `/dload/` redirects to `/login/`.
+
 ## Web Project Management Dashboard & Dual-Platform Usage Telemetry (v2.19.2 Build 277)
 
 Date: 2026-11-28

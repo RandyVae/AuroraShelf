@@ -776,4 +776,45 @@ final class UniversalVideoEngineTests: XCTestCase {
             )
         )
     }
+
+    func testHTMLSourceAdapterExcludesXHamsterCreatorNavLinks() {
+        let html = """
+        <nav><a href="https://xhamster.com/creators/videos/esea">Creator Link</a></nav>
+        <div><a href="https://xhamster.com/videos/sample-video-123" title="Real Video"><img src="https://ic-vt-nss.xhcdn.com/thumb.webp" alt="Real Video"></a></div>
+        """
+        let videos = HTMLVideoSourceAdapter.parseHTMLFeed(html, source: VideoSourceCatalog.xhamster, category: "热门")
+        XCTAssertEqual(videos.count, 1)
+        XCTAssertEqual(videos.first?.title, "Real Video")
+        XCTAssertEqual(videos.first?.coverUrl, "https://ic-vt-nss.xhcdn.com/thumb.webp")
+    }
+
+    func testEPORNERPlayerHashAndXHRSourcesParsing() throws {
+        let pageURL = try XCTUnwrap(URL(string: "https://www.eporner.com/video-kyRJPEdgo1I/sample-title/"))
+        XCTAssertEqual(HTMLVideoSourceAdapter.epornerVideoID(from: pageURL), "kyRJPEdgo1I")
+
+        let html = #"<script>EP.video.player.hash = '0000000a0000000b0000000c0000000d';</script>"#
+        let hash = try XCTUnwrap(HTMLVideoSourceAdapter.epornerPlayerHash(from: html))
+        XCTAssertEqual(hash, "abcd")
+        XCTAssertTrue(
+            HTMLVideoSourceAdapter.epornerXHRURL(videoID: "kyRJPEdgo1I", hash: hash)?
+                .absoluteString
+                .contains("/xhr/video/kyRJPEdgo1I?hash=abcd") == true
+        )
+
+        let json = """
+        {
+          "sources": {
+            "mp4": {
+              "720p av1": {"src": "https://cdn.example/720-av1.mp4", "labelShort": "720p AV1"},
+              "480p": {"src": "https://cdn.example/480.mp4", "labelShort": "480p"},
+              "1080p": {"src": "https://cdn.example/1080.mp4", "labelShort": "1080p"}
+            }
+          }
+        }
+        """
+        XCTAssertEqual(
+            HTMLVideoSourceAdapter.parseEpornerXHRSources(data: Data(json.utf8))?.absoluteString,
+            "https://cdn.example/1080.mp4"
+        )
+    }
 }

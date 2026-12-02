@@ -3,11 +3,13 @@ package com.aurorashelf.app.data
 import com.aurorashelf.app.data.comic.ComicRepository
 import com.aurorashelf.app.model.ContentSourceCatalog
 import com.aurorashelf.app.model.FeedCategory
+import com.aurorashelf.app.ui.CoverImageLoader
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -34,12 +36,36 @@ class FullSystemSourceProbeTest {
                     val categories = FeedCategory.availableFor(source.baseUrl)
                     val firstCat = categories.firstOrNull() ?: FeedCategory.RECENT
                     try {
-                        val items = withTimeoutOrNull(15000L) {
+                        val items = withTimeoutOrNull(25000L) {
                             videoRepo.loadFeed(source.baseUrl, firstCat, 1)
-                        } ?: return@async VideoProbeResult(source.name, source.baseUrl, false, 0, false, "Feed Timeout (>15s)", System.currentTimeMillis() - startMs)
+                        } ?: return@async VideoProbeResult(
+                            name = source.name,
+                            baseUrl = source.baseUrl,
+                            feedOk = false,
+                            itemCount = 0,
+                            coverOkCount = 0,
+                            coverTestedCount = 0,
+                            playbackOk = false,
+                            detail = "Feed Timeout (>25s)",
+                            durationMs = System.currentTimeMillis() - startMs,
+                        )
 
                         var playbackOk = false
                         var playbackMsg = ""
+                        val coverTargets = items.take(12)
+                        val coverResults = coroutineScope {
+                            coverTargets.map { item ->
+                                async {
+                                    val url = item.thumbnailUrl?.takeIf { it.isNotBlank() } ?: return@async false
+                                    val bytes = withTimeoutOrNull(15_000L) {
+                                        CoverImageLoader.load(url, item.pageUrl, item.title)
+                                    }
+                                    bytes != null && bytes.isNotEmpty() && CoverImageLoader.looksLikeImage(bytes)
+                                }
+                            }.awaitAll()
+                        }
+                        val coverOkCount = coverResults.count { it }
+                        val coverTestedCount = coverTargets.size
                         val first = items.firstOrNull()
                         if (first != null) {
                             try {
@@ -64,6 +90,8 @@ class FullSystemSourceProbeTest {
                             baseUrl = source.baseUrl,
                             feedOk = items.isNotEmpty(),
                             itemCount = items.size,
+                            coverOkCount = coverOkCount,
+                            coverTestedCount = coverTestedCount,
                             playbackOk = playbackOk,
                             detail = playbackMsg,
                             durationMs = System.currentTimeMillis() - startMs,
@@ -74,6 +102,8 @@ class FullSystemSourceProbeTest {
                             baseUrl = source.baseUrl,
                             feedOk = false,
                             itemCount = 0,
+                            coverOkCount = 0,
+                            coverTestedCount = 0,
                             playbackOk = false,
                             detail = "Feed Error: ${e::class.java.simpleName}: ${e.message}",
                             durationMs = System.currentTimeMillis() - startMs,
@@ -170,11 +200,23 @@ class FullSystemSourceProbeTest {
         println("                      VIDEO SOURCES REPORT                       ")
         println("=================================================================")
         videoResults.forEachIndexed { i, res ->
-            val status = if (res.feedOk && res.playbackOk) "[PASS]" else if (res.feedOk) "[FEED ONLY]" else "[FAIL]"
-            println("%-3d %-12s %-10s Items: %-3d Playback: %-5s (%d ms) | %s".format(
-                i + 1, res.name, status, res.itemCount, if (res.playbackOk) "OK" else "FAIL", res.durationMs, res.detail
+            val coversHealthy = res.coverTestedCount > 0 && res.coverOkCount * 10 >= res.coverTestedCount * 9
+            val status = when {
+                !res.feedOk -> "[FAIL]"
+                !coversHealthy -> "[COVER FAIL]"
+                res.playbackOk -> "[PASS]"
+                else -> "[FEED ONLY]"
+            }
+            println("%-3d %-12s %-12s Items: %-3d Covers: %2d/%-2d Playback: %-5s (%d ms) | %s".format(
+                i + 1, res.name, status, res.itemCount, res.coverOkCount, res.coverTestedCount,
+                if (res.playbackOk) "OK" else "FAIL", res.durationMs, res.detail,
             ))
         }
+        val coverFailures = videoResults.filter { it.feedOk && (it.coverTestedCount == 0 || it.coverOkCount * 10 < it.coverTestedCount * 9) }
+        assertTrue(
+            "Sources with <90% cover success: ${coverFailures.joinToString { "${it.name}(${it.coverOkCount}/${it.coverTestedCount})" }}",
+            coverFailures.isEmpty(),
+        )
 
         println("\n=================================================================")
         println("                      COMIC SOURCES REPORT                       ")
@@ -274,6 +316,8 @@ class FullSystemSourceProbeTest {
         val baseUrl: String,
         val feedOk: Boolean,
         val itemCount: Int,
+        val coverOkCount: Int,
+        val coverTestedCount: Int,
         val playbackOk: Boolean,
         val detail: String,
         val durationMs: Long,

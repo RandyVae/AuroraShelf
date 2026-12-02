@@ -234,6 +234,101 @@ class CoverImageLoaderTest {
         assertTrue(CoverImageLoader.isDeadCoverHost("https://dbzy5.com/upload/vod/2.jpg"))
     }
 
+    @Test
+    fun encodesNonAsciiReferersAndSanitizesHeaderValues() {
+        val koreanPage = "https://kissjav.li/video/941919/윤서준-Korean-Porn-【VIP】/"
+        val derived = requireNotNull(CoverImageLoader.requestOrigin(koreanPage))
+        assertEquals("https://kissjav.li", derived.second)
+        assertTrue(
+            "Referer must be ASCII-safe for OkHttp headers: ${derived.first}",
+            derived.first.all { it in '\u0020'..'\u007E' },
+        )
+        assertEquals(
+            "https://kissjav.li/video/941919/%EC%9C%A4%EC%84%9C%EC%A4%80-Korean-Porn-%E3%80%90VIP%E3%80%91/",
+            derived.first,
+        )
+        assertNull(CoverImageLoader.sanitizeHeaderValue("https://example.com/한글"))
+        assertEquals("https://example.com/ok", CoverImageLoader.sanitizeHeaderValue("https://example.com/ok"))
+    }
+
+    @Test
+    fun normalizesEscapedSlashesSpacesAndNonAsciiInCoverUrls() {
+        assertEquals(
+            "https://ohentai.org/video_data/Episode%202/cover%20image.png",
+            CoverImageLoader.normalizeThumbnailUrl("https://ohentai.org/video_data\\/Episode 2//cover image.png&amp;v=1")
+                .substringBefore("&v=1"),
+        )
+        assertEquals(
+            "https://assets6.cdnhop.com/contents/1.jpg",
+            CoverImageLoader.normalizeThumbnailUrl("//assets6.cdnhop.com/contents/1.jpg"),
+        )
+    }
+
+    @Test
+    fun buildsHuangguoWebpGatewayUrlsAndParsesProtocolJs() {
+        assertEquals(
+            "https://new2.qnlycc.cn/upload_01/upload/20261201/2026120118220788246.jpeg.webp",
+            CoverImageLoader.huangguoWebpUrl(
+                "https://pic.qnlycc.cn/upload_01/upload/20261201/2026120118220788246.jpeg?auth_key=1796179942-0-0-abc",
+            ),
+        )
+        assertNull(CoverImageLoader.huangguoWebpUrl("https://huangguoai.com/static/web/images/cover-placeholder.png"))
+        assertNull(CoverImageLoader.huangguoWebpUrl("https://huangguoai.com/upload/local.jpg"))
+        assertNull(CoverImageLoader.huangguoWebpUrl("https://new2.qnlycc.cn/upload_01/a.jpeg.webp"))
+        assertTrue(CoverImageLoader.isHuangguoCover("https://pic.qnlycc.cn/upload_01/a.jpeg"))
+        assertTrue(CoverImageLoader.isEncryptedCover("https://pic.qnlycc.cn/md-204/a.jpg"))
+
+        val protocolJs = """
+            window.CryptoImageProtocol = Object.freeze({"decryptEnabled": true, "decryptKey": "f5d965df75336270", "decryptIV": "97b60394abc2fbe1"})
+        """.trimIndent()
+        val cfg = requireNotNull(CoverImageLoader.parseCryptoProtocolConfig(protocolJs))
+        assertEquals("CBC", cfg.mode)
+        assertArrayEquals("f5d965df75336270".toByteArray(), cfg.key)
+        assertArrayEquals("97b60394abc2fbe1".toByteArray(), cfg.iv)
+    }
+
+    @Test
+    fun buildsSpankBangNonEnhancedFallbackUrl() {
+        assertEquals(
+            "https://tbi.sb-cd.com/t/17056112/5e/74/w:300/t6/anna-s-anal-secret-perverse.jpg",
+            CoverImageLoader.spankBangFallbackUrl(
+                "https://tbi.sb-cd.com/t/17056112/5e/74/w:300/t6-enh/anna-s-anal-secret-perverse.jpg",
+            ),
+        )
+        assertNull(CoverImageLoader.spankBangFallbackUrl("https://example.com/t6-enh/cover.jpg"))
+    }
+
+    @Test
+    fun forceRefreshBypassesNegativeCache() {
+        var now = 1_000L
+        val calls = AtomicInteger()
+        val loader = CoverLoader(
+            cache = CoverCache(diskDirectory = null),
+            fetcher = CoverFetcher { _, _ ->
+                if (calls.incrementAndGet() == 1) null else jpegBytes()
+            },
+            imageValidator = { CoverImageLoader.looksLikeImage(it) },
+            clock = { now },
+            negativeTtlMs = 60_000L,
+        )
+
+        assertNull(loader.load(COVER_URL, PAGE_URL))
+        assertNull(loader.load(COVER_URL, PAGE_URL))
+        assertEquals(1, calls.get())
+
+        assertArrayEquals(jpegBytes(), requireNotNull(loader.load(COVER_URL, PAGE_URL, forceRefresh = true)))
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun missAvSurritFallsBackToFourhoiAndRecognizesSurritReferer() {
+        val surritUrl = "https://d.surrit.com/migd-555/cover-t.jpg"
+        val fallbacks = CoverImageLoader.missAvFallbackUrls(surritUrl)
+        assertEquals("https://fourhoi.com/migd-555/cover-t.jpg", fallbacks.firstOrNull())
+        assertTrue(fallbacks.contains("https://fourhoi.mrstcdn.store/migd-555/cover-t.jpg"))
+        assertTrue(CoverImageLoader.isMissAvCoverRequest(surritUrl, "https://missav.ws/dm98/cn/migd-555"))
+    }
+
     private fun newLoader(cache: CoverCache, fetcher: CoverFetcher): CoverLoader = CoverLoader(
         cache = cache,
         fetcher = fetcher,

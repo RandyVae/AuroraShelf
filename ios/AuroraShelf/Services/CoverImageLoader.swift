@@ -51,29 +51,15 @@ public actor CoverImageLoader {
             return diskData
         }
 
-        let initialRequest = Self.imageRequest(for: url, referer: requestReferer)
-        var rawData: Data?
-        if let (data, response) = try? await session.data(for: initialRequest),
-           let httpResp = response as? HTTPURLResponse,
-           (200...299).contains(httpResp.statusCode),
-           !data.isEmpty {
-            rawData = data
-        } else {
-            let noRefererRequest = Self.imageRequest(for: url, referer: nil, forceNoReferer: true)
-            if let (data, response) = try? await session.data(for: noRefererRequest),
-               let httpResp = response as? HTTPURLResponse,
-               (200...299).contains(httpResp.statusCode),
-               !data.isEmpty {
-                rawData = data
-            }
+        guard let (_, finalData) = await Self.fetchAndDecodeCover(
+            url: url,
+            referer: requestReferer,
+            session: session,
+            aesKey: aesKey,
+            aesIv: aesIv
+        ) else {
+            return nil
         }
-        guard var finalData = rawData, !finalData.isEmpty else { return nil }
-        if Self.decodeForDisplay(finalData) == nil,
-           Self.requiresAESDecryption(url: url) || Self.isPossibleEncryptedImage(finalData),
-           let decrypted = Self.decryptAES128CBC(data: finalData, key: aesKey, iv: aesIv) {
-            finalData = decrypted
-        }
-        guard Self.decodeForDisplay(finalData) != nil else { return nil }
         try? finalData.write(to: diskPath, options: .atomic)
         return finalData
     }
@@ -152,53 +138,15 @@ public actor CoverImageLoader {
         let aesIv = self.aesIv
         let task = Task<UIImage?, Never> {
             let initialReferer = requestReferer ?? baseURL?.absoluteString
-            let request = Self.imageRequest(for: url, referer: initialReferer)
-            var rawData: Data?
-
-            if let (data, response) = try? await session.data(for: request),
-               let httpResp = response as? HTTPURLResponse,
-               (200...299).contains(httpResp.statusCode),
-               !data.isEmpty {
-                rawData = data
-            } else {
-                // 防盗链与 CDN 容灾重试：尝试无 Referer 纯净拉取，或 MissAV 旧域名 fourhoi.com 切换至 fourhoi.mrstcdn.store
-                let noRefererRequest = Self.imageRequest(for: url, referer: nil, forceNoReferer: true)
-                if let (data, response) = try? await session.data(for: noRefererRequest),
-                   let httpResp = response as? HTTPURLResponse,
-                   (200...299).contains(httpResp.statusCode),
-                   !data.isEmpty {
-                    rawData = data
-                } else if let fallbackMissAvURL = Self.missAvFallbackURL(for: url) {
-                    let fallbackRequest = Self.imageRequest(for: fallbackMissAvURL, referer: "https://missav.media/")
-                    if let (data, response) = try? await session.data(for: fallbackRequest),
-                       let httpResp = response as? HTTPURLResponse,
-                       (200...299).contains(httpResp.statusCode),
-                       !data.isEmpty {
-                        rawData = data
-                    }
-                }
-            }
-
-            guard let data = rawData, !data.isEmpty else {
+            guard let (image, finalData) = await Self.fetchAndDecodeCover(
+                url: url,
+                referer: initialReferer,
+                session: session,
+                aesKey: aesKey,
+                aesIv: aesIv
+            ) else {
                 return nil
             }
-
-            var finalData = data
-            var parsedImage: UIImage? = Self.decodeForDisplay(data)
-
-            // 檢查是否為 AES 加密數據（91動漫/黃果二進制加密封面）
-            if parsedImage == nil && (Self.requiresAESDecryption(url: url) || Self.isPossibleEncryptedImage(data)) {
-                if let decrypted = Self.decryptAES128CBC(data: data, key: aesKey, iv: aesIv),
-                   let decImg = Self.decodeForDisplay(decrypted) {
-                    parsedImage = decImg
-                    finalData = decrypted
-                }
-            }
-
-            guard let image = parsedImage else {
-                return nil
-            }
-
             try? finalData.write(to: diskPath, options: .atomic)
             return image
         }
@@ -238,9 +186,6 @@ public actor CoverImageLoader {
             .replacingOccurrences(of: "\\u002F", with: "/", options: .caseInsensitive)
             .replacingOccurrences(of: "\\u0026", with: "&", options: .caseInsensitive)
             .replacingOccurrences(of: "&amp;", with: "&")
-        if clean.contains(" ") {
-            clean = clean.replacingOccurrences(of: " ", with: "%20")
-        }
         if clean.hasPrefix("//") { clean = "https:\(clean)" }
         if let schemeRange = clean.range(of: "://") {
             let schemePrefix = String(clean[..<schemeRange.upperBound])
@@ -250,6 +195,7 @@ public actor CoverImageLoader {
             }
             clean = schemePrefix + rest
         }
+        clean = encodeUnsafeURLCharacters(clean)
         if URL(string: clean)?.scheme == nil, let baseURL,
            let resolved = URL(string: clean, relativeTo: baseURL)?.absoluteURL {
             clean = resolved.absoluteString
@@ -268,14 +214,224 @@ public actor CoverImageLoader {
         return clean
     }
 
+    static func encodeUnsafeURLCharacters(_ raw: String) -> String {
+        let unsafeAscii: Set<UInt32> = [0x3C, 0x3E, 0x22, 0x7B, 0x7D, 0x7C, 0x5C, 0x5E, 0x60, 0x5B, 0x5D] // < > " { } | \ ^ ` [ ]
+        var out = ""
+        out.reserveCapacity(raw.utf8.count)
+        for scalar in raw.unicodeScalars {
+            if scalar.value <= 0x20 || scalar.value >= 0x7F || unsafeAscii.contains(scalar.value) {
+                for byte in String(scalar).utf8 {
+                    out.append(String(format: "%%%02X", byte))
+                }
+            } else {
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
+    }
+
+    static func missAvFallbackURLs(for url: URL) -> [URL] {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = components.host?.lowercased() else {
+            return []
+        }
+        let path = components.path
+        let lowerPath = path.lowercased()
+        let swappedPath: String?
+        if lowerPath.hasSuffix("/cover-n.jpg") {
+            swappedPath = String(path.dropLast("cover-n.jpg".count)) + "cover-t.jpg"
+        } else if lowerPath.hasSuffix("/cover-t.jpg") {
+            swappedPath = String(path.dropLast("cover-t.jpg".count)) + "cover-n.jpg"
+        } else {
+            swappedPath = nil
+        }
+
+        func makeURL(host candidateHost: String, path candidatePath: String) -> URL? {
+            var copy = components
+            copy.host = candidateHost
+            copy.path = candidatePath
+            return copy.url
+        }
+
+        var ordered: [URL] = []
+        func appendUnique(_ candidate: URL?) {
+            guard let candidate,
+                  candidate.absoluteString != url.absoluteString,
+                  !ordered.contains(where: { $0.absoluteString == candidate.absoluteString }) else {
+                return
+            }
+            ordered.append(candidate)
+        }
+
+        if host == "d.surrit.com" || host.hasSuffix(".surrit.com") || host == "d-surrit.mrstcdn.store" {
+            appendUnique(makeURL(host: "fourhoi.com", path: path))
+            appendUnique(makeURL(host: "fourhoi.mrstcdn.store", path: path))
+            if let swappedPath {
+                appendUnique(makeURL(host: "fourhoi.com", path: swappedPath))
+                appendUnique(makeURL(host: host, path: swappedPath))
+            }
+        } else if host == "fourhoi.com" || host.hasSuffix(".fourhoi.com") {
+            appendUnique(makeURL(host: "fourhoi.mrstcdn.store", path: path))
+            appendUnique(makeURL(host: "d-surrit.mrstcdn.store", path: path))
+            if let swappedPath {
+                appendUnique(makeURL(host: host, path: swappedPath))
+                appendUnique(makeURL(host: "fourhoi.mrstcdn.store", path: swappedPath))
+            }
+        } else if host == "fourhoi.mrstcdn.store" {
+            appendUnique(makeURL(host: "fourhoi.com", path: path))
+            appendUnique(makeURL(host: "d-surrit.mrstcdn.store", path: path))
+            if let swappedPath {
+                appendUnique(makeURL(host: "fourhoi.com", path: swappedPath))
+            }
+        } else if let swappedPath {
+            appendUnique(makeURL(host: host, path: swappedPath))
+        }
+        return ordered
+    }
+
     static func missAvFallbackURL(for url: URL) -> URL? {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let host = components.host?.lowercased(),
-              host == "fourhoi.com" || host.hasSuffix(".fourhoi.com") else {
+        missAvFallbackURLs(for: url).first
+    }
+
+    static func huangguoWebpFallbackURL(for url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              url.user == nil,
+              url.password == nil,
+              let host = url.host?.lowercased(),
+              ["pic.qnlycc.cn", "new.qnlycc.cn", "image.qnlycc.cn", "pic.aluxvl.cn", "huangguoai.com"].contains(host),
+              host != "new2.qnlycc.cn" else {
             return nil
         }
-        components.host = "fourhoi.mrstcdn.store"
+        let path = url.path
+        let lowerPath = path.lowercased()
+        guard path.range(of: #"\.(jpe?g|png|bmp)$"#, options: [.regularExpression, .caseInsensitive]) != nil else {
+            return nil
+        }
+        guard !lowerPath.hasPrefix("/static/") else { return nil }
+        if host == "huangguoai.com" && lowerPath.hasPrefix("/upload/") {
+            return nil
+        }
+        return URL(string: "https://new2.qnlycc.cn\(path).webp")
+    }
+
+    static func spankBangFallbackURL(for url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = components.host?.lowercased(),
+              host.contains("sb-cd.com") else {
+            return nil
+        }
+        let path = components.path
+        let updated = path.replacingOccurrences(of: #"/t(\d+)-enh/"#, with: "/t$1/", options: .regularExpression)
+        guard updated != path else { return nil }
+        components.path = updated
         return components.url
+    }
+
+    private static func candidateCoverURLs(for url: URL, referer: String?) -> [(url: URL, referer: String?)] {
+        let lowerPath = url.path.lowercased()
+        let lowerHost = url.host?.lowercased() ?? ""
+        let lowerRef = referer?.lowercased() ?? ""
+        let is91Dongman = lowerRef.contains("91dongman")
+            || lowerHost.contains("drleao.cn")
+            || lowerPath.contains("/md-204/")
+        let isHuangguo = !is91Dongman && (
+            lowerRef.contains("huangguo")
+                || lowerHost == "qnlycc.cn" || lowerHost.hasSuffix(".qnlycc.cn")
+                || lowerHost == "aluxvl.cn" || lowerHost.hasSuffix(".aluxvl.cn")
+                || lowerHost.contains("cuinhri.cn")
+                || lowerHost.contains("zdmhyg.cn")
+                || lowerHost.contains("fisawck.cn")
+        )
+
+        var candidates: [(url: URL, referer: String?)] = []
+        let webpFallback = huangguoWebpFallbackURL(for: url)
+        if isHuangguo, let webpURL = webpFallback {
+            candidates.append((webpURL, referer ?? "https://huangguoai.com/"))
+            candidates.append((url, referer))
+        } else {
+            candidates.append((url, referer))
+            if let webpURL = webpFallback {
+                candidates.append((webpURL, referer))
+            }
+        }
+        if let sbURL = spankBangFallbackURL(for: url) {
+            candidates.append((sbURL, referer))
+        }
+        for missAvURL in missAvFallbackURLs(for: url) {
+            candidates.append((missAvURL, "https://missav.media/"))
+        }
+        return candidates
+    }
+
+    private static func fetchCandidateBytes(session: URLSession, url: URL, referer: String?) async -> Data? {
+        let requests = [
+            imageRequest(for: url, referer: referer),
+            imageRequest(for: url, referer: nil, forceNoReferer: true),
+        ]
+        for request in requests {
+            for attempt in 0..<2 {
+                if let (data, response) = try? await session.data(for: request),
+                   let httpResp = response as? HTTPURLResponse {
+                    if (200...299).contains(httpResp.statusCode), !data.isEmpty {
+                        return data
+                    }
+                    let transient = [408, 429, 500, 502, 503, 504].contains(httpResp.statusCode)
+                    if !transient {
+                        break
+                    }
+                }
+                if attempt == 0 {
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func decodeCoverData(
+        _ data: Data,
+        sourceURL: URL,
+        aesKey: String,
+        aesIv: String
+    ) -> (image: UIImage, data: Data)? {
+        if requiresAESDecryption(url: sourceURL),
+           isPossibleEncryptedImage(data),
+           let decrypted = decryptAES128CBC(data: data, key: aesKey, iv: aesIv),
+           let decImg = decodeForDisplay(decrypted) {
+            return (decImg, decrypted)
+        }
+        if let plain = decodeForDisplay(data) {
+            return (plain, data)
+        }
+        if isPossibleEncryptedImage(data),
+           let decrypted = decryptAES128CBC(data: data, key: aesKey, iv: aesIv),
+           let decImg = decodeForDisplay(decrypted) {
+            return (decImg, decrypted)
+        }
+        return nil
+    }
+
+    private static func fetchAndDecodeCover(
+        url: URL,
+        referer: String?,
+        session: URLSession,
+        aesKey: String,
+        aesIv: String
+    ) async -> (image: UIImage, data: Data)? {
+        for candidate in candidateCoverURLs(for: url, referer: referer) {
+            guard let rawData = await fetchCandidateBytes(
+                session: session,
+                url: candidate.url,
+                referer: candidate.referer
+            ) else {
+                continue
+            }
+            if let decoded = decodeCoverData(rawData, sourceURL: candidate.url, aesKey: aesKey, aesIv: aesIv) {
+                return decoded
+            }
+        }
+        return nil
     }
 
     static func cacheKey(for url: String) -> String {
@@ -311,6 +467,8 @@ public actor CoverImageLoader {
         let defaultReferer: String?
         if host == "91dongman.net" || host == "drleao.cn" || host.hasSuffix(".drleao.cn") || host.hasSuffix(".91dongman.net") {
             defaultReferer = "https://91dongman.net/"
+        } else if host == "qnlycc.cn" || host.hasSuffix(".qnlycc.cn") || host == "aluxvl.cn" || host.hasSuffix(".aluxvl.cn") {
+            defaultReferer = url.path.lowercased().contains("/md-204/") ? "https://91dongman.net/" : "https://huangguoai.com/"
         } else if ["bzcdn.net", "webmota.com", "baozimh.com"].contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
             defaultReferer = "https://cn.webmota.com/"
         } else if ["externulls.com", "beeg.com"].contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
@@ -331,7 +489,7 @@ public actor CoverImageLoader {
             defaultReferer = "https://ohentai.org/"
         } else if host == "pornhub.com" || host.hasSuffix(".pornhub.com") || host.hasSuffix(".phncdn.com") {
             defaultReferer = "https://jp.pornhub.com/"
-        } else if ["fourhoi.com", "mrstcdn.store", "missav.media", "missav.ws", "missav.ai", "missav123.com"].contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
+        } else if ["fourhoi.com", "mrstcdn.store", "surrit.com", "missav.media", "missav.ws", "missav.ai", "missav123.com"].contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
             defaultReferer = "https://missav.media/"
         } else if ["sol140.com", "sol148.com", "23img.com", "cdn77.org"].contains(where: { host == $0 || host.hasSuffix(".\($0)") }) || host.contains("sol") {
             defaultReferer = "https://h1014.sol148.com/"
@@ -353,10 +511,14 @@ public actor CoverImageLoader {
         } else {
             defaultReferer = nil
         }
-        if let referer = suppliedReferer ?? defaultReferer,
-           let refererURL = URL(string: referer),
-           ["https", "http"].contains(refererURL.scheme?.lowercased() ?? ""), refererURL.host != nil {
-            request.setValue(refererURL.absoluteString, forHTTPHeaderField: "Referer")
+        if let rawReferer = suppliedReferer ?? defaultReferer {
+            let trimmedReferer = rawReferer.trimmingCharacters(in: .whitespacesAndNewlines)
+            let safeReferer = Self.encodeUnsafeURLCharacters(trimmedReferer)
+            if let refererURL = URL(string: safeReferer),
+               ["https", "http"].contains(refererURL.scheme?.lowercased() ?? ""),
+               refererURL.host != nil {
+                request.setValue(refererURL.absoluteString, forHTTPHeaderField: "Referer")
+            }
         }
         return request
     }
@@ -372,10 +534,12 @@ public actor CoverImageLoader {
         }
     }
 
-    private static func requiresAESDecryption(url: URL) -> Bool {
+    static func requiresAESDecryption(url: URL) -> Bool {
         let host = url.host?.lowercased() ?? ""
         return host.contains("91dongman") ||
             host.hasSuffix(".drleao.cn") || host == "drleao.cn" ||
+            host.hasSuffix(".qnlycc.cn") || host == "qnlycc.cn" ||
+            host.hasSuffix(".aluxvl.cn") || host == "aluxvl.cn" ||
             host.contains("huangguo") ||
             host.contains("cuinhri.cn") ||
             host.contains("zdmhyg.cn") ||

@@ -172,4 +172,46 @@ final class CoverImageLoaderTests: XCTestCase {
             XCTAssertGreaterThan(img2.size.height, 0)
         }
     }
+
+    func testHuangguoWebpGatewayFallbackAndQnlyccEncryptionRecognition() throws {
+        let original = try XCTUnwrap(URL(string: "https://pic.qnlycc.cn/upload_01/upload/20261201/2026120118220788246.jpeg?auth_key=1796177857-0-0-fff"))
+        XCTAssertEqual(
+            CoverImageLoader.huangguoWebpFallbackURL(for: original)?.absoluteString,
+            "https://new2.qnlycc.cn/upload_01/upload/20261201/2026120118220788246.jpeg.webp"
+        )
+        XCTAssertNil(CoverImageLoader.huangguoWebpFallbackURL(for: try XCTUnwrap(URL(string: "https://huangguoai.com/static/web/images/cover-placeholder.png"))))
+        XCTAssertNil(CoverImageLoader.huangguoWebpFallbackURL(for: try XCTUnwrap(URL(string: "https://huangguoai.com/upload/local.jpg"))))
+        XCTAssertTrue(CoverImageLoader.requiresAESDecryption(url: original))
+        XCTAssertTrue(CoverImageLoader.requiresAESDecryption(url: try XCTUnwrap(URL(string: "https://new2.qnlycc.cn/upload_01/a.jpeg.webp"))))
+    }
+
+    func testSpankBangFallbackAndNonAsciiRefererEncoding() throws {
+        let enhanced = try XCTUnwrap(URL(string: "https://tbi.sb-cd.com/t/17056112/5e/74/w:300/t6-enh/anna-s-anal-secret-perverse.jpg"))
+        XCTAssertEqual(
+            CoverImageLoader.spankBangFallbackURL(for: enhanced)?.absoluteString,
+            "https://tbi.sb-cd.com/t/17056112/5e/74/w:300/t6/anna-s-anal-secret-perverse.jpg"
+        )
+
+        let coverURL = try XCTUnwrap(URL(string: "https://assets6.cdnhop.com/contents/videos_screenshots/941000/941919/320x180/1.jpg"))
+        let req = CoverImageLoader.imageRequest(for: coverURL, referer: "https://kissjav.li/video/941919/윤서준-Korean-Porn/")
+        XCTAssertEqual(
+            req.value(forHTTPHeaderField: "Referer"),
+            "https://kissjav.li/video/941919/%EC%9C%A4%EC%84%9C%EC%A4%80-Korean-Porn/"
+        )
+
+        XCTAssertEqual(
+            CoverImageLoader.normalizeUrl("https://example.com/covers/测试 封面.jpg"),
+            "https://example.com/covers/%E6%B5%8B%E8%AF%95%20%E5%B0%81%E9%9D%A2.jpg"
+        )
+    }
+
+    func testMissAvSurritFallbackFallsBackToFourhoiAndSetsReferer() throws {
+        let surritURL = try XCTUnwrap(URL(string: "https://d.surrit.com/migd-555/cover-t.jpg"))
+        let fallbacks = CoverImageLoader.missAvFallbackURLs(for: surritURL).map(\.absoluteString)
+        XCTAssertEqual(fallbacks.first, "https://fourhoi.com/migd-555/cover-t.jpg")
+        XCTAssertTrue(fallbacks.contains("https://fourhoi.mrstcdn.store/migd-555/cover-t.jpg"))
+
+        let req = CoverImageLoader.imageRequest(for: surritURL, referer: nil)
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Referer"), "https://missav.media/")
+    }
 }

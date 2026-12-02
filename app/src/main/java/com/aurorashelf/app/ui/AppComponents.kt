@@ -522,7 +522,12 @@ internal fun MediaImage(
         }
         value = video.thumbnailUrl?.let { url ->
             withContext(Dispatchers.IO) {
-                CoverImageLoader.load(url, video.pageUrl, title = video.title)
+                CoverImageLoader.load(
+                    address = url,
+                    referer = video.pageUrl,
+                    title = video.title,
+                    forceRefresh = attempt > 0,
+                )
             }
         }
         isLoading = false

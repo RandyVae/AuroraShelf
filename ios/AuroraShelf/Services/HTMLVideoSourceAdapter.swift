@@ -349,6 +349,10 @@ enum HTMLVideoSourceAdapter {
                     && !lower.hasPrefix("data:image")
                     && !lower.hasPrefix("javascript:")
                     && !lower.contains("/img/flags/")
+                    && !lower.contains("/static/images/flags/")
+                    && !lower.contains("blank.gif")
+                    && !lower.contains("spacer.gif")
+                    && !lower.contains("cover-placeholder")
                     && !lower.contains("preview.mp4")
             }
             let imageCandidateDicts = imageMatches.map { imageMatch in
@@ -380,7 +384,7 @@ enum HTMLVideoSourceAdapter {
                 rawCover = anchorSrc
             }
             let cleanRawCover = decodeHTML(rawCover).trimmingCharacters(in: .whitespacesAndNewlines)
-            let encodedRawCover = cleanRawCover.contains(" ") ? cleanRawCover.replacingOccurrences(of: " ", with: "%20") : cleanRawCover
+            let encodedRawCover = CoverImageLoader.encodeUnsafeURLCharacters(cleanRawCover)
             let cover = URL(string: encodedRawCover, relativeTo: URL(string: pageBase))?.absoluteURL.absoluteString ?? ""
 
             let title = [values["title"], imageValues["alt"], values["aria-label"], textContent(body)]
@@ -485,6 +489,93 @@ enum HTMLVideoSourceAdapter {
             }
         }
         return nil
+    }
+
+    static func epornerVideoID(from pageURL: URL) -> String? {
+        let path = pageURL.path
+        guard let regex = try? NSRegularExpression(pattern: #"/(?:video-|hd-porn/)([^/?#]+)/?"#, options: .caseInsensitive) else {
+            return nil
+        }
+        let nsPath = path as NSString
+        guard let match = regex.firstMatch(in: path, range: NSRange(location: 0, length: nsPath.length)),
+              match.numberOfRanges > 1 else {
+            return nil
+        }
+        let vid = nsPath.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return vid.isEmpty ? nil : vid
+    }
+
+    static func epornerPlayerHash(from html: String) -> String? {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"EP\.video\.player\.hash\s*=\s*['"]([0-9a-f]{32})['"]"#,
+            options: .caseInsensitive
+        ) else {
+            return nil
+        }
+        let nsHTML = html as NSString
+        guard let match = regex.firstMatch(in: html, range: NSRange(location: 0, length: nsHTML.length)),
+              match.numberOfRanges > 1 else {
+            return nil
+        }
+        let hex = nsHTML.substring(with: match.range(at: 1))
+        guard hex.count == 32 else { return nil }
+        var result = ""
+        var idx = hex.startIndex
+        for _ in 0..<4 {
+            let nextIdx = hex.index(idx, offsetBy: 8)
+            guard let chunk = UInt64(hex[idx..<nextIdx], radix: 16) else { return nil }
+            result += String(chunk, radix: 36)
+            idx = nextIdx
+        }
+        return result.isEmpty ? nil : result
+    }
+
+    static func epornerXHRURL(videoID: String, hash: String) -> URL? {
+        var components = URLComponents(string: "https://www.eporner.com/xhr/video/\(videoID)")
+        components?.queryItems = [
+            URLQueryItem(name: "hash", value: hash),
+            URLQueryItem(name: "domain", value: "www.eporner.com"),
+            URLQueryItem(name: "pixelRatio", value: "1"),
+            URLQueryItem(name: "playerWidth", value: "0"),
+            URLQueryItem(name: "playerHeight", value: "0"),
+            URLQueryItem(name: "fallback", value: "false"),
+            URLQueryItem(name: "embed", value: "false"),
+            URLQueryItem(name: "supportedFormats", value: "mp4")
+        ]
+        return components?.url
+    }
+
+    static func parseEpornerXHRSources(data: Data) -> URL? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sources = root["sources"] as? [String: Any],
+              let mp4 = sources["mp4"] as? [String: Any] else {
+            return nil
+        }
+        var candidates: [(url: URL, score: Int)] = []
+        for (key, rawEntry) in mp4 {
+            guard let entry = rawEntry as? [String: Any],
+                  let src = entry["src"] as? String,
+                  let url = URL(string: src.replacingOccurrences(of: "&amp;", with: "&")),
+                  ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+                continue
+            }
+            let label = (entry["labelShort"] as? String) ?? key
+            let lower = (key + " " + label + " " + src).lowercased()
+            let pixels: Int
+            if lower.contains("4k") || lower.contains("2160") {
+                pixels = 2160
+            } else if let match = try? NSRegularExpression(pattern: #"(\d{3,4})p"#)
+                .firstMatch(in: lower, range: NSRange(location: 0, length: (lower as NSString).length)),
+                match.numberOfRanges > 1,
+                let parsed = Int((lower as NSString).substring(with: match.range(at: 1))) {
+                pixels = parsed
+            } else {
+                pixels = 480
+            }
+            let av1Penalty = lower.contains("av1") ? 0 : 100_000
+            candidates.append((url: url, score: av1Penalty + pixels))
+        }
+        return candidates.max(by: { $0.score < $1.score })?.url
     }
 
     private static func isSupportedMediaPath(_ path: String) -> Bool {
@@ -611,7 +702,7 @@ enum HTMLVideoSourceAdapter {
         case "tokyomotion": return path.hasPrefix("/video/")
         case "kissjav", "mrdouga": return path.hasPrefix("/video/")
         case "spankbang": return path.contains("/video/") || path.contains("/v/")
-        case "xhamster": return path.contains("/videos/") || path.contains("/movies/")
+        case "xhamster": return path.hasPrefix("/videos/") || path.hasPrefix("/movies/")
         case "eporner": return path.contains("/video-") || path.contains("/video/")
         case "ohentai": return path == "/detail.php" && URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "vid" && !($0.value ?? "").isEmpty }) == true
         case "xnxx": return path.contains("/video-")

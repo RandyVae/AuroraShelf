@@ -155,8 +155,7 @@ public struct PersonalScreen: View {
                                     Text("settings.game_title".localized)
                                         .font(.headline)
                                         .foregroundStyle(AuroraColor.textPrimary)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.85)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     HStack(spacing: 6) {
                                         Text(shortAppVersion)
                                             .font(.caption2.weight(.bold))
@@ -533,14 +532,16 @@ public struct PersonalScreen: View {
                 Text(title)
                     .font(.body)
                     .foregroundStyle(AuroraColor.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
 
-                Spacer()
+                Spacer(minLength: AuroraMetrics.spacingS)
 
                 Text(value)
                     .font(.subheadline)
                     .foregroundStyle(AuroraColor.textSecondary)
                     .multilineTextAlignment(.trailing)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if isNavigable {
                     Image(systemName: trailingSymbol)

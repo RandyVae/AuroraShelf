@@ -1,4 +1,22 @@
-## 最新交接：2026-11-28 — 网页项目管理后台（`/admin/`）、双端低功耗遥测系统、`91视频` 游客分类修复与 `v2.19.2 (Build 277)` 全通道发布
+## 最新交接：2026-12-02 — 全量 18 视频源封面加载失败双端根治、UI 零截断修复、三端 Release 实机验收与全通道同步发布 · v2.19.3 (Build 278)
+
+### 本次完成
+1. **根因定位与双端协同修复（覆盖 Android + iOS / iPadOS）**：
+   - **Android 非 ASCII `Referer` 静默崩溃 + 负缓存锁死**：`KissJAV` / `MRDOUGA` / `TOKYO Motion` 详情页 URL 含韩/日/中文字符，原 `CoverImageLoader.kt` 直接写入 OkHttp Header 抛出 `IllegalArgumentException` 并触发 60 秒负缓存。现补全 `requestOrigin` ASCII 百分号编码与 `sanitizeHeaderValue` 校验，并为 `MediaImage` 重试传递 `forceRefresh = attempt > 0` 绕过负缓存。
+   - **黄果短剧 (`huangguoai.com`) 新 CDN `pic.qnlycc.cn` 返回 0B + `crypto-image-protocol.js` 升级**：将 `qnlycc.cn` / `aluxvl.cn` 纳入 AES 解密域名表，并将 `.jpg/.jpeg/.png/.bmp` 重写至 `https://new2.qnlycc.cn<path>.webp`（支持从官网 `crypto-image-protocol.js` 动态同步密钥），Android 与 iOS 双端同步落地。
+   - **SpankBang `/t6-enh/` 404 与瞬时抖动回退**：双端增加 `/t(\d+)-enh/` -> `/t$1/` 路径回退、裸无 `Referer` 回退、`SSLException` 宽松 TLS 降级与 `250ms`/`400ms` 瞬态重连；同时从 Android `Accept` 头移除 `image/avif,` 避免服务端下发无解码器的 AVIF（解决 Pornhub / EPORNER 异常）。
+   - **MissAV `d.surrit.com` 404 多域与文件名双层回退**：双端 `missAvFallbackUrls` / `missAvFallbackURLs` 补齐 `d.surrit.com` / `d-surrit.mrstcdn.store` -> `fourhoi.com` -> `fourhoi.mrstcdn.store` 以及 `cover-t.jpg <-> cover-n.jpg` 互换，并补齐 `"surrit.com"` 的 `https://missav.media/` 默认 `Referer`。
+   - **iOS `xHamster` / `EPORNER` 与 Swift 6 非 ASCII URL 修复**：[HTMLVideoSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/HTMLVideoSourceAdapter.swift) 限定 `xhamster` `isVideoPage` 为 `/videos/` 或 `/movies/` 前缀剔除导航杂链、过滤占位图、统一调用 [CoverImageLoader.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/CoverImageLoader.swift) `encodeUnsafeURLCharacters`（修复 Swift 6 `URL(string:)` 默认放行原始非 ASCII 的盲区）；[VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) 补齐 `EPORNER` `/xhr/video/` 流解析与黄果相对封面新域名。
+   - **iPhone 窄屏文字截断消除**：[PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 移除游戏卡片标题 `.lineLimit(1)` 并为 `settingRow` 标题补充 `.layoutPriority(1)` 与纵向自适应，消除 `Lust Goddess · Tactic...` 与 `Current Video S...`。
+2. **版本号与全链路验证（`v2.19.3 Build 278`）**：
+   - 同步递增至 `v2.19.3 (Build 278)`（`publish_ota.sh --check-versions` 通过）；Android `CoverImageLoaderTest` / `testDebugUnitTest` / `lintDebug` / `lintVitalRelease` / `assembleRelease` / `zipalign -c -P 16` / `RSA-4096` V2+V3 验签、`FullSystemSourceProbeTest`、`ForumSourcesTest` (10/10 零跳过)、`X134RepositoryTest` (5/5) 与 Web 游戏脚本校验全部通过。
+   - iOS 零警告 Release 编译（`SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`）通过；全量 `AuroraShelfTests` (`RUN_IOS_LIVE_SOURCE_AUDIT=1`) **218 tests, 0 failures**（1 项 `picacg` 按预期跳过），全 **18/18 视频源 100% 封面解码 + 播放解析成功**、9/9 活跃漫画源与 7/7 论坛板块全通。
+   - 三台模拟器/仿真器（`iPhone 18 Pro` Release、临时预热 `iPad Pro 13-inch (M5)` Release 测后删除、Android `netgrey_phone` 签名 R8 Release APK）严格串行核验通过。
+3. **三通道同步上线与收尾**：
+   - `./scripts/publish_ota.sh Release` 已原子覆盖上线至 `https://bananarey.us`（`Netgrey.ipa` 134M、`Netgrey.apk` 137M、服务器 `/` 剩 `11G`）。
+   - `./scripts/publish_testflight.sh` 已归档并上传 Build `278` 至 App Store Connect / TestFlight（`Upload succeeded`）。
+
+## 历史交接：2026-11-28 — 网页项目管理后台（`/admin/`）、双端低功耗遥测系统、`91视频` 游客分类修复与 `v2.19.2 (Build 277)` 全通道发布
 
 ### 本次完成
 1. **服务端分析引擎、认证与 Nginx 安全隔离**：

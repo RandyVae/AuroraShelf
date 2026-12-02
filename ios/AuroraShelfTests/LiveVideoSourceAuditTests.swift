@@ -5,6 +5,8 @@ final class LiveVideoSourceAuditTests: XCTestCase {
     private struct Probe: Sendable {
         let sourceID: String
         let itemCount: Int
+        let coverDecodedCount: Int
+        let coverCheckedCount: Int
         let coverDecoded: Bool
         let error: String?
     }
@@ -25,23 +27,45 @@ final class LiveVideoSourceAuditTests: XCTestCase {
         var probes: [Probe] = []
         for source in sources {
             var itemCount = 0
+            var coverDecodedCount = 0
+            var coverCheckedCount = 0
             var coverDecoded = false
             do {
                 let feed = try await VideoRepository.shared.fetchVideosForSource(source)
                 itemCount = feed.count
                 guard !feed.isEmpty else {
-                    probes.append(Probe(sourceID: source.id, itemCount: itemCount, coverDecoded: false, error: "Feed returned no parsed items"))
+                    probes.append(Probe(sourceID: source.id, itemCount: itemCount, coverDecodedCount: 0, coverCheckedCount: 0, coverDecoded: false, error: "Feed returned no parsed items"))
                     continue
                 }
-                for candidate in feed.prefix(3) where !candidate.coverUrl.isEmpty {
-                    if await CoverImageLoader.shared.loadImage(
-                        from: candidate.coverUrl,
-                        baseURL: URL(string: source.baseUrl)
-                    ) != nil {
-                        coverDecoded = true
-                        break
+                let coverCandidates = Array(feed.prefix(10))
+                coverCheckedCount = coverCandidates.count
+                let sourceBaseURL = URL(string: source.baseUrl)
+                coverDecodedCount = await withTaskGroup(of: Bool.self) { group in
+                    for candidate in coverCandidates {
+                        group.addTask {
+                            guard !candidate.coverUrl.isEmpty else {
+                                print("[LIVE_VIDEO_SOURCE_COVER_FAIL] \(source.id) empty cover for \(candidate.playbackUrl)")
+                                return false
+                            }
+                            let decoded = await CoverImageLoader.shared.loadImage(
+                                from: candidate.coverUrl,
+                                title: candidate.title,
+                                baseURL: sourceBaseURL,
+                                requestReferer: candidate.playbackUrl
+                            ) != nil
+                            if !decoded {
+                                print("[LIVE_VIDEO_SOURCE_COVER_FAIL] \(source.id) cover=\(candidate.coverUrl) page=\(candidate.playbackUrl)")
+                            }
+                            return decoded
+                        }
                     }
+                    var count = 0
+                    for await ok in group where ok {
+                        count += 1
+                    }
+                    return count
                 }
+                coverDecoded = coverCheckedCount > 0 && coverDecodedCount * 10 >= coverCheckedCount * 9
                 var playbackError: String?
                 var resolved = false
                 for candidate in feed.prefix(3) {
@@ -59,26 +83,28 @@ final class LiveVideoSourceAuditTests: XCTestCase {
                     }
                 }
                 var errors: [String] = []
-                if !coverDecoded { errors.append("No decodable cover in first 3 feed items") }
+                if !coverDecoded { errors.append("Cover success rate below 90% (\(coverDecodedCount)/\(coverCheckedCount))") }
                 if !resolved { errors.append("No playable URL in first 3 feed items: \(playbackError ?? "unknown")") }
                 probes.append(Probe(
                     sourceID: source.id,
                     itemCount: itemCount,
+                    coverDecodedCount: coverDecodedCount,
+                    coverCheckedCount: coverCheckedCount,
                     coverDecoded: coverDecoded,
                     error: errors.isEmpty ? nil : errors.joined(separator: "; ")
                 ))
             } catch VideoFeedError.cloudflareChallenge {
                 print("LIVE_VIDEO_SOURCE \(source.id) status=CLOUDFLARE_CHALLENGE_GATED (upstream Turnstile 403)")
             } catch {
-                probes.append(Probe(sourceID: source.id, itemCount: itemCount, coverDecoded: coverDecoded, error: "\(itemCount == 0 ? "feed" : "playback"): \(error.localizedDescription)"))
+                probes.append(Probe(sourceID: source.id, itemCount: itemCount, coverDecodedCount: coverDecodedCount, coverCheckedCount: coverCheckedCount, coverDecoded: coverDecoded, error: "\(itemCount == 0 ? "feed" : "playback"): \(error.localizedDescription)"))
             }
         }
 
         for probe in probes {
-            print("LIVE_VIDEO_SOURCE \(probe.sourceID) items=\(probe.itemCount) cover=\(probe.coverDecoded ? "decoded" : "failed") playback=\(probe.error == nil ? "resolved" : "failed") error=\(probe.error ?? "none")")
+            print("LIVE_VIDEO_SOURCE \(probe.sourceID) items=\(probe.itemCount) cover=\(probe.coverDecodedCount)/\(probe.coverCheckedCount) playback=\(probe.error == nil ? "resolved" : "failed") error=\(probe.error ?? "none")")
             XCTAssertNil(probe.error, "\(probe.sourceID) live source check failed: \(probe.error ?? "unknown error")")
             XCTAssertGreaterThan(probe.itemCount, 0, "\(probe.sourceID) feed returned no parsed upstream items")
-            XCTAssertTrue(probe.coverDecoded, "\(probe.sourceID) has no decodable cover in the first 3 feed items")
+            XCTAssertTrue(probe.coverDecoded, "\(probe.sourceID) cover success rate below 90% (\(probe.coverDecodedCount)/\(probe.coverCheckedCount))")
         }
     }
 

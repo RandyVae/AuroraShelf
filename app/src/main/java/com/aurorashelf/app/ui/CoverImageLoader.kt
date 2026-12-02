@@ -2,7 +2,10 @@ package com.aurorashelf.app.ui
 
 import android.content.Context
 import com.aurorashelf.app.data.VideoRepository
+import com.aurorashelf.app.data.resilience.AuroraHttpClient
+import com.aurorashelf.app.data.resilience.ResilientDns
 import java.io.File
+import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
 import java.util.Locale
@@ -12,14 +15,41 @@ import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import javax.net.ssl.SSLException
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** Loads normal covers and decrypts Huangguo's public AES-wrapped cover bytes. */
 internal object CoverImageLoader {
-    private val HUANGGUO_CDN_HOSTS = setOf("pic.cuinhri.cn", "pic.zdmhyg.cn", "pic.fisawck.cn")
-    private val KNOWN_ENCRYPTED_HOSTS = setOf("pic.cuinhri.cn", "pic.zdmhyg.cn", "pic.fisawck.cn", "pic.drleao.cn")
+    private val HUANGGUO_CDN_HOSTS = setOf(
+        "pic.cuinhri.cn",
+        "pic.zdmhyg.cn",
+        "pic.fisawck.cn",
+        "pic.qnlycc.cn",
+        "new2.qnlycc.cn",
+        "new.qnlycc.cn",
+        "image.qnlycc.cn",
+        "pic.aluxvl.cn",
+    )
+    private val HUANGGUO_WEBP_HOSTS = setOf(
+        "pic.qnlycc.cn",
+        "new.qnlycc.cn",
+        "image.qnlycc.cn",
+        "pic.aluxvl.cn",
+        "huangguoai.com",
+    )
+    private val KNOWN_ENCRYPTED_HOSTS = setOf(
+        "pic.cuinhri.cn",
+        "pic.zdmhyg.cn",
+        "pic.fisawck.cn",
+        "pic.drleao.cn",
+        "pic.qnlycc.cn",
+        "new2.qnlycc.cn",
+        "new.qnlycc.cn",
+        "image.qnlycc.cn",
+        "pic.aluxvl.cn",
+    )
     private val KNOWN_ENCRYPTED_SITE_HOSTS = setOf("huangguoai.com", "91dongman.net", "91dongman.com")
     private val HUAVOD_REFERER_HOSTS = listOf(
         "huavod.com",
@@ -72,6 +102,7 @@ internal object CoverImageLoader {
             .build()
     }
     private const val HUANGGUO_HOST = "huangguoai.com"
+    private const val CRYPTO_PROTOCOL_PATH = "/static/web/js/plugins/crypto-image-protocol.js"
     private const val CRYPTO_WORKER_PATH = "/static/web/js/plugins/crypto-worker.js"
     private const val CONFIG_TTL_MS = 15 * 60 * 1000L
     private val FALLBACK_CONFIG = CryptoConfig(
@@ -88,12 +119,14 @@ internal object CoverImageLoader {
     @Volatile private var initialized = false
     private val loaderLock = Any()
 
-    /** Shared OkHttp client: connection pool + HTTP/2 reuse replace a connection per cover. */
+    /** Shared OkHttp client: connection pool + HTTP/2 reuse + ResilientDns replace a connection per cover. */
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(ResilientDns)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
+            .followSslRedirects(true)
             .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
             .build()
     }
@@ -117,10 +150,51 @@ internal object CoverImageLoader {
 
     internal fun normalizeThumbnailUrl(url: String): String {
         var clean = url.trim()
+        if (clean.isEmpty()) return ""
+        clean = clean
+            .replace("\\/", "/")
+            .replace("\\u002F", "/", ignoreCase = true)
+            .replace("\\u0026", "&", ignoreCase = true)
+            .replace("&amp;", "&")
         if (clean.contains("THUMBNUM")) {
             clean = clean.replace("THUMBNUM", "1")
         }
-        return clean
+        if (clean.startsWith("//")) {
+            clean = "https:$clean"
+        }
+        val schemeIdx = clean.indexOf("://")
+        if (schemeIdx > 0) {
+            val prefix = clean.substring(0, schemeIdx + 3)
+            var rest = clean.substring(schemeIdx + 3)
+            while (rest.contains("//")) {
+                rest = rest.replace("//", "/")
+            }
+            clean = prefix + rest
+        }
+        return encodeUnsafeUrlCharacters(clean)
+    }
+
+    internal fun encodeUnsafeUrlCharacters(raw: String): String {
+        val sb = StringBuilder(raw.length + 16)
+        var i = 0
+        while (i < raw.length) {
+            val cp = raw.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val needsEncode = cp <= 0x20 || cp >= 0x7F || (cp < 0x80 && cp.toChar() in UNSAFE_ASCII_URI_CHARS)
+            if (!needsEncode) {
+                sb.appendCodePoint(cp)
+            } else {
+                val bytes = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8)
+                for (b in bytes) {
+                    sb.append('%')
+                    val v = b.toInt() and 0xFF
+                    sb.append(HEX_CHARS[v ushr 4])
+                    sb.append(HEX_CHARS[v and 0x0F])
+                }
+            }
+            i += charCount
+        }
+        return sb.toString()
     }
 
     internal fun upgradeCoverUrl(url: String): String? {
@@ -219,7 +293,12 @@ internal object CoverImageLoader {
     }
 
     @JvmOverloads
-    fun load(address: String, referer: String, title: String? = null): ByteArray? {
+    fun load(
+        address: String,
+        referer: String,
+        title: String? = null,
+        forceRefresh: Boolean = false,
+    ): ByteArray? {
         val normalized = normalizeThumbnailUrl(address)
         val upgraded = upgradeCoverUrl(normalized)
         val isDeadOrPlaceholder = upgraded == null || isDeadCoverHost(normalized)
@@ -227,19 +306,19 @@ internal object CoverImageLoader {
 
         if (isDeadOrPlaceholder && isHuavodContext && !title.isNullOrBlank()) {
             resolveDoubanPosterUrl(title)?.let { doubanUrl ->
-                loader().load(doubanUrl, "https://movie.douban.com/")?.let { return it }
+                loader().load(doubanUrl, "https://movie.douban.com/", forceRefresh = forceRefresh)?.let { return it }
             }
         }
 
         val primaryUrl = upgraded ?: normalized
         if (primaryUrl.isNotBlank()) {
-            loader().load(primaryUrl, referer)?.let { return it }
+            loader().load(primaryUrl, referer, forceRefresh = forceRefresh)?.let { return it }
         }
 
         if (!title.isNullOrBlank() && isHuavodContext) {
             resolveDoubanPosterUrl(title)?.let { doubanUrl ->
                 if (doubanUrl != primaryUrl) {
-                    loader().load(doubanUrl, "https://movie.douban.com/")?.let { return it }
+                    loader().load(doubanUrl, "https://movie.douban.com/", forceRefresh = forceRefresh)?.let { return it }
                 }
             }
         }
@@ -256,24 +335,43 @@ internal object CoverImageLoader {
 
     internal fun isHuangguoCover(address: String, referer: String? = null): Boolean = runCatching {
         val host = URI(address).host?.lowercase(Locale.US).orEmpty()
-        val refererHost = URI(referer.orEmpty()).host?.lowercase(Locale.US).orEmpty()
-        host in HUANGGUO_CDN_HOSTS || (refererHost == HUANGGUO_HOST && host != HUANGGUO_HOST)
+        val refererHost = URI(encodeUnsafeUrlCharacters(referer.orEmpty())).host?.lowercase(Locale.US).orEmpty()
+        host in HUANGGUO_CDN_HOSTS ||
+            host.endsWith(".qnlycc.cn") ||
+            host == "qnlycc.cn" ||
+            host.endsWith(".aluxvl.cn") ||
+            host == "aluxvl.cn" ||
+            (refererHost == HUANGGUO_HOST && host != HUANGGUO_HOST)
     }.getOrDefault(false)
 
     internal fun isEncryptedCover(address: String, referer: String? = null): Boolean = runCatching {
         val host = URI(address).host?.lowercase(Locale.US).orEmpty()
-        val refererHost = URI(referer.orEmpty()).host?.lowercase(Locale.US).orEmpty()
+        val refererHost = URI(encodeUnsafeUrlCharacters(referer.orEmpty())).host?.lowercase(Locale.US).orEmpty()
         host in KNOWN_ENCRYPTED_HOSTS ||
             host in KNOWN_ENCRYPTED_SITE_HOSTS ||
             refererHost in KNOWN_ENCRYPTED_SITE_HOSTS ||
+            host.endsWith(".qnlycc.cn") ||
+            host == "qnlycc.cn" ||
+            host.endsWith(".aluxvl.cn") ||
+            host == "aluxvl.cn" ||
             isHuangguoCover(address, referer)
     }.getOrDefault(false)
 
+    internal fun sanitizeHeaderValue(value: String?): String? {
+        val trimmed = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return trimmed.takeIf { s -> s.all { it in '\u0020'..'\u007E' } }
+    }
+
     internal fun requestOrigin(referer: String): Pair<String, String>? = runCatching {
-        val uri = URI(referer)
+        val trimmed = referer.trim()
+        if (trimmed.isEmpty()) return null
+        val encoded = encodeUnsafeUrlCharacters(trimmed)
+        val uri = URI(encoded)
         if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return null
         val origin = "${uri.scheme}://${uri.host}${if (uri.port >= 0) ":${uri.port}" else ""}"
-        referer to origin
+        val asciiOrigin = sanitizeHeaderValue(origin) ?: return null
+        val safePage = sanitizeHeaderValue(if (trimmed == encoded) trimmed else uri.toASCIIString()) ?: "$asciiOrigin/"
+        safePage to asciiOrigin
     }.getOrNull()
 
     internal fun decryptPayloadIfNeeded(
@@ -318,27 +416,40 @@ internal object CoverImageLoader {
     }
 
     private fun fetchConfig(referer: String): CryptoConfig? = runCatching {
-        val refererUri = URI(referer)
+        val refererUri = URI(encodeUnsafeUrlCharacters(referer))
         if (refererUri.host?.equals(HUANGGUO_HOST, ignoreCase = true) != true) return null
-        val endpoint = URI(
-            refererUri.scheme ?: "https",
-            refererUri.rawUserInfo,
-            refererUri.host,
-            refererUri.port,
-            CRYPTO_WORKER_PATH,
-            null,
-            null,
-        ).toURL().toString()
-        val request = Request.Builder()
-            .url(endpoint)
-            .header("Accept-Encoding", "identity")
-            .header("User-Agent", VideoRepository.USER_AGENT)
-            .header("Referer", "${refererUri.scheme ?: "https"}://${refererUri.host}/")
-            .build()
-        httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@use null
-            parseCryptoConfig(response.body?.string().orEmpty())
+        val scheme = refererUri.scheme ?: "https"
+        val host = refererUri.host ?: return null
+        val port = refererUri.port
+        val originReferer = "$scheme://$host/"
+
+        fun fetchScript(path: String): String? {
+            val endpoint = URI(scheme, refererUri.rawUserInfo, host, port, path, null, null).toURL().toString()
+            val request = Request.Builder()
+                .url(endpoint)
+                .header("Accept-Encoding", "identity")
+                .header("User-Agent", VideoRepository.USER_AGENT)
+                .header("Referer", originReferer)
+                .build()
+            return runCatching {
+                httpClient.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) response.body?.string() else null
+                }
+            }.getOrNull()
         }
+
+        fetchScript(CRYPTO_PROTOCOL_PATH)?.let(::parseCryptoProtocolConfig)?.let { return@runCatching it }
+        fetchScript(CRYPTO_WORKER_PATH)?.let(::parseCryptoConfig)
+    }.getOrNull()
+
+    internal fun parseCryptoProtocolConfig(script: String): CryptoConfig? = runCatching {
+        if (Regex(""""decryptEnabled"\s*:\s*false""").containsMatchIn(script)) return null
+        val keyStr = Regex(""""decryptKey"\s*:\s*"([^"]+)"""").find(script)?.groupValues?.getOrNull(1) ?: return null
+        val ivStr = Regex(""""decryptIV"\s*:\s*"([^"]+)"""").find(script)?.groupValues?.getOrNull(1) ?: return null
+        val key = keyStr.toByteArray(Charsets.UTF_8)
+        val iv = ivStr.toByteArray(Charsets.UTF_8)
+        if (key.size !in setOf(16, 24, 32) || iv.size != AES_BLOCK_SIZE) return null
+        CryptoConfig("CBC", key, iv)
     }.getOrNull()
 
     internal fun parseCryptoConfig(script: String): CryptoConfig? = runCatching {
@@ -351,23 +462,64 @@ internal object CoverImageLoader {
         CryptoConfig(mode.uppercase(Locale.US), key, iv)
     }.getOrNull()
 
+    internal fun huangguoWebpUrl(address: String): String? = runCatching {
+        val uri = URI(encodeUnsafeUrlCharacters(address))
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return@runCatching null
+        if (scheme !in setOf("http", "https") || !uri.rawUserInfo.isNullOrBlank()) return@runCatching null
+        val host = uri.host?.lowercase(Locale.US) ?: return@runCatching null
+        if (host !in HUANGGUO_WEBP_HOSTS || host == "new2.qnlycc.cn") return@runCatching null
+        val path = uri.rawPath.orEmpty()
+        if (!path.matches(Regex("""^.*\.(jpe?g|png|bmp)$""", RegexOption.IGNORE_CASE))) return@runCatching null
+        if (path.startsWith("/static/", ignoreCase = true)) return@runCatching null
+        if (host == HUANGGUO_HOST && path.startsWith("/upload/", ignoreCase = true)) return@runCatching null
+        "https://new2.qnlycc.cn$path.webp"
+    }.getOrNull()
+
+    internal fun spankBangFallbackUrl(address: String): String? = runCatching {
+        val uri = URI(encodeUnsafeUrlCharacters(address))
+        val host = uri.host?.lowercase(Locale.US) ?: return@runCatching null
+        if (!host.contains("sb-cd.com")) return@runCatching null
+        val path = uri.rawPath.orEmpty()
+        val replaced = Regex("""/t(\d+)-enh/""").replaceFirst(path, "/t$1/")
+        if (replaced == path) return@runCatching null
+        URI(uri.scheme, uri.userInfo, host, uri.port, replaced, uri.rawQuery, uri.rawFragment).toString()
+    }.getOrNull()
+
     /** Downloads one cover, keeping the previous UA/Referer/Origin/Accept and AES semantics. */
     private fun download(address: String, referer: String): ByteArray? = runCatching {
         val normalizedAddress = normalizeThumbnailUrl(address)
-        fetchCoverBytes(normalizedAddress, referer)?.let { return@runCatching it }
-        missAvFallbackUrl(normalizedAddress)?.let { fallbackAddress ->
+        val lowerAddr = normalizedAddress.lowercase(Locale.US)
+        val lowerRef = referer.lowercase(Locale.US)
+        val is91Dongman = lowerRef.contains("91dongman") || lowerAddr.contains("drleao.cn") || lowerAddr.contains("/md-204/")
+        val isHuangguo = !is91Dongman && isHuangguoCover(normalizedAddress, referer)
+        val webpUrl = huangguoWebpUrl(normalizedAddress)
+
+        if (isHuangguo && webpUrl != null) {
+            fetchCoverBytes(webpUrl, referer)?.let { return@runCatching it }
+            fetchCoverBytes(normalizedAddress, referer)?.let { return@runCatching it }
+        } else {
+            fetchCoverBytes(normalizedAddress, referer)?.let { return@runCatching it }
+            if (webpUrl != null) {
+                fetchCoverBytes(webpUrl, referer)?.let { return@runCatching it }
+            }
+        }
+        spankBangFallbackUrl(normalizedAddress)?.let { fallbackAddress ->
+            fetchCoverBytes(fallbackAddress, referer)?.let { return@runCatching it }
+        }
+        for (fallbackAddress in missAvFallbackUrls(normalizedAddress)) {
             fetchCoverBytes(fallbackAddress, "https://missav.media/")?.let { return@runCatching it }
         }
         null
     }.getOrNull()
 
     private fun fetchCoverBytes(normalizedAddress: String, referer: String): ByteArray? {
-        val huangguoCover = isHuangguoCover(normalizedAddress, referer)
+        val lowerAddr = normalizedAddress.lowercase(Locale.US)
+        val lowerRef = referer.lowercase(Locale.US)
+        val is91DongmanCover = lowerRef.contains("91dongman") || lowerAddr.contains("drleao.cn") || lowerAddr.contains("/md-204/")
+        val huangguoCover = !is91DongmanCover && isHuangguoCover(normalizedAddress, referer)
         val encryptedCover = isEncryptedCover(normalizedAddress, referer)
         val cryptoConfig = if (huangguoCover) currentConfig(referer) else FALLBACK_CONFIG
         val isMissAvCover = isMissAvCoverRequest(normalizedAddress, referer)
-        val lowerAddr = normalizedAddress.lowercase(Locale.US)
-        val lowerRef = referer.lowercase(Locale.US)
         val isDoubanCover = lowerAddr.contains("doubanio.com") || lowerAddr.contains("douban.com")
         val isHuavodCover = !isDoubanCover && (
             HUAVOD_REFERER_HOSTS.any { lowerAddr.contains(it) } ||
@@ -379,59 +531,91 @@ internal object CoverImageLoader {
             .header("Accept", ACCEPT_HEADER)
             .header("User-Agent", VideoRepository.USER_AGENT)
             .apply {
-                requestOrigin(referer)?.let { (page, origin) ->
-                    header("Referer", page)
-                    header("Origin", origin)
-                }
                 if (huangguoCover) {
                     header("Referer", "https://huangguoai.com/")
                     header("Origin", "https://huangguoai.com")
                 } else if (isDoubanCover) {
                     header("Referer", "https://movie.douban.com/")
-                    removeHeader("Origin")
                 } else if (isHuavodCover) {
                     header("Referer", "https://huavod.com/")
-                    header("Origin", "https://huavod.com")
-                } else if (referer.contains("91dongman") || normalizedAddress.contains("drleao.cn")) {
+                } else if (is91DongmanCover) {
                     header("Referer", "https://91dongman.net/")
                     header("Origin", "https://91dongman.net")
-                } else if (referer.contains("xvideos") || normalizedAddress.contains("xvideos")) {
+                } else if (lowerRef.contains("xvideos") || lowerAddr.contains("xvideos")) {
                     header("Referer", "https://www.xvideos.com/")
-                    header("Origin", "https://www.xvideos.com")
                 } else if (isMissAvCover) {
                     header("Referer", "https://missav.media/")
-                    header("Origin", "https://missav.media")
+                } else {
+                    requestOrigin(referer)?.let { (page, _) ->
+                        sanitizeHeaderValue(page)?.let { header("Referer", it) }
+                    }
                 }
             }
             .build()
         val primaryBytes = executeCoverRequest(request, cryptoConfig, encryptedCover)
         if (primaryBytes != null) return primaryBytes
 
-        if (isHuavodCover) {
-            val bareRequest = Request.Builder()
-                .url(normalizedAddress)
-                .header("Accept", ACCEPT_HEADER)
-                .header("User-Agent", VideoRepository.USER_AGENT)
-                .build()
-            return executeCoverRequest(bareRequest, cryptoConfig, encryptedCover)
-        }
-        return null
+        val bareRequest = Request.Builder()
+            .url(normalizedAddress)
+            .header("Accept", ACCEPT_HEADER)
+            .header("User-Agent", VideoRepository.USER_AGENT)
+            .build()
+        return executeCoverRequest(bareRequest, cryptoConfig, encryptedCover)
     }
 
     private fun executeCoverRequest(
         request: Request,
         cryptoConfig: CryptoConfig,
         encryptedCover: Boolean,
-    ): ByteArray? = httpClient.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) return@use null
-        val bytes = response.body?.bytes() ?: return@use null
-        if (looksLikeImage(bytes)) return@use bytes
-        if (encryptedCover || bytes.size >= AES_BLOCK_SIZE) {
-            decryptIfNeeded(bytes, cryptoConfig)
-                ?: decryptIfNeeded(bytes, FALLBACK_CONFIG)
-        } else {
-            null
+    ): ByteArray? {
+        val host = request.url.host
+        repeat(2) { attempt ->
+            val outcome = runCatching {
+                val response = try {
+                    httpClient.newCall(request).execute()
+                } catch (sslErr: SSLException) {
+                    if (!host.equals("bananarey.us", ignoreCase = true)) {
+                        AuroraHttpClient.permissiveTlsClient.newCall(request).execute()
+                    } else {
+                        throw sslErr
+                    }
+                }
+                response.use { resp ->
+                    val code = resp.code
+                    if (!resp.isSuccessful) {
+                        val transient = code == 408 || code == 429 || code in 500..504
+                        return@runCatching if (transient) AttemptOutcome.RETRY else AttemptOutcome.FAIL
+                    }
+                    val bytes = resp.body?.bytes()
+                    if (bytes == null || bytes.isEmpty()) {
+                        return@runCatching AttemptOutcome.FAIL
+                    }
+                    if (looksLikeImage(bytes)) {
+                        return@runCatching AttemptOutcome.Success(bytes)
+                    }
+                    val decrypted = if (encryptedCover || bytes.size >= AES_BLOCK_SIZE) {
+                        decryptIfNeeded(bytes, cryptoConfig) ?: decryptIfNeeded(bytes, FALLBACK_CONFIG)
+                    } else {
+                        null
+                    }
+                    if (decrypted != null) AttemptOutcome.Success(decrypted) else AttemptOutcome.FAIL
+                }
+            }.getOrElse { err ->
+                if (err is IOException) AttemptOutcome.RETRY else AttemptOutcome.FAIL
+            }
+            when (outcome) {
+                is AttemptOutcome.Success -> return outcome.bytes
+                AttemptOutcome.FAIL -> return null
+                AttemptOutcome.RETRY -> if (attempt == 0) Thread.sleep(250L)
+            }
         }
+        return null
+    }
+
+    private sealed interface AttemptOutcome {
+        data class Success(val bytes: ByteArray) : AttemptOutcome
+        data object RETRY : AttemptOutcome
+        data object FAIL : AttemptOutcome
     }
 
     internal fun isMissAvCoverRequest(address: String, referer: String): Boolean {
@@ -439,24 +623,62 @@ internal object CoverImageLoader {
         val lowerRef = referer.lowercase(Locale.US)
         return lowerAddr.contains("fourhoi") ||
             lowerAddr.contains("mrstcdn.store") ||
+            lowerAddr.contains("surrit.com") ||
             lowerAddr.contains("missav") ||
             lowerRef.contains("missav")
     }
 
-    internal fun missAvFallbackUrl(address: String): String? = runCatching {
+    internal fun missAvFallbackUrls(address: String): List<String> = runCatching {
         val uri = URI(address)
-        val host = uri.host?.lowercase(Locale.US) ?: return@runCatching null
+        val host = uri.host?.lowercase(Locale.US) ?: return@runCatching emptyList()
         val path = uri.rawPath.orEmpty()
-        when {
-            host == "fourhoi.com" || host.endsWith(".fourhoi.com") ->
-                URI(uri.scheme, uri.userInfo, "fourhoi.mrstcdn.store", uri.port, uri.rawPath, uri.rawQuery, uri.rawFragment).toString()
+        val swappedPath = when {
             path.endsWith("/cover-n.jpg", ignoreCase = true) ->
-                URI(uri.scheme, uri.userInfo, host, uri.port, path.dropLast("cover-n.jpg".length) + "cover-t.jpg", uri.rawQuery, uri.rawFragment).toString()
+                path.dropLast("cover-n.jpg".length) + "cover-t.jpg"
             path.endsWith("/cover-t.jpg", ignoreCase = true) ->
-                URI(uri.scheme, uri.userInfo, host, uri.port, path.dropLast("cover-t.jpg".length) + "cover-n.jpg", uri.rawQuery, uri.rawFragment).toString()
+                path.dropLast("cover-t.jpg".length) + "cover-n.jpg"
             else -> null
         }
-    }.getOrNull()
+
+        fun makeUrl(candidateHost: String, candidatePath: String): String =
+            URI(uri.scheme, uri.userInfo, candidateHost, uri.port, candidatePath, uri.rawQuery, uri.rawFragment).toString()
+
+        val ordered = LinkedHashSet<String>()
+        fun appendUnique(candidate: String) {
+            if (candidate != address) {
+                ordered.add(candidate)
+            }
+        }
+
+        when {
+            host == "d.surrit.com" || host.endsWith(".surrit.com") || host == "d-surrit.mrstcdn.store" -> {
+                appendUnique(makeUrl("fourhoi.com", path))
+                appendUnique(makeUrl("fourhoi.mrstcdn.store", path))
+                swappedPath?.let {
+                    appendUnique(makeUrl("fourhoi.com", it))
+                    appendUnique(makeUrl(host, it))
+                }
+            }
+            host == "fourhoi.com" || host.endsWith(".fourhoi.com") -> {
+                appendUnique(makeUrl("fourhoi.mrstcdn.store", path))
+                appendUnique(makeUrl("d-surrit.mrstcdn.store", path))
+                swappedPath?.let {
+                    appendUnique(makeUrl(host, it))
+                    appendUnique(makeUrl("fourhoi.mrstcdn.store", it))
+                }
+            }
+            host == "fourhoi.mrstcdn.store" -> {
+                appendUnique(makeUrl("fourhoi.com", path))
+                appendUnique(makeUrl("d-surrit.mrstcdn.store", path))
+                swappedPath?.let { appendUnique(makeUrl("fourhoi.com", it)) }
+            }
+            swappedPath != null -> appendUnique(makeUrl(host, swappedPath))
+        }
+        ordered.toList()
+    }.getOrDefault(emptyList())
+
+    internal fun missAvFallbackUrl(address: String): String? =
+        missAvFallbackUrls(address).firstOrNull()
 
     private fun decodeScriptValue(value: String): ByteArray = value.split('_')
         .map { it.toInt().also { code -> require(code in 0..127) }.toChar() }
@@ -501,6 +723,8 @@ internal object CoverImageLoader {
     private const val MAJOR_BRAND_SIZE = 4
     private val FTYP_BOX_TYPE = "ftyp".toByteArray(Charsets.US_ASCII)
     private val ISO_BMFF_IMAGE_BRANDS = setOf("avif", "avis", "miaf", "heic", "heix", "hevc", "hevx", "mif1", "msf1")
+    private val UNSAFE_ASCII_URI_CHARS = setOf('<', '>', '"', '{', '}', '|', '\\', '^', '`', '[', ']')
+    private const val HEX_CHARS = "0123456789ABCDEF"
 
     private class HttpCoverFetcher : CoverFetcher {
         override fun fetch(address: String, referer: String): ByteArray? = download(address, referer)
@@ -532,13 +756,17 @@ internal class CoverLoader(
 
     fun peekMemory(address: String): ByteArray? = cache.memoryGet(address)
 
-    fun load(address: String, referer: String): ByteArray? {
+    fun load(address: String, referer: String, forceRefresh: Boolean = false): ByteArray? {
         cache.memoryGet(address)?.let { return it }
 
-        val now = clock()
-        negativeUntil[address]?.let { blockedUntil ->
-            if (blockedUntil > now) return null
-            negativeUntil.remove(address, blockedUntil)
+        if (forceRefresh) {
+            negativeUntil.remove(address)
+        } else {
+            val now = clock()
+            negativeUntil[address]?.let { blockedUntil ->
+                if (blockedUntil > now) return null
+                negativeUntil.remove(address, blockedUntil)
+            }
         }
 
         cache.diskGet(address)?.let { bytes ->
@@ -598,4 +826,4 @@ internal class CoverLoader(
 
 private const val NEGATIVE_CACHE_TTL_MS = 60_000L
 private const val NEGATIVE_CACHE_MAX_ENTRIES = 512
-private const val ACCEPT_HEADER = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+private const val ACCEPT_HEADER = "image/webp,image/apng,image/jpeg,image/png,image/*,*/*;q=0.8"

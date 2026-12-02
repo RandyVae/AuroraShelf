@@ -971,7 +971,7 @@ public final class VideoRepository: ObservableObject {
                 let title = (item["title"] as? String) ?? "黄果短剧"
                 var cover = (item["cover"] as? String) ?? ""
                 if !cover.isEmpty && !cover.hasPrefix("http") {
-                    cover = "https://pic.drleao.cn" + (cover.hasPrefix("/") ? cover : "/\(cover)")
+                    cover = "https://pic.qnlycc.cn" + (cover.hasPrefix("/") ? cover : "/\(cover)")
                 }
                 let desc = (item["desc"] as? String) ?? (item["description"] as? String) ?? ""
                 let totalEp = (item["episode_count"] as? Int) ?? (item["total_episodes"] as? Int) ?? 0
@@ -2181,6 +2181,19 @@ public final class VideoRepository: ObservableObject {
         let data = try await requestFeedData(for: request, source: source.name)
         guard let html = decodeHTML(data) else {
             throw VideoFeedError.malformedResponse(source: source.name)
+        }
+        if source.id == VideoSourceCatalog.eporner.id,
+           let videoID = HTMLVideoSourceAdapter.epornerVideoID(from: pageURL),
+           let hash = HTMLVideoSourceAdapter.epornerPlayerHash(from: html),
+           let xhrURL = HTMLVideoSourceAdapter.epornerXHRURL(videoID: videoID, hash: hash) {
+            var xhrRequest = URLRequest(url: xhrURL)
+            xhrRequest.setValue(Self.USER_AGENT, forHTTPHeaderField: "User-Agent")
+            xhrRequest.setValue(pageURL.absoluteString, forHTTPHeaderField: "Referer")
+            xhrRequest.setValue("application/json, text/javascript, */*; q=0.01", forHTTPHeaderField: "Accept")
+            if let xhrData = try? await requestFeedData(for: xhrRequest, source: source.name),
+               let xhrMediaURL = HTMLVideoSourceAdapter.parseEpornerXHRSources(data: xhrData) {
+                return PlaybackSourceResult(url: xhrMediaURL, referer: pageURL.absoluteString, title: title)
+            }
         }
         if let mediaURL = HTMLVideoSourceAdapter.extractMediaURL(from: html, pageURL: pageURL) {
             return PlaybackSourceResult(url: mediaURL, referer: pageURL.absoluteString, title: title)

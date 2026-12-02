@@ -1,6 +1,17 @@
 # Project State
 
-## 最新工作状态（2026年11月28日 · 网页项目管理后台（`/admin/`）＋双端低功耗使用遥测引擎（安装/停留/7板块时长）＋`91视频` 游客分类修复＋双端 Release 全规模验收与三通道同步上线 · v2.19.2 Build 277）
+## 最新工作状态（2026年12月02日 · 全量 18 视频源封面加载失败双端根治＋iOS 窄屏零截断修复＋双端 Release 全规模验收与三通道同步上线 · v2.19.3 Build 278）
+
+- **版本号全链路同步至 `v2.19.3 (Build 278)`**：同步更新 `AGENTS.md`、`app/build.gradle.kts`、`ios/project.yml`、`ios/AuroraShelf.xcodeproj/project.pbxproj`、`app/src/main/assets/www/index.html`、`scripts/ota_web/manifest.plist`、`scripts/ota_web/index.html` 与 `scripts/ota_web/source-manifest.json`（`publish_ota.sh --check-versions` 校验通过）。
+- **双端视频封面加载失败五大根因彻底修复**：
+  - **Android ([CoverImageLoader.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/CoverImageLoader.kt) + [AppComponents.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AppComponents.kt))**：对含非 ASCII 的 `Referer` / 封面 URL 进行安全百分号编码与 Header 合法性校验（消除 `KissJAV` / `MRDOUGA` / `TOKYO Motion` OkHttp 崩溃与 60s 负缓存锁死），重试传递 `forceRefresh` 跳过负缓存，接入 `ResilientDns` 与 `SSLException` 宽松 TLS 降级，移除无解码器导致的 `Accept: image/avif`，并落地黄果 `new2.qnlycc.cn/<path>.webp` AES-CBC 网关及官网协议动态解析、SpankBang `/t(\d+)-enh/` -> `/t$1/` 回退、MissAV `d.surrit.com` -> `fourhoi.com` / `fourhoi.mrstcdn.store` + `cover-t <-> cover-n` 多域回退与 `"surrit.com"` Referer 识别。
+  - **iOS / iPadOS ([CoverImageLoader.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/CoverImageLoader.swift) + [HTMLVideoSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/HTMLVideoSourceAdapter.swift) + [VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift))**：修复 Swift 6 `URL(string:)` 默认放行原始 UTF-8 字符的编码漏洞；同步落地黄果 `qnlycc.cn`/`aluxvl.cn` WebP AES 网关、SpankBang 回退、MissAV `d.surrit.com` -> `fourhoi.com` 多域回退与 `"surrit.com"` Referer；过滤 `xhamster` 非视频导航误抓并接入 `EPORNER` `/xhr/video/` 流解析；同步修复 [PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) iPhone 窄屏两处文字 `...` 截断。
+- **全量验证与三通道上线（`v2.19.3 Build 278`）**：
+  - iOS / iPadOS：`AuroraShelfTests` 实网全量审计 **218 项测试 0 失败**（1 项预期跳过），**18/18 视频源 100% 封面解码与播放解析成功**（`missav 10/10`、`xhamster 7/7`、其余 16 源 `10/10`），9/9 活跃漫画源与 7/7 论坛版块通过；Xcode 27.2 Release 零警告编译通过；`iPhone 18 Pro` 与临时预热 `iPad Pro 13-inch (M5)`（验后销毁）Release 实测通过。
+  - Android：`testDebugUnitTest` + `lintDebug` + `lintVitalRelease` + `assembleRelease`（16 KB 对齐 + `RSA-4096` V2/V3 验签）、`FullSystemSourceProbeTest`（16/16 已抓源 12/12 与 7/7 封面 + 18/18 多页 `[GROW]`）、`ForumSourcesTest` (10/10 零跳过)、`X134RepositoryTest` (5/5)、Web 游戏 JS 校验及 `netgrey_phone` AVD 签名 R8 Release APK 全功能实测通过。
+  - 网页 OTA `https://bananarey.us`（`Netgrey.ipa` 134M、`Netgrey.apk` 137M，远端 `/` 剩 `11G`）与 TestFlight Build `278` 已同步上线，GitHub Release `v2.19.3` 同步发布。
+
+## 历史工作状态（2026年11月28日 · 网页项目管理后台（`/admin/`）＋双端低功耗使用遥测引擎（安装/停留/7板块时长）＋`91视频` 游客分类修复＋双端 Release 全规模验收与三通道同步上线 · v2.19.2 Build 277）
 
 - **版本号全链路同步至 `v2.19.2 (Build 277)`**：同步更新 `AGENTS.md`、`app/build.gradle.kts`、`ios/project.yml`、`ios/AuroraShelf.xcodeproj/project.pbxproj`、`app/src/main/assets/www/index.html`、`scripts/ota_web/manifest.plist`、`scripts/ota_web/index.html` 与 `scripts/ota_web/source-manifest.json`（`publish_ota.sh --check-versions` 校验通过）。
 - **服务端 SQLite 分析引擎与管理后台落地（[analytics_store.py](file:///Users/itou/Documents/ChatGPT/91pron/scripts/server/analytics_store.py) + [ota_service.py](file:///Users/itou/Documents/ChatGPT/91pron/scripts/server/ota_service.py) + [netgrey-auth-location.conf](file:///Users/itou/Documents/ChatGPT/91pron/server/pocketbase/netgrey-auth-location.conf) + [deploy_admin_portal.sh](file:///Users/itou/Documents/ChatGPT/91pron/scripts/deploy_admin_portal.sh)）**：
