@@ -193,16 +193,16 @@ public enum ComicSourceCatalog {
         categories: ["全部", "Doujinshi", "Manga", "Artist CG"]
     )
     
-    // 全量 10 个漫画源
+    // 活跃漫画源（2026-12-02 暂时下架 ikmmh：上游 psl.2cycomic.com 持续 HTTP 502 / TLS EOF）
     public static let allSources: [ComicSourceDefinition] = [
         baozi, jm, picacg, komiic, dongman91,
-        eightMuses, gedeComix, copycomic, ikmmh, ehentai
+        eightMuses, gedeComix, copycomic, ehentai
     ]
 
     /// Explicit adapters exist for all entries; JM and Picacg still require credentials/config.
     public static let supportedSourceIDs: Set<String> = [
         baozi.id, jm.id, picacg.id, komiic.id, dongman91.id,
-        eightMuses.id, gedeComix.id, copycomic.id, ikmmh.id, ehentai.id
+        eightMuses.id, gedeComix.id, copycomic.id, ehentai.id
     ]
 
     public static var supportedSources: [ComicSourceDefinition] {

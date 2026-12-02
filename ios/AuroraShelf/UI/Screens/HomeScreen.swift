@@ -26,13 +26,27 @@ public struct HomeScreen: View {
     public var onOpenSearchWithKeyword: ((String) -> Void)? = nil
 
     private var spotlightVideos: [VideoItem] {
+        let targetCount = repo.feedVideos.count >= 16 ? 4 : 1
         guard let billboard = repo.billboardVideo else { return [] }
         var list = [billboard]
-        for v in repo.feedVideos where v.id != billboard.id {
-            list.append(v)
-            if list.count >= 4 { break }
+        var seen = Set([billboard.id])
+        if targetCount > 1 {
+            for v in repo.feedVideos where seen.insert(v.id).inserted {
+                list.append(v)
+                if list.count >= targetCount { break }
+            }
         }
         return list
+    }
+
+    private var allWorksGridVideos: [VideoItem] {
+        var excludedIds = Set(spotlightVideos.map(\.id))
+        excludedIds.formUnion(repo.top10Videos.map(\.id))
+        for shelf in repo.categoryShelves {
+            excludedIds.formUnion(shelf.videos.map(\.id))
+        }
+        let remainingVideos = repo.feedVideos.filter { !excludedIds.contains($0.id) }
+        return (!remainingVideos.isEmpty || !repo.categoryShelves.isEmpty) ? remainingVideos : repo.feedVideos
     }
 
     private var hasHeroContent: Bool {
@@ -213,87 +227,10 @@ public struct HomeScreen: View {
                                             GridItem(.flexible(), spacing: AuroraMetrics.spacingM),
                                             GridItem(.flexible(), spacing: AuroraMetrics.spacingM)
                                         ]
-                                    let excludedIds: Set<String> = repo.top10Videos.isEmpty
-                                        ? Set(spotlightVideos.prefix(1).map(\.id))
-                                        : Set(repo.top10Videos.map(\.id)).union(spotlightVideos.prefix(1).map(\.id))
-                                    let remainingVideos = repo.feedVideos.filter { !excludedIds.contains($0.id) }
-                                    let gridVideos = remainingVideos.isEmpty ? repo.feedVideos : remainingVideos
-
-                                    VStack(alignment: .leading, spacing: AuroraMetrics.spacingM) {
-                                        HStack(alignment: .firstTextBaseline) {
-                                            Text(
-                                                repo.currentCategory == "全部"
-                                                    ? "home.all_works".localized
-                                                    : "home.category_all_works".localized(repo.currentCategory.localizedCategoryLabel)
-                                            )
-                                            .font(.title2)
-                                            .fontWeight(.bold)
-                                            .foregroundStyle(AuroraColor.textPrimary)
-                                            .lineLimit(1)
-                                            .accessibilityAddTraits(.isHeader)
-
-                                            Spacer()
-
-                                            Button {
-                                                selectedCategoryForDetail = repo.currentCategory
-                                            } label: {
-                                                HStack(spacing: 4) {
-                                                    let countLabel = "\(repo.feedVideos.count)\(repo.canLoadMore ? "+" : "")"
-                                                    Text("home.videos_count".localized(countLabel))
-                                                    Image(systemName: "chevron.right")
-                                                        .font(.caption2.weight(.bold))
-                                                }
-                                                .font(.footnote.weight(.medium))
-                                                .foregroundStyle(AuroraColor.brandLabel)
-                                                .frame(minHeight: AuroraMetrics.minTouchTarget)
-                                                .contentShape(Rectangle())
-                                            }
-                                            .buttonStyle(.plain)
-                                            .hoverEffect(.highlight)
-                                        }
-                                        .padding(.horizontal, AuroraMetrics.contentInset)
-
-                                        LazyVGrid(
-                                            columns: gridColumns,
-                                            spacing: AuroraMetrics.spacingL
-                                        ) {
-                                            ForEach(Array(gridVideos.enumerated()), id: \.element.id) { idx, video in
-                                                PosterCard(
-                                                    video: video,
-                                                    onSelect: { playVideo(video) },
-                                                    onDetail: { selectedDetailVideo = video }
-                                                )
-                                                .onAppear {
-                                                    if idx >= max(0, gridVideos.count - 4) {
-                                                        Task {
-                                                            await repo.loadNextPage()
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        .padding(.horizontal, AuroraMetrics.contentInset)
-
-                                        if repo.isLoadingNextPage {
-                                            HStack(spacing: AuroraMetrics.spacingM) {
-                                                ProgressView()
-                                                    .controlSize(.regular)
-                                                    .tint(AuroraColor.brandLabel)
-                                                Text("home.loading_more".localized)
-                                                    .font(.footnote)
-                                                    .foregroundStyle(AuroraColor.textSecondary)
-                                            }
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, AuroraMetrics.spacingM)
-                                        } else if !repo.canLoadMore && !gridVideos.isEmpty {
-                                            Text("home.all_loaded".localized)
-                                                .font(.caption)
-                                                .foregroundStyle(AuroraColor.textTertiary)
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, AuroraMetrics.spacingM)
-                                        }
+                                    let gridVideos = allWorksGridVideos
+                                    if !gridVideos.isEmpty || repo.canLoadMore || repo.isLoadingNextPage {
+                                        allWorksSection(gridVideos: gridVideos, gridColumns: gridColumns)
                                     }
-                                    .padding(.top, AuroraMetrics.spacingM)
                                 }
                             }
                         }
@@ -451,6 +388,92 @@ public struct HomeScreen: View {
                         selectedDetailVideo = video
                     }
                 )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func allWorksSection(gridVideos: [VideoItem], gridColumns: [GridItem]) -> some View {
+        VStack(alignment: .leading, spacing: AuroraMetrics.spacingM) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(
+                    repo.currentCategory == "全部"
+                        ? "home.all_works".localized
+                        : "home.category_all_works".localized(repo.currentCategory.localizedCategoryLabel)
+                )
+                .font(.title2)
+                .fontWeight(.bold)
+                .foregroundStyle(AuroraColor.textPrimary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+
+                Spacer()
+
+                Button {
+                    selectedCategoryForDetail = repo.currentCategory
+                } label: {
+                    HStack(spacing: 4) {
+                        let countLabel = "\(repo.feedVideos.count)\(repo.canLoadMore ? "+" : "")"
+                        Text("home.videos_count".localized(countLabel))
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(AuroraColor.brandLabel)
+                    .frame(minHeight: AuroraMetrics.minTouchTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+            }
+            .padding(.horizontal, AuroraMetrics.contentInset)
+
+            if !gridVideos.isEmpty {
+                LazyVGrid(
+                    columns: gridColumns,
+                    spacing: AuroraMetrics.spacingL
+                ) {
+                    ForEach(Array(gridVideos.enumerated()), id: \.element.id) { idx, video in
+                        PosterCard(
+                            video: video,
+                            onSelect: { playVideo(video) },
+                            onDetail: { selectedDetailVideo = video }
+                        )
+                        .onAppear {
+                            if idx >= max(0, gridVideos.count - 4) {
+                                Task {
+                                    await repo.loadNextPage()
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, AuroraMetrics.contentInset)
+            }
+
+            if repo.isLoadingNextPage {
+                HStack(spacing: AuroraMetrics.spacingM) {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(AuroraColor.brandLabel)
+                    Text("home.loading_more".localized)
+                        .font(.footnote)
+                        .foregroundStyle(AuroraColor.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, AuroraMetrics.spacingM)
+            } else if !repo.canLoadMore && !gridVideos.isEmpty {
+                Text("home.all_loaded".localized)
+                    .font(.caption)
+                    .foregroundStyle(AuroraColor.textTertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, AuroraMetrics.spacingM)
+            }
+        }
+        .padding(.top, AuroraMetrics.spacingM)
+        .task(id: "\(repo.currentSource.id)-\(repo.currentCategory)-\(repo.feedVideos.count)-\(gridVideos.count)") {
+            if gridVideos.isEmpty && repo.canLoadMore && !repo.isLoading && !repo.isLoadingNextPage {
+                await repo.loadNextPage()
             }
         }
     }

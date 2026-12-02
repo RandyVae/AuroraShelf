@@ -585,4 +585,78 @@ class VideoRepositoryTest {
         )
         assertEquals(listOf("轮换类名标题A", "未知新类名标题B"), items.map { it.title })
     }
+
+    @Test
+    fun huangguoHtmlExcludesSearchSuggestAndHiddenTemplatesAndUnifiesIds() {
+        val html = """
+            <html>
+              <header>
+                <div class="hg-search-suggest" id="hg-search-suggest" hidden="">
+                  <div class="hg-drama-card">
+                    <a class="hg-drama-card__cover-link" href="/video/16616/"><img data-src="https://pic.qnlycc.cn/16616.jpg" alt="猜你喜欢占位1" /></a>
+                  </div>
+                </div>
+              </header>
+              <main class="main">
+                <section class="hg-list-page hg-channel-page">
+                  <div class="hg-card-grid" data-channel-panel="latest" hidden="">
+                    <template data-panel-cards="latest">
+                      <div class="hg-drama-card">
+                        <a class="hg-drama-card__cover-link" href="/video/9001/"><img data-src="https://pic.qnlycc.cn/9001.jpg" alt="隐藏模板剧" /></a>
+                      </div>
+                    </template>
+                  </div>
+                  <div class="hg-card-grid is-active" data-channel-panel="hot">
+                    <div class="hg-drama-card">
+                      <a class="hg-drama-card__cover-link" href="/video/2833/"><img data-src="https://pic.qnlycc.cn/2833.jpg" alt="正文热剧A" /></a>
+                    </div>
+                    <div class="hg-drama-card">
+                      <a class="hg-drama-card__cover-link" href="/detail/2833/"><img data-src="https://pic.qnlycc.cn/2833.jpg" alt="正文热剧A同ID" /></a>
+                    </div>
+                    <div class="hg-drama-card">
+                      <a class="hg-drama-card__cover-link" href="/video/10586/"><img data-src="https://pic.qnlycc.cn/10586.jpg" alt="正文热剧B" /></a>
+                    </div>
+                  </div>
+                </section>
+              </main>
+            </html>
+        """.trimIndent()
+
+        val items = VideoRepository().parseDocument(
+            Jsoup.parse(html, "https://huangguoai.com/ai-duanju/"),
+            "https://huangguoai.com",
+        )
+        assertEquals(listOf("hg-2833", "hg-10586"), items.map { it.id })
+        assertEquals(listOf("正文热剧A", "正文热剧B"), items.map { it.title })
+
+        val rankHtml = """
+            <div class="hg-rank-item">
+              <a class="hg-rank-item__cover" href="/detail/117/"><img data-src="https://pic.qnlycc.cn/117.jpg" alt="榜单剧" /></a>
+              <h2 class="hg-rank-item__title"><a href="/detail/117/">榜单剧</a></h2>
+            </div>
+        """.trimIndent()
+        val rankItems = VideoRepository().parseDocument(
+            Jsoup.parse(rankHtml, "https://huangguoai.com/ranks/hot/"),
+            "https://huangguoai.com",
+        )
+        assertEquals(listOf("hg-117"), rankItems.map { it.id })
+    }
+
+    @Test
+    fun auroraViewModelDeduplicatesAcrossIdAndUrlVariants() {
+        val existing = listOf(
+            com.aurorashelf.app.model.VideoItem("hg-123", "剧A", "黄果短剧", "--:--", "短剧", "https://huangguoai.com/video/123/", null),
+            com.aurorashelf.app.model.VideoItem("hg-123", "剧A重复", "黄果短剧", "--:--", "短剧", "https://huangguoai.com/video/123/", null),
+        )
+        val dedupedExisting = com.aurorashelf.app.ui.AuroraViewModel.deduplicateFeedVideos(existing)
+        assertEquals(1, dedupedExisting.size)
+
+        val incoming = listOf(
+            com.aurorashelf.app.model.VideoItem("legacy-hash-123", "剧A无斜杠", "黄果短剧", "--:--", "短剧", "https://huangguoai.com/video/123", null),
+            com.aurorashelf.app.model.VideoItem("hg-123", "剧A同ID不同链", "黄果短剧", "--:--", "短剧", "https://huangguoai.com/detail/123/", null),
+            com.aurorashelf.app.model.VideoItem("hg-456", "剧B新剧", "黄果短剧", "--:--", "短剧", "https://huangguoai.com/video/456/", null),
+        )
+        val fresh = com.aurorashelf.app.ui.AuroraViewModel.distinctNewVideos(dedupedExisting, incoming)
+        assertEquals(listOf("hg-456"), fresh.map { it.id })
+    }
 }

@@ -62,6 +62,7 @@ public final class VideoRepository: ObservableObject {
 
     private let session: URLSession
     private var huangguoFeedCache: [String: (date: Date, items: [VideoItem])] = [:]
+    private var overviewShelfRawCandidates: [String: [VideoItem]] = [:]
     private var huavodHeroSlidesCache: (date: Date, slides: [HuavodHeroSlide])?
     private var detailMetadataCache: [String: VideoDetailMetadata] = [:]
     private var currentLoadTask: Task<Void, Never>?
@@ -89,6 +90,7 @@ public final class VideoRepository: ObservableObject {
         shelfHydrationTask = nil
         paginationTask?.cancel()
         paginationTask = nil
+        overviewShelfRawCandidates = [:]
         feedGeneration = UUID()
         self.currentCategory = category
         self.feedError = nil
@@ -115,6 +117,7 @@ public final class VideoRepository: ObservableObject {
         shelfHydrationTask = nil
         paginationTask?.cancel()
         paginationTask = nil
+        overviewShelfRawCandidates = [:]
         feedGeneration = UUID()
         self.currentSource = source
         let initialCategory = source.categories.first ?? "全部"
@@ -139,65 +142,44 @@ public final class VideoRepository: ObservableObject {
         self.loadFeed(for: source, category: initialCategory)
     }
 
+    private static func deduplicateVideosByID(_ videos: [VideoItem]) -> [VideoItem] {
+        var seenIDs = Set<String>()
+        var unique: [VideoItem] = []
+        unique.reserveCapacity(videos.count)
+        for v in videos where seenIDs.insert(v.id).inserted {
+            unique.append(v)
+        }
+        return unique
+    }
+
     private func applyFeedItems(_ videos: [VideoItem], source: VideoSourceDefinition, category: String? = nil) {
         let activeCategory = category ?? self.currentCategory
         let defaultCategory = source.categories.first ?? "全部"
         let isOverviewTab = (activeCategory == "全部" || activeCategory == defaultCategory)
-        var seenIDs = Set<String>()
-        var uniqueVideos: [VideoItem] = []
-        for v in videos {
-            if seenIDs.insert(v.id).inserted {
-                uniqueVideos.append(v)
-            }
-        }
+        let uniqueVideos = Self.deduplicateVideosByID(videos)
         self.feedVideos = uniqueVideos
         self.billboardVideo = uniqueVideos.first
-        self.top10Videos = uniqueVideos.count > 1 ? Array(uniqueVideos.dropFirst().prefix(10)) : uniqueVideos
         self.canLoadMore = !uniqueVideos.isEmpty
         self.currentPage = 1
 
-        guard isOverviewTab else {
-            self.categoryShelves = []
-            return
-        }
-
         let shelfCategories = Array(source.categories.filter { $0 != "全部" }.prefix(5))
-        if shelfCategories.isEmpty {
-            self.categoryShelves = [CategoryShelf(category: "精选推荐", videos: Array(uniqueVideos.prefix(12)), isLoading: false)]
-        } else {
-            var remainingVideos = uniqueVideos
-            var shelves: [CategoryShelf] = []
-            let targetCategories = shelfCategories
-            let targetCount = max(targetCategories.count, 1)
-            let chunkLimit = max(4, min(10, uniqueVideos.count / targetCount))
-            for cat in targetCategories {
+        if isOverviewTab {
+            for cat in shelfCategories where overviewShelfRawCandidates[cat] == nil {
                 if let cachedShelf = SourceSnapshotStore.shared.getVideoFeed(sourceId: source.id, category: cat),
                    !cachedShelf.items.isEmpty {
-                    shelves.append(CategoryShelf(category: cat, videos: Array(cachedShelf.items.prefix(12)), isLoading: false))
-                    continue
-                }
-                let matching = remainingVideos.filter { v in
-                    v.tags.contains(where: { $0.localizedCaseInsensitiveContains(cat) }) ||
-                    v.category.localizedCaseInsensitiveContains(cat) ||
-                    v.title.localizedCaseInsensitiveContains(cat)
-                }
-                let shelfVids: [VideoItem]
-                if matching.count >= 3 {
-                    shelfVids = Array(matching.prefix(chunkLimit))
-                    remainingVideos.removeAll { v in shelfVids.contains(where: { $0.id == v.id }) }
-                } else {
-                    shelfVids = Array(remainingVideos.prefix(chunkLimit))
-                    remainingVideos = Array(remainingVideos.dropFirst(shelfVids.count))
-                }
-                if !shelfVids.isEmpty {
-                    shelves.append(CategoryShelf(category: cat, videos: shelfVids, isLoading: false))
+                    overviewShelfRawCandidates[cat] = Self.deduplicateVideosByID(cachedShelf.items)
                 }
             }
-            if shelves.isEmpty {
-                shelves = [CategoryShelf(category: "精选推荐", videos: Array(uniqueVideos.prefix(12)), isLoading: false)]
-            }
-            self.categoryShelves = shelves
         }
+
+        let layout = Self.buildOverviewLayout(
+            feedVideos: uniqueVideos,
+            shelfCategories: isOverviewTab ? shelfCategories : [],
+            shelfCandidates: isOverviewTab ? overviewShelfRawCandidates : [:],
+            shelfLimit: 10
+        )
+        self.top10Videos = layout.top10
+        self.categoryShelves = isOverviewTab ? layout.shelves : []
     }
 
     public func loadFeed(for source: VideoSourceDefinition, category: String = "全部") {
@@ -206,6 +188,7 @@ public final class VideoRepository: ObservableObject {
         shelfHydrationTask = nil
         paginationTask?.cancel()
         paginationTask = nil
+        overviewShelfRawCandidates = [:]
         feedGeneration = UUID()
         let generation = feedGeneration
         if self.feedVideos.isEmpty,
@@ -272,25 +255,33 @@ public final class VideoRepository: ObservableObject {
                       self.currentSource.id == source.id,
                       self.currentCategory == activeCategory else { return }
                 if cat == activeCategory { continue }
+                let resolvedItems: [VideoItem]?
                 if let freshSnap = SourceSnapshotStore.shared.getVideoFeed(sourceId: source.id, category: cat),
                    freshSnap.isFresh, !freshSnap.items.isEmpty {
-                    if let idx = self.categoryShelves.firstIndex(where: { $0.category == cat }) {
-                        self.categoryShelves[idx] = CategoryShelf(category: cat, videos: Array(freshSnap.items.prefix(12)), isLoading: false)
-                    }
-                    continue
-                }
-                if let fetched = try? await self.fetchVideosForSource(source, category: cat, page: 1),
-                   !fetched.isEmpty {
+                    resolvedItems = Self.deduplicateVideosByID(freshSnap.items)
+                } else if let fetched = try? await self.fetchVideosForSource(source, category: cat, page: 1),
+                          !fetched.isEmpty {
                     guard !Task.isCancelled,
                           self.feedGeneration == generation,
                           self.currentSource.id == source.id,
                           self.currentCategory == activeCategory else { return }
-                    SourceSnapshotStore.shared.putVideoFeed(sourceId: source.id, category: cat, items: fetched)
-                    if let idx = self.categoryShelves.firstIndex(where: { $0.category == cat }) {
-                        self.categoryShelves[idx] = CategoryShelf(category: cat, videos: Array(fetched.prefix(12)), isLoading: false)
-                    } else {
-                        self.categoryShelves.append(CategoryShelf(category: cat, videos: Array(fetched.prefix(12)), isLoading: false))
-                    }
+                    let uniqueFetched = Self.deduplicateVideosByID(fetched)
+                    SourceSnapshotStore.shared.putVideoFeed(sourceId: source.id, category: cat, items: uniqueFetched)
+                    resolvedItems = uniqueFetched
+                } else {
+                    resolvedItems = nil
+                }
+
+                if let resolvedItems, !resolvedItems.isEmpty {
+                    self.overviewShelfRawCandidates[cat] = resolvedItems
+                    let layout = Self.buildOverviewLayout(
+                        feedVideos: self.feedVideos,
+                        shelfCategories: shelfCategories,
+                        shelfCandidates: self.overviewShelfRawCandidates,
+                        shelfLimit: 10
+                    )
+                    self.top10Videos = layout.top10
+                    self.categoryShelves = layout.shelves
                 }
             }
         }
@@ -300,18 +291,19 @@ public final class VideoRepository: ObservableObject {
     public static func differentiateShelfVideos(
         candidateVideos: [VideoItem],
         allocatedIDs: inout Set<String>,
-        minShelfCount: Int = 10
+        minShelfCount: Int = 10,
+        allowDuplicatesFallback: Bool = false
     ) -> [VideoItem] {
-        // 1. 独占新内容（从未在上方货架或 Top 10 展现过的）
-        let exclusive = candidateVideos.filter { !allocatedIDs.contains($0.id) }
+        let uniqueCandidates = deduplicateVideosByID(candidateVideos)
+        // 1. 独占新内容（从未在上方 Hero / Top 10 / 货架展现过的）
+        let exclusive = uniqueCandidates.filter { !allocatedIDs.contains($0.id) }
 
-        // 如果独占视频充足，直接取前 minShelfCount 部
         let result: [VideoItem]
-        if exclusive.count >= minShelfCount {
+        if exclusive.count >= minShelfCount || !allowDuplicatesFallback {
             result = Array(exclusive.prefix(minShelfCount))
         } else {
-            // 独占视频排在最前，重复视频沉底填充
-            let duplicates = candidateVideos.filter { allocatedIDs.contains($0.id) }
+            // 仅在显式允许兜底时才填充已占用视频
+            let duplicates = uniqueCandidates.filter { allocatedIDs.contains($0.id) }
             result = exclusive + duplicates.prefix(minShelfCount - exclusive.count)
         }
 
@@ -319,6 +311,61 @@ public final class VideoRepository: ObservableObject {
             allocatedIDs.insert(v.id)
         }
         return result
+    }
+
+    /// 构造首页（Hero + Top 10 + 多分类货架）零重复排布
+    public static func buildOverviewLayout(
+        feedVideos: [VideoItem],
+        shelfCategories: [String],
+        shelfCandidates: [String: [VideoItem]] = [:],
+        shelfLimit: Int = 10
+    ) -> (spotlightCount: Int, top10: [VideoItem], shelves: [CategoryShelf]) {
+        let uniqueVideos = deduplicateVideosByID(feedVideos)
+        let spotlightCount = uniqueVideos.count >= 16 ? 4 : min(1, uniqueVideos.count)
+        var allocatedIDs = Set(uniqueVideos.prefix(spotlightCount).map(\.id))
+
+        let afterSpotlight = Array(uniqueVideos.dropFirst(spotlightCount))
+        let top10 = afterSpotlight.isEmpty ? [] : Array(afterSpotlight.prefix(10))
+        allocatedIDs.formUnion(top10.map(\.id))
+
+        guard !shelfCategories.isEmpty else {
+            let exclusive = differentiateShelfVideos(
+                candidateVideos: uniqueVideos,
+                allocatedIDs: &allocatedIDs,
+                minShelfCount: 12,
+                allowDuplicatesFallback: false
+            )
+            let shelves = exclusive.isEmpty ? [] : [CategoryShelf(category: "精选推荐", videos: exclusive, isLoading: false)]
+            return (spotlightCount, top10, shelves)
+        }
+
+        var shelves: [CategoryShelf] = []
+        for cat in shelfCategories {
+            let pool: [VideoItem]
+            if let explicit = shelfCandidates[cat], !explicit.isEmpty {
+                pool = explicit
+            } else {
+                let remaining = uniqueVideos.filter { !allocatedIDs.contains($0.id) }
+                let matching = remaining.filter { v in
+                    v.tags.contains(where: { $0.localizedCaseInsensitiveContains(cat) }) ||
+                    v.category.localizedCaseInsensitiveContains(cat) ||
+                    v.title.localizedCaseInsensitiveContains(cat)
+                }
+                let nonMatching = remaining.filter { v in !matching.contains(where: { $0.id == v.id }) }
+                pool = matching.count >= 3 ? (matching + nonMatching) : remaining
+            }
+
+            let picked = differentiateShelfVideos(
+                candidateVideos: pool,
+                allocatedIDs: &allocatedIDs,
+                minShelfCount: shelfLimit,
+                allowDuplicatesFallback: false
+            )
+            if !picked.isEmpty {
+                shelves.append(CategoryShelf(category: cat, videos: picked, isLoading: false))
+            }
+        }
+        return (spotlightCount, top10, shelves)
     }
 
     public func fetchCategoryVideos(source: VideoSourceDefinition, category: String, page: Int = 1) async throws -> [VideoItem] {
@@ -347,8 +394,8 @@ public final class VideoRepository: ObservableObject {
                       self.feedGeneration == generation,
                       self.currentSource.id == targetSource.id,
                       self.currentCategory == targetCategory else { return }
-                let existingIDs = Set(self.feedVideos.map(\.id))
-                let uniqueNewVideos = newVideos.filter { !existingIDs.contains($0.id) }
+                var seenIDs = Set(self.feedVideos.map(\.id))
+                let uniqueNewVideos = newVideos.filter { seenIDs.insert($0.id).inserted }
 
                 if uniqueNewVideos.isEmpty {
                     self.canLoadMore = false
@@ -906,30 +953,34 @@ public final class VideoRepository: ObservableObject {
         contentType: String = ""
     ) async throws -> (Data, HTTPURLResponse) {
         let cleanOrigin = origin.hasSuffix("/") ? String(origin.dropLast()) : origin
-        guard let url = URL(string: "\(cleanOrigin)/api/edge/request") else {
-            throw NSError(domain: "VideoRepository", code: 400, userInfo: [NSLocalizedDescriptionKey: "无效 Edge 网关地址"])
+        let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
+        guard let url = URL(string: "\(cleanOrigin)\(normalizedPath)") else {
+            throw NSError(domain: "VideoRepository", code: 400, userInfo: [NSLocalizedDescriptionKey: "无效黄果请求地址"])
         }
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let upperMethod = method.uppercased()
+        request.httpMethod = upperMethod
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("\(cleanOrigin)/", forHTTPHeaderField: "Referer")
         request.setValue(cleanOrigin, forHTTPHeaderField: "Origin")
         request.setValue(Self.USER_AGENT, forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 8
 
-        let payload: [String: Any] = [
-            "method": method,
-            "path": path,
-            "body": body,
-            "content_type": contentType
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        if upperMethod != "GET" && !body.isEmpty {
+            request.httpBody = body.data(using: .utf8)
+            request.setValue(contentType.isEmpty ? "application/json" : contentType, forHTTPHeaderField: "Content-Type")
+        }
 
         let (data, response) = try await session.data(for: request)
         guard let httpResp = response as? HTTPURLResponse, (200...299).contains(httpResp.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 500
-            throw NSError(domain: "VideoRepository", code: code, userInfo: [NSLocalizedDescriptionKey: "黄果 Edge 请求失败 HTTP \(code)"])
+            throw NSError(domain: "VideoRepository", code: code, userInfo: [NSLocalizedDescriptionKey: "黄果直连请求失败 HTTP \(code)"])
+        }
+        if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let status = root["status"] as? Int, status == 0,
+           !(root["data"] is [String: Any]) {
+            let msg = (root["msg"] as? String) ?? "接口异常"
+            throw NSError(domain: "VideoRepository", code: 422, userInfo: [NSLocalizedDescriptionKey: msg])
         }
         return (data, httpResp)
     }
@@ -941,7 +992,7 @@ public final class VideoRepository: ObservableObject {
             return cached.items
         }
 
-        // 1. 核心优先：Edge 信封网关（纯净 JSON，耗时 ~120ms；固定榜单或原创页第 2 页起自动走完整 HTML 分页路由）
+        // 1. 核心优先：直连 REST API（跳过已停用的 /api/edge/request 信封）
         let edgePath: String?
         switch category {
         case "热门推荐", "推荐":
@@ -949,13 +1000,15 @@ public final class VideoRepository: ObservableObject {
         case "黄果原创":
             edgePath = nil
         case "短剧":
-            edgePath = "/api/videos/category/ai-duanju?page=\(p)&size=24"
+            edgePath = "/api/videos/category/ai-duanju?page=\(p)&size=24&sort=hot"
         case "漫剧", "AI漫剧":
-            edgePath = "/api/videos/category/ai-manju?page=\(p)&size=24"
-        case "最近上新", "最新", "全部":
-            edgePath = "/api/videos?page=\(p)&size=24"
+            edgePath = "/api/videos/category/ai-manju?page=\(p)&size=24&sort=hot"
+        case "全部":
+            edgePath = "/api/videos?page=\(p)&size=36&sort=new"
+        case "最近上新", "最新":
+            edgePath = "/api/videos?page=\(p)&size=24&sort=new"
         default:
-            edgePath = "/api/videos?page=\(p)&size=24"
+            edgePath = "/api/videos?page=\(p)&size=24&sort=new"
         }
 
         if let edgePath,
@@ -964,10 +1017,13 @@ public final class VideoRepository: ObservableObject {
            let dataDict = root["data"] as? [String: Any],
            let itemsArray = dataDict["items"] as? [[String: Any]], !itemsArray.isEmpty {
             var videos: [VideoItem] = []
+            var seenIDs = Set<String>()
             for item in itemsArray {
                 let idNum = (item["video_id"] as? Int) ?? (item["id"] as? Int) ?? 0
                 guard idNum > 0 else { continue }
                 let dramaId = String(idNum)
+                let itemID = "hg-\(dramaId)"
+                guard seenIDs.insert(itemID).inserted else { continue }
                 let title = (item["title"] as? String) ?? "黄果短剧"
                 var cover = (item["cover"] as? String) ?? ""
                 if !cover.isEmpty && !cover.hasPrefix("http") {
@@ -978,7 +1034,7 @@ public final class VideoRepository: ObservableObject {
                 let epText = totalEp > 0 ? "全 \(totalEp) 集" : "短剧"
                 let duration = (item["duration"] as? String) ?? ""
                 videos.append(VideoItem(
-                    id: "hg-\(dramaId)",
+                    id: itemID,
                     title: title,
                     subtitle: desc.isEmpty ? "黄果短剧 · \(epText)" : desc,
                     coverUrl: cover,
@@ -1042,22 +1098,62 @@ public final class VideoRepository: ObservableObject {
     }
 
     nonisolated func parseHuangguoHtml(_ html: String, category: String) -> [VideoItem] {
+        var cleanedHtml = html
+        if let mainStart = cleanedHtml.range(of: "<main", options: .caseInsensitive),
+           let mainEnd = cleanedHtml.range(of: "</main>", options: .caseInsensitive, range: mainStart.lowerBound..<cleanedHtml.endIndex) {
+            cleanedHtml = String(cleanedHtml[mainStart.lowerBound..<mainEnd.upperBound])
+        } else {
+            cleanedHtml = cleanedHtml.replacingOccurrences(
+                of: #"<div[^>]*id=["']hg-search-suggest["'][\s\S]*?(?=<div[^>]*class=["'][^"']*hg-card-grid|<section[^>]*class=["'][^"']*hg-list-page|$)"#,
+                with: "",
+                options: .regularExpression
+            )
+            cleanedHtml = cleanedHtml.replacingOccurrences(
+                of: #"<section[^>]*class=["'][^"']*hg-search-suggest__section["'][\s\S]*?</section>"#,
+                with: "",
+                options: .regularExpression
+            )
+        }
+        cleanedHtml = cleanedHtml.replacingOccurrences(
+            of: #"(?is)<template\b[\s\S]*?</template>"#,
+            with: "",
+            options: .regularExpression
+        )
+        if let activeRange = cleanedHtml.range(of: #"class=["'][^"']*hg-card-grid[^"']*is-active[^"']*["']"#, options: .regularExpression) {
+            let tail = cleanedHtml[activeRange.upperBound...]
+            if let nextGrid = tail.range(of: #"<div[^>]*class=["'][^"']*hg-card-grid"#, options: .regularExpression) {
+                cleanedHtml = String(tail[..<nextGrid.lowerBound])
+            } else if let sectionEnd = tail.range(of: "</section>", options: .caseInsensitive) {
+                cleanedHtml = String(tail[..<sectionEnd.lowerBound])
+            } else {
+                cleanedHtml = String(tail)
+            }
+        } else if cleanedHtml.range(of: #"class=["'][^"']*hg-card-grid[^"']*hidden"#, options: .regularExpression) != nil {
+            cleanedHtml = cleanedHtml.replacingOccurrences(
+                of: #"(?is)<div[^>]*class=["'][^"']*hg-card-grid[^"']*["'][^>]*\bhidden\b[\s\S]*?(?=<div[^>]*class=["'][^"']*hg-card-grid|</section>|$)"#,
+                with: "",
+                options: .regularExpression
+            )
+        }
+
         var videos: [VideoItem] = []
-        let cards = html.components(separatedBy: "class=\"hg-drama-card\"").dropFirst()
+        var seenDramaIDs = Set<String>()
+        let cards = cleanedHtml.components(separatedBy: "class=\"hg-drama-card\"").dropFirst()
 
         var index = 0
         for card in cards {
             // 提取播放页链接 href="/video/xxx/"
             var href = ""
-            if let m = card.range(of: #"href="(/video/\d+/|/detail/\d+/)"#, options: .regularExpression) {
+            if let m = card.range(of: #"href="(/video/\d+/|/detail/\d+/)""#, options: .regularExpression) {
                 let raw = String(card[m])
-                href = raw.replacingOccurrences(of: "href=\"", with: "")
+                href = raw.replacingOccurrences(of: "href=\"", with: "").replacingOccurrences(of: "\"", with: "")
             }
             guard !href.isEmpty else { continue }
 
-            // 提取短剧 ID
+            // 提取短剧 ID 并去重
             let dramaIdDigits = href.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
             let dramaId = dramaIdDigits.isEmpty ? "\(index)" : dramaIdDigits
+            guard seenDramaIDs.insert(dramaId).inserted else { continue }
 
             // 提取真实封面图：优先 data-src，其次 src
             var coverUrl = ""

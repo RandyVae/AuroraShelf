@@ -1,5 +1,17 @@
 # Existing Architectural Decisions
 
+## Huangguo Home Zero-Duplication Architecture & Temporary `ikmmh` Delisting (v2.19.4 Build 279)
+
+Date: 2026-12-02
+
+Status: Implemented, unit-tested, verified 100% green across iOS/Android live source audits + serial Release simulators, and published in `v2.19.4 (Build 279)`.
+
+Decisions:
+1. **Direct Huangguo REST APIs Over Retired `/api/edge/request`**: Because `https://huangguoai.com/api/edge/request` now returns `HTTP 503 ("接口已停用")`, switch `executeHuangguoEdgeRequest` (iOS) and `HuangguoEdgeGateway.executeEdgeRequest` (Android) to direct HTTP requests (`/api/videos?sort=new`, `/api/ranks/hot`, `/api/videos/category/ai-duanju?sort=hot`, `/api/videos/category/ai-manju?sort=hot`, `/api/videos/{id}`, `/api/search`) with `size=36` for iOS `"全部"` page 1, intra-response `seenIDs` dedup, and error-envelope fallback to HTML.
+2. **Scoped Huangguo HTML Fallback Parsing**: Strip `<div id="hg-search-suggest">` (4 hardcoded recommendation cards injected before `<main>` on every page), `<template data-panel-cards="latest">`, and `.hg-card-grid[hidden]` in both `parseHuangguoHtml` (iOS) and `VideoRepository.parseDocument` (Android), and unify Huangguo Android item IDs to `"hg-<id>"` across both JSON and HTML paths.
+3. **Strict Cross-Section iOS Overview Layout (`buildOverviewLayout`)**: Wire `differentiateShelfVideos(allowDuplicatesFallback: false)` through `applyFeedItems`, `hydrateOverviewShelves`, `HomeScreen.spotlightVideos`, and `HomeScreen.allWorksGridVideos` so Hero (4 items), Top 10, 5 category shelves, and All Works grid share zero duplicate IDs, automatically triggering `loadNextPage()` when page 1 items are exhausted by upper sections.
+4. **Reversible Temporary Delisting of `ikmmh`**: Temporarily remove `ikmmh` from active source registries (`ComicSourceCatalog.swift` and `ComicRepository.kt`) while preserving its adapter/parser and unit tests until `psl.2cycomic.com` recovers from its upstream `HTTP 502 / TLS EOF` outage.
+
 ## Cross-Platform Video Cover Resilience & Multi-Host Fallback Architecture (v2.19.3 Build 278)
 
 Date: 2026-12-02

@@ -19,7 +19,7 @@ class ComicRepository internal constructor(
             KomiicComicSource(),
             BaoziComicSource(),
             CopyComicSource(),
-            IkmmhComicSource(),
+            // 2026-12-02 暂时下架 ikmmh（爱看漫）：上游 psl.2cycomic.com 持续 HTTP 502 / TLS EOF
             PicacgComicSource(authStore),
             EhentaiComicSource(),
             JmComicSource(),

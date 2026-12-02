@@ -210,7 +210,7 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         if (cachedVideos.isEmpty()) return
-        val distinct = cachedVideos.distinctBy(VideoItem::id)
+        val distinct = deduplicateFeedVideos(cachedVideos)
         prefetchCovers(distinct)
         _uiState.update {
             it.copy(
@@ -347,7 +347,7 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
             ?: availableCategories.firstOrNull()
             ?: SourceCategory.FALLBACK
         val preloadedVideos = SourceSnapshotStore.getVideoFeed(nextSource, nextCategory.cacheKey)?.items
-            ?.distinctBy(VideoItem::id)
+            ?.let(::deduplicateFeedVideos)
             .orEmpty()
         _uiState.update {
             it.copy(
@@ -391,8 +391,9 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             runCatching { repository.loadFeed(snapshot.sourceUrl, snapshot.category, page = 1) }
-                .onSuccess { videos ->
+                .onSuccess { rawVideos ->
                     if (feedGeneration != gen) return@onSuccess
+                    val videos = deduplicateFeedVideos(rawVideos)
                     nextPage = 2
                     SourceSnapshotStore.putVideoFeed(snapshot.sourceUrl, snapshot.category.cacheKey, videos)
                     preferences.saveFeedCache(snapshot.sourceUrl, snapshot.category.cacheKey, videos)
@@ -553,12 +554,35 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
                 .distinctBy(VideoItem::id)
                 .toList()
 
+        internal fun normalizedVideoKey(pageUrl: String): String =
+            pageUrl.trim().trimEnd('/').lowercase()
+
+        internal fun deduplicateFeedVideos(videos: List<VideoItem>): List<VideoItem> {
+            val seenIds = HashSet<String>(videos.size)
+            val seenUrls = HashSet<String>(videos.size)
+            return buildList(videos.size) {
+                for (video in videos) {
+                    val urlKey = normalizedVideoKey(video.pageUrl)
+                    if (seenIds.add(video.id) && (urlKey.isBlank() || seenUrls.add(urlKey))) {
+                        add(video)
+                    }
+                }
+            }
+        }
+
         internal fun distinctNewVideos(
             existing: List<VideoItem>,
             incoming: List<VideoItem>,
         ): List<VideoItem> {
             val existingIds = existing.asSequence().map(VideoItem::id).toHashSet()
-            return incoming.distinctBy(VideoItem::id).filterNot { it.id in existingIds }
+            val existingUrls = existing.asSequence()
+                .map { normalizedVideoKey(it.pageUrl) }
+                .filter(String::isNotBlank)
+                .toHashSet()
+            return deduplicateFeedVideos(incoming).filter { candidate ->
+                val urlKey = normalizedVideoKey(candidate.pageUrl)
+                candidate.id !in existingIds && (urlKey.isBlank() || urlKey !in existingUrls)
+            }
         }
     }
 }

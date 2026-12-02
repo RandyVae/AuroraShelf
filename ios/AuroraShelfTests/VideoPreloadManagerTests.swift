@@ -282,4 +282,108 @@ final class VideoPreloadManagerTests: XCTestCase {
             "https://cdn11.okhuaren.com/204173/720p/index.m3u8"
         )
     }
+
+    @MainActor
+    func testParseHuangguoHtmlExcludesSearchSuggestAndHiddenTemplatesAndDeduplicates() {
+        let html = """
+        <html>
+          <header>
+            <div class="hg-search-suggest" id="hg-search-suggest" hidden="">
+              <section class="hg-search-suggest__section">
+                <div class="hg-search-suggest__guess">
+                  <div class="hg-drama-card">
+                    <a class="hg-drama-card__cover-link" href="/video/16616/"><img data-src="https://pic.qnlycc.cn/16616.jpg" alt="现代淫魔故事" /></a>
+                  </div>
+                  <div class="hg-drama-card">
+                    <a class="hg-drama-card__cover-link" href="/video/17281/"><img data-src="https://pic.qnlycc.cn/17281.jpg" alt="猜你喜欢占位2" /></a>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </header>
+          <main class="main">
+            <section class="hg-list-page hg-channel-page">
+              <div class="hg-card-grid" data-channel-panel="latest" hidden="">
+                <template data-panel-cards="latest">
+                  <div class="hg-drama-card">
+                    <a class="hg-drama-card__cover-link" href="/video/9001/"><img data-src="https://pic.qnlycc.cn/9001.jpg" alt="隐藏模板剧" /></a>
+                  </div>
+                </template>
+              </div>
+              <div class="hg-card-grid is-active" data-channel-panel="hot">
+                <div class="hg-drama-card">
+                  <a class="hg-drama-card__cover-link" href="/video/2833/"><img data-src="https://pic.qnlycc.cn/2833.jpg" alt="正文热剧A" /></a>
+                </div>
+                <div class="hg-drama-card">
+                  <a class="hg-drama-card__cover-link" href="/video/2833/"><img data-src="https://pic.qnlycc.cn/2833.jpg" alt="正文热剧A重复" /></a>
+                </div>
+                <div class="hg-drama-card">
+                  <a class="hg-drama-card__cover-link" href="/video/10586/"><img data-src="https://pic.qnlycc.cn/10586.jpg" alt="正文热剧B" /></a>
+                </div>
+              </div>
+            </section>
+          </main>
+        </html>
+        """
+        let parsed = VideoRepository.shared.parseHuangguoHtml(html, category: "短剧")
+        XCTAssertEqual(parsed.map(\.id), ["hg-2833", "hg-10586"])
+        XCTAssertEqual(parsed.map(\.title), ["正文热剧A", "正文热剧B"])
+    }
+
+    @MainActor
+    func testBuildOverviewLayoutHasZeroOverlapAcrossHeroTop10ShelvesAndGrid() {
+        func makeItem(_ idNum: Int, cat: String = "全部") -> VideoItem {
+            VideoItem(
+                id: "hg-\(idNum)",
+                title: "短剧-\(idNum)",
+                subtitle: "黄果短剧",
+                coverUrl: "https://pic.qnlycc.cn/\(idNum).jpg",
+                playbackUrl: "https://huangguoai.com/video/\(idNum)/",
+                duration: "10:00",
+                rating: "9.5",
+                tags: ["短剧", cat],
+                category: cat,
+                isTop10: false,
+                rankNumber: nil,
+                sourceName: "黄果短剧"
+            )
+        }
+
+        let feed = (1...36).map { makeItem($0, cat: "全部") }
+        let shelfCandidates: [String: [VideoItem]] = [
+            "最近上新": (1...24).map { makeItem($0, cat: "最近上新") },
+            "热门推荐": (Array(1...6) + Array(101...114)).map { makeItem($0, cat: "热门推荐") },
+            "黄果原创": (Array(101...104) + Array(201...235)).map { makeItem($0, cat: "黄果原创") },
+            "短剧": (Array(1...13) + Array(301...311)).map { makeItem($0, cat: "短剧") },
+            "漫剧": (Array(101...102) + Array(401...422)).map { makeItem($0, cat: "漫剧") }
+        ]
+        let categories = ["最近上新", "热门推荐", "黄果原创", "短剧", "漫剧"]
+
+        let layout = VideoRepository.buildOverviewLayout(
+            feedVideos: feed,
+            shelfCategories: categories,
+            shelfCandidates: shelfCandidates,
+            shelfLimit: 10
+        )
+
+        XCTAssertEqual(layout.spotlightCount, 4)
+        XCTAssertEqual(layout.top10.count, 10)
+        XCTAssertEqual(layout.shelves.count, 5)
+        for shelf in layout.shelves {
+            XCTAssertFalse(shelf.videos.isEmpty, "Shelf \(shelf.category) should not be empty")
+        }
+
+        let heroIDs = Array(feed.prefix(layout.spotlightCount)).map(\.id)
+        let top10IDs = layout.top10.map(\.id)
+        let shelfIDs = layout.shelves.flatMap { $0.videos.map(\.id) }
+
+        var excluded = Set(heroIDs)
+        excluded.formUnion(top10IDs)
+        excluded.formUnion(shelfIDs)
+        let remainingGridIDs = feed.filter { !excluded.contains($0.id) }.map(\.id)
+
+        let allVisibleIDs = heroIDs + top10IDs + shelfIDs + remainingGridIDs
+        XCTAssertEqual(allVisibleIDs.count, Set(allVisibleIDs).count, "Home overview sections must have 0 duplicate videos")
+        XCTAssertEqual(remainingGridIDs.count, 12)
+    }
 }

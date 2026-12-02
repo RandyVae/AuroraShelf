@@ -526,6 +526,40 @@ class VideoRepository {
                 .distinctBy(VideoItem::pageUrl)
                 .toList()
         }
+        if (ContentSourceCatalog.isHuangguo(baseUrl)) {
+            val cleanDoc = document.clone().apply {
+                select("#hg-search-suggest, .hg-search-suggest, template, .hg-card-grid[hidden]").remove()
+            }
+            val rankItems = cleanDoc.select(".hg-rank-item")
+                .asSequence()
+                .mapNotNull { it.toRankVideoItem(baseUrl) }
+                .distinctBy(VideoItem::id)
+                .toList()
+            if (rankItems.isNotEmpty()) return rankItems
+
+            val cardElements = cleanDoc.select(".hg-card-grid.is-active .hg-drama-card")
+                .ifEmpty { cleanDoc.select(".hg-card-grid .hg-drama-card") }
+                .ifEmpty { cleanDoc.select(".hg-drama-card") }
+            if (cardElements.isNotEmpty()) {
+                val cardItems = cardElements.asSequence()
+                    .mapNotNull { card ->
+                        val anchor = card.selectFirst("a.hg-drama-card__cover-link[href*=/video/], a.hg-drama-card__cover-link[href*=/detail/]")
+                            ?: card.selectFirst("a[href*=/video/]:has(img), a[href*=/detail/]:has(img)")
+                            ?: card.selectFirst("a[href*=/video/], a[href*=/detail/]")
+                        anchor?.toVideoItem(baseUrl)
+                    }
+                    .distinctBy(VideoItem::id)
+                    .toList()
+                if (cardItems.isNotEmpty()) return cardItems
+            }
+
+            return cleanDoc.select("a[href*=video], a[href*=detail]")
+                .asSequence()
+                .mapNotNull { anchor -> anchor.toVideoItem(baseUrl) }
+                .distinctBy(VideoItem::id)
+                .toList()
+        }
+
         // Huangguo's ranking pages use a different row structure from its card grids.
         // Parse those rows first so the cover anchor and title stay associated with the
         // same item, instead of relying on whichever detail link appears first.
@@ -853,7 +887,7 @@ class VideoRepository {
             ?.takeIf(String::isNotBlank)
 
         return VideoItem(
-            id = pageUrl.sha256(),
+            id = if (ContentSourceCatalog.isHuangguo(baseUrl)) huangguoCanonicalId(pageUrl) else pageUrl.sha256(),
             title = title,
             author = "黄果榜单",
             duration = "--:--",
@@ -907,7 +941,7 @@ class VideoRepository {
         }?.takeIf(String::isNotBlank)
 
         return VideoItem(
-            id = pageUrl.sha256(),
+            id = if (ContentSourceCatalog.isHuangguo(baseUrl)) huangguoCanonicalId(pageUrl) else pageUrl.sha256(),
             title = title,
             author = author,
             duration = duration,
@@ -1071,6 +1105,12 @@ class VideoRepository {
         private val DURATION_REGEX = Regex("\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\b")
         private val AUTHOR_REGEX = Regex("(?:作者|上传者)[:：]\\s*([^\\s·|]+)")
         private val VIEWS_REGEX = Regex("(?:热度|观看|播放)[:：]?\\s*([\\d,.万]+)")
+        private val HUANGGUO_DRAMA_ID_REGEX = Regex("/(?:video|detail)/(\\d+)")
+
+        internal fun huangguoCanonicalId(pageUrl: String): String {
+            val dramaId = HUANGGUO_DRAMA_ID_REGEX.find(pageUrl)?.groupValues?.getOrNull(1)
+            return if (!dramaId.isNullOrBlank()) "hg-$dramaId" else pageUrl.sha256()
+        }
         private val MISSAV_LANGUAGES = setOf("cn", "ja", "en")
         private val MISSAV_RESERVED_PATHS = setOf(
             "popular", "recommended", "new", "release", "search", "vip",

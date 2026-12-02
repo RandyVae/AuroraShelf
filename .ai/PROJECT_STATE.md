@@ -1,6 +1,17 @@
 # Project State
 
-## 最新工作状态（2026年12月02日 · 全量 18 视频源封面加载失败双端根治＋iOS 窄屏零截断修复＋双端 Release 全规模验收与三通道同步上线 · v2.19.3 Build 278）
+## 最新工作状态（2026年12月02日 · 双端根治黄果短剧主页推荐重复＋暂时下架离线漫画源 `ikmmh`＋双端 Release 全规模验收与三通道同步上线 · v2.19.4 Build 279）
+
+- **版本号全链路同步至 `v2.19.4 (Build 279)`**：同步更新 `AGENTS.md`、`app/build.gradle.kts`、`ios/project.yml`、`ios/AuroraShelf.xcodeproj/project.pbxproj`、`app/src/main/assets/www/index.html`、`scripts/ota_web/manifest.plist`、`scripts/ota_web/index.html` 与 `scripts/ota_web/source-manifest.json`（`./scripts/publish_ota.sh --check-versions` 校验通过）。
+- **黄果短剧主页重复推荐双端根治**：
+  - **直连 REST 与隐藏 DOM 清理**：[VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) 与 [HuangguoEdgeGateway.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/HuangguoEdgeGateway.kt) 跳过已停用 `/api/edge/request`（503），直连 `/api/videos?sort=new`（iOS「全部」`size=36`）、`/api/ranks/hot`、`/api/videos/category/ai-duanju?sort=hot` 与 `/api/videos/category/ai-manju?sort=hot`；HTML 兜底解析剥离 `#hg-search-suggest`、`<template data-panel-cards="latest">` 与 `.hg-card-grid[hidden]` 并去重。
+  - **跨区零重复与 ID 统一**：iOS [VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) + [HomeScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/HomeScreen.swift) 新增 `buildOverviewLayout` 与禁用重复回退的 `differentiateShelfVideos`，确保 Hero（4）、Top 10、5 个分类货架与「全部作品」网格完全零重叠；Android [VideoRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/VideoRepository.kt) + [AuroraViewModel.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AuroraViewModel.kt) 统一黄果 ID 为 `hg-<id>` 并同步按 `id + 规范化 pageUrl` 跨页去重。
+- **暂时下架上游故障漫画源 `ikmmh`**：在 [ComicSourceCatalog.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Comic/ComicSourceCatalog.swift) 与 [ComicRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/comic/ComicRepository.kt) 暂时可逆下架 `ikmmh`（`psl.2cycomic.com` 上游 `HTTP 502 / TLS EOF`）。
+- **全量验证与三通道上线（`v2.19.4 Build 279`）**：
+  - Android 离线单测 300 项（0 失败）、在线探针 44/44（0 失败）、`lintDebug`/`lintVitalRelease`、16 KB `zipalign` 与 `RSA-4096` V2/V3 验签全绿；iOS Release 零警告编译通过，在线全源 XCTest **220 项 0 失败**（219 通过 / 1 跳过）。
+  - `iPhone 18 Pro`、临时 `iPad Pro 13-inch (M5)`（测后已删）与 Android `netgrey_phone` 串行 Release 实测通过；`./scripts/publish_ota.sh Release`（`https://bananarey.us/app/`）、`./scripts/publish_testflight.sh`（Build 279）与 GitHub Release `v2.19.4` 全部同步上线。
+
+## 历史工作状态（2026年12月02日 · 全量 18 视频源封面加载失败双端根治＋iOS 窄屏零截断修复＋双端 Release 全规模验收与三通道同步上线 · v2.19.3 Build 278）
 
 - **版本号全链路同步至 `v2.19.3 (Build 278)`**：同步更新 `AGENTS.md`、`app/build.gradle.kts`、`ios/project.yml`、`ios/AuroraShelf.xcodeproj/project.pbxproj`、`app/src/main/assets/www/index.html`、`scripts/ota_web/manifest.plist`、`scripts/ota_web/index.html` 与 `scripts/ota_web/source-manifest.json`（`publish_ota.sh --check-versions` 校验通过）。
 - **双端视频封面加载失败五大根因彻底修复**：

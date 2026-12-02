@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.19.3 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.19.4 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,7 +23,7 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `22009ea`（2026-12-02），未提交 11 个文件
+- Git：`main` @ `704f45d`（2026-12-02），未提交 23 个文件
 - 权威记忆文件：
   - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-02（今天）
   - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-02（今天）
@@ -36,19 +36,21 @@
   - 2026-11-04：iOS migration/HIG audit and offline SVG request: `iOS 27`, `NavigationStack`, `TabVi
   - 2026-10-27：AuroraShelf audit report source review: `PlaybackResolver.kt`, Huavod, `putIfAbsent`
   - 来源：`~/.codex/memories/memory_summary.md`
-- 最后同步：2026-12-02 15:02 by `sync.py`
+- 最后同步：2026-12-02 21:13 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-02 · Build 278 / v2.19.3）：已完成 OTA 发布门户从根域 `https://bananarey.us` 向 `https://bananarey.us/app`（`/app/`）的全链路平滑迁移并释放根域供新网站使用（客户端版本保持 `v2.19.3 Build 278`，零代码改动/零端侧重编）；[manifest.plist](file:///Users/itou/Documents/ChatGPT/91pron/scripts/ota_web/manifest.plist)、[index.html](file:///Users/itou/Documents/ChatGPT/91pron/scripts/ota_web/index.html)、[ota_service.py](file:///Users/itou/Documents/ChatGPT/91pron/scripts/server/ota_service.py)、[analytics_store.py](file:///Users/itou/Documents/ChatGPT/91pron/scripts/server/analytics_store.py)、[netgrey-auth-location.conf](file:///Users/itou/Documents/ChatGPT/91pron/server/pocketbase/netgrey-auth-location.conf)、[publish_ota.sh](file:///Users/itou/Documents/ChatGPT/91pron/scripts/publish_ota.sh) 与 [deploy_admin_portal.sh](file:///Users/itou/Documents/ChatGPT/91pron/scripts/deploy_admin_portal.sh) 已全部同步更新上线；`/var/www/netgrey/app/` 与 `/var/lib/netgrey-ota/provisioned_udids.json`（`0600`）已就位，根路径旧 OTA 静态文件已清理，`/auth-api`、`/api/*`、`/source-manifest.json` 兼容路由、`/admin/` 及兄弟子站（`/dsh/`、`/gestaltx/`、`/palemarrow/`）全部公网实测通过。
-- 进行中：完成 Git 提交推送与记忆同步收尾。
-- 下一步：无遗留阻塞（根域名 `bananarey.us` 已可随时部署新网站）。
+- 当前阶段（2026-12-02 · Build 279 / v2.19.4）：已彻底根治双端（iPhone / iPad / Android）黄果短剧主页推荐视频重复缺陷并暂时下架上游宕机漫画源 `ikmmh`，全量离线与在线自动化测试 100% 全绿通过，三端串行 Release 模拟器复核通过，已完成网页 OTA（`https://bananarey.us/app/`，137M APK / 134M IPA）、TestFlight Build `279` 与 GitHub Release `v2.19.4` 同步上线；本地模拟器 0 台运行、可用磁盘 76 GB。
+- 进行中：无（v2.19.4 已全通道发布）。
+- 下一步：待后续 `ikmmh`（`psl.2cycomic.com`）上游恢复可访问后按需评估重上架。
 - 阻塞：无。
 - 最近一次更新：2026-12-02 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-02（Antigravity）：双端根治黄果短剧主页视频重复并暂时下架离线漫画源 `ikmmh`，发布 `v2.19.4 (Build 279)`。(1) 上游 `/api/edge/request` 返回 `503 接口已停用` 迫使双端回退 HTML，而黄果所有 HTML 顶部均嵌入隐藏 `#hg-search-suggest`（固定 4 部卡片）且频道页含 `<template data-panel-cards="latest">` 隐藏面板；双端将 [VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) 与 [HuangguoEdgeGateway.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/HuangguoEdgeGateway.kt) 切回直连 REST API（`/api/videos`、`sort=new`/`hot`、`/api/ranks/hot`），并在 HTML 兜底解析中剥离 `#hg-search-suggest`、`<template>` 与隐藏网格；(2) 在 iOS [VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) 与 [HomeScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/HomeScreen.swift) 新增 `buildOverviewLayout` 严格对齐 Hero（4）→ Top 10 → 5 个货架（`differentiateShelfVideos` 禁用重复填充）→ 全部作品网格跨区零重叠，首屏「全部」拉取 `size=36` 并在网格为空时自动续翻第 2 页；(3) 在 Android [VideoRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/VideoRepository.kt) 与 [AuroraViewModel.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AuroraViewModel.kt) 统一黄果 ID 为 `hg-<id>` 并同步按 `id + 规范化 pageUrl` 跨页/刷新去重；(4) 因 `ikmmh`（`ymcdnyfqdapp.ikmmh.com` / `ikmmh.com`）上游突发 `HTTP 502 / TLS EOF`，经用户拍板在双端目录暂时可逆下架 `ikmmh`（保留适配器与解析单测），重跑全量测试 100% 全绿后发布 `v2.19.4`。
 
 - 2026-12-02（Antigravity）：将 Netgrey OTA 发布入口从根路径 `https://bananarey.us` 迁移至 `https://bananarey.us/app`（`/app/`），释放根域名供新网站使用。静态资源与安装包迁至 `/var/www/netgrey/app/`，Nginx 为 `/app` 显式配置 301（`https://$host/app/` 避免内部 `:8443` 端口泄露）与独立 `root /var/www/netgrey;` 匹配块，并将 `provisioned_udids.json` 收敛至私有目录 `/var/lib/netgrey-ota/`（`0600`）；同时保留 `/auth-api`、`/api/*` 与 `/source-manifest.json`（alias 到 `/var/www/netgrey/app/source-manifest.json`）及 `/admin/`、`/dsh/`、`/gestaltx/`、`/palemarrow/` 不变，确保已分发客户端 100% 向后兼容且无需重编或递增版本号。
 

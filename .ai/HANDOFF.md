@@ -1,4 +1,25 @@
-## 最新交接：2026-12-02 — 发布入口迁移至 `https://bananarey.us/app` 并释放根域供新网站使用
+## 最新交接：2026-12-02 — 双端根治黄果短剧主页推荐重复、暂时下架上游故障漫画源 `ikmmh` 与三通道同步上线 · v2.19.4 (Build 279)
+
+### 本次完成
+1. **黄果主页推荐重复五层根因定位与双端协同修复**：
+   - **跳过已停用 `/api/edge/request`（503）直连官方 REST API**：[VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) 与 [HuangguoEdgeGateway.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/HuangguoEdgeGateway.kt) 改为直连 `/api/videos?sort=new`（iOS「全部」`size=36`）、`/api/ranks/hot`、`/api/videos/category/ai-duanju?sort=hot`、`/api/videos/category/ai-manju?sort=hot`、`/api/videos/{id}` 与 `/api/search`，并补齐 JSON 内 `seenIDs` 去重与错误信封保护。
+   - **HTML 兜底解析剥离隐藏弹窗与隐藏标签页**：剔除黄果全站 `<div id="hg-search-suggest">`（固定 4 部推荐卡片劫持首页前 4 条）、`<template data-panel-cards="latest">` 隐藏面板与 `.hg-card-grid[hidden]`，并对剧集 ID 严格去重。
+   - **iOS / iPadOS 主页跨区零重复重构（[VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) + [HomeScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/HomeScreen.swift)）**：新增 `buildOverviewLayout` 与禁用重复填充的 `differentiateShelfVideos`，统一串联 `applyFeedItems`、`hydrateOverviewShelves` 与 `loadNextPage`；`HomeScreen` 统一排除 Hero（4 条）+ Top 10（10 条）+ 全部 5 个分类货架，避免「全部作品」回退展示重复卡片，并在无剩余条目时自动触发下一页加载。
+   - **Android ID 统一与跨页去重加固（[VideoRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/VideoRepository.kt) + [AuroraViewModel.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AuroraViewModel.kt)）**：统一黄果 HTML 与 JSON 的 ID 为 `hg-<id>`，新增同时校验 `id` 与规范化 `pageUrl` 的 `deduplicateFeedVideos` / `distinctNewVideos`，并在 `refresh()` 首屏生效。
+   - **补充双端回归单测**：[VideoPreloadManagerTests.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelfTests/VideoPreloadManagerTests.swift) 与 [VideoRepositoryTest.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/test/java/com/aurorashelf/app/data/VideoRepositoryTest.kt)。
+2. **暂时下架上游故障漫画源 `ikmmh`（保留适配器可随时恢复）**：
+   - 因 `ymcdnyfqdapp.ikmmh.com` / `ikmmh.com`（`psl.2cycomic.com`）上游持续 `HTTP 502 / TLS EOF`，经用户确认在 [ComicSourceCatalog.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Comic/ComicSourceCatalog.swift) 与 [ComicRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/comic/ComicRepository.kt) 暂时下架 `ikmmh`，同步更新 [ComicRepositoryTest.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/test/java/com/aurorashelf/app/data/ComicRepositoryTest.kt) 与 [PreReleaseSourceAuditTest.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/androidTest/java/com/aurorashelf/app/PreReleaseSourceAuditTest.kt)。
+3. **版本号同步、全量测试全绿与三端串行 Release 验收（`v2.19.4 Build 279`）**：
+   - 版本递增至 `v2.19.4 (Build 279)`（`./scripts/publish_ota.sh --check-versions` 通过；游戏 JS 校验通过）。
+   - Android：离线单测 **300 项（291 通过 / 9 跳过 / 0 失败）**、`lintDebug`、`lintVitalRelease`、`assembleRelease`（16 KB 对齐 + RSA-4096 V2/V3 验签）、在线探针 `FullSystemSourceProbeTest` (2/2) / `VideoRepositoryTest` (27/27) / `X134RepositoryTest` (5/5) / `ForumSourcesTest` (10/10) 全绿。
+   - iOS / iPadOS：Release 编译（`SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`）零警告；全量在线 XCTest **220 项 0 失败**（219 通过 / 1 项 `picacg` 按预期跳过；18/18 视频源、8/8 免登漫画源、7/7 论坛板块全通）。
+   - 三端串行 Release 模拟器实测：`iPhone 18 Pro`、临时 `iPad Pro 13-inch (M5)`（测后销毁）与 Android `netgrey_phone` 签名 R8 Release APK 均验证黄果 0 重复、漫画无 `ikmmh`、`v2.19.4 (Build 279)` 显示正常；收尾 `./scripts/cleanup_dev_disk.sh` 确认 0 台模拟器运行、本地可用 `76 GB`。
+4. **全通道同步发布**：
+   - `./scripts/publish_ota.sh Release` 原子覆盖上线至 `https://bananarey.us/app/`（`Netgrey.ipa` 134M、`Netgrey.apk` 137M、服务器 `/` 剩 `11G`，公网端点校验全部通过）。
+   - `./scripts/publish_testflight.sh` 归档直传 `v2.19.4 (Build 279)` 至 App Store Connect / TestFlight（`Upload succeeded`）。
+   - Git 推送 `main`、打标 `v2.19.4` 并发布 GitHub Release（挂载 `Netgrey.apk` 与 `Netgrey.ipa`）。
+
+## 历史交接：2026-12-02 — 发布入口迁移至 `https://bananarey.us/app` 并释放根域供新网站使用
 
 ### 本次完成
 1. **发布页与清单路径迁移（不改客户端代码、不递增版本号，保持 `v2.19.3 Build 278`）**：

@@ -16,6 +16,7 @@ class PreReleaseSourceAuditTest {
     @Test fun ikmmhReadsThroughFirstChapter(): Unit = runBlocking {
         org.junit.Assume.assumeTrue("Set -Pandroid.testInstrumentationRunnerArguments.sourceAudit=true to run source audit tests", isSourceAuditEnabled())
         val repository = ComicRepository()
+        org.junit.Assume.assumeTrue("ikmmh temporarily disabled while upstream is offline", repository.availableSources.any { it.id == "ikmmh" })
         val first = repository.browse("ikmmh", "全部", 1)
         check(first.isNotEmpty())
         val details = repository.details(first.first())

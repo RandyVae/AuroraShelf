@@ -133,7 +133,7 @@ object HuangguoEdgeGateway {
         .build()
 
     /**
-     * 执行底层 Edge 信封请求并返回响应 body 字符串。
+     * 执行黄果短剧直连 REST API 请求并返回响应 body 字符串（跳过已停用的 /api/edge/request）。
      */
     fun executeEdgeRequest(
         origin: String = DEFAULT_ORIGIN,
@@ -143,34 +143,41 @@ object HuangguoEdgeGateway {
         contentType: String = "",
     ): String? {
         val normalizedOrigin = origin.trimEnd('/')
-        val envelope = JSONObject().apply {
-            put("method", method)
-            put("path", path)
-            put("body", body)
-            put("content_type", contentType)
-        }
-        val requestUrl = "$normalizedOrigin/api/edge/request"
-        val request = Request.Builder()
+        val normalizedPath = if (path.startsWith("/")) path else "/$path"
+        val requestUrl = "$normalizedOrigin$normalizedPath"
+        val builder = Request.Builder()
             .url(requestUrl)
-            .post(envelope.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .header("Referer", "$normalizedOrigin/")
             .header("Origin", normalizedOrigin)
             .header("User-Agent", USER_AGENT)
-            .build()
+
+        if (method.equals("GET", ignoreCase = true)) {
+            builder.get()
+        } else {
+            val mediaType = contentType.ifBlank { "application/json; charset=utf-8" }.toMediaType()
+            builder.method(method.uppercase(), body.toRequestBody(mediaType))
+        }
+        val request = builder.build()
 
         return runCatching {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    Log.w(TAG, "edge request failed status=${response.code} path=$path")
+                    Log.w(TAG, "direct request failed status=${response.code} path=$normalizedPath")
                     null
                 } else {
-                    response.body?.string()
+                    val responseBody = response.body?.string()?.takeIf { it.isNotBlank() } ?: return@use null
+                    val parsed = runCatching { JSONObject(responseBody) }.getOrNull()
+                    if (parsed != null && parsed.optInt("status", 1) == 0 && parsed.optJSONObject("data") == null) {
+                        Log.w(TAG, "direct request error status=0 path=$normalizedPath msg=${parsed.optString("msg")}")
+                        null
+                    } else {
+                        responseBody
+                    }
                 }
             }
         }.onFailure {
-            Log.w(TAG, "edge request exception path=$path message=${it.message}")
+            Log.w(TAG, "direct request exception path=$normalizedPath message=${it.message}")
         }.getOrNull()
     }
 
@@ -325,12 +332,12 @@ object HuangguoEdgeGateway {
         val path = when (categoryId) {
             // /api/ranks/hot is a single-page leaderboard; page >= 2 falls back to HTML /recommend/{p}/
             "recommend" -> if (p == 1) "/api/ranks/hot" else return null
-            // /original/ is served via HTML (/original/{p}/) with 44-49 items/page
+            // /original/ is served via HTML (/original/{p}/) with 39+ items/page
             "original" -> return null
-            "manju" -> "/api/videos/category/ai-manju?page=$p&size=$size"
-            "duanju" -> "/api/videos/category/ai-duanju?page=$p&size=$size"
-            "newest", "all" -> "/api/videos?page=$p&size=$size"
-            else -> "/api/videos?page=$p&size=$size"
+            "manju" -> "/api/videos/category/ai-manju?page=$p&size=$size&sort=hot"
+            "duanju" -> "/api/videos/category/ai-duanju?page=$p&size=$size&sort=hot"
+            "newest", "all" -> "/api/videos?page=$p&size=$size&sort=new"
+            else -> "/api/videos?page=$p&size=$size&sort=new"
         }
 
         val jsonStr = executeEdgeRequest(
@@ -374,12 +381,15 @@ object HuangguoEdgeGateway {
             val data = root.optJSONObject("data") ?: return null
             val itemsArray = data.optJSONArray("items") ?: return null
             val result = mutableListOf<VideoItem>()
+            val seenIds = HashSet<String>(itemsArray.length())
 
             for (i in 0 until itemsArray.length()) {
                 val item = itemsArray.getJSONObject(i)
                 val idNum = item.optLong("video_id", item.optLong("id", 0L))
                 if (idNum <= 0L) continue
                 val dramaId = idNum.toString()
+                val itemId = "hg-$dramaId"
+                if (!seenIds.add(itemId)) continue
                 val title = item.optString("title", "黄果短剧")
                 val cover = item.optString("cover")
                 val desc = item.optString("description")
@@ -389,7 +399,7 @@ object HuangguoEdgeGateway {
 
                 result.add(
                     VideoItem(
-                        id = "hg-$dramaId",
+                        id = itemId,
                         title = title,
                         author = desc.ifBlank { "黄果短剧 · $epText" },
                         duration = duration,
@@ -428,12 +438,15 @@ object HuangguoEdgeGateway {
             val data = root.optJSONObject("data") ?: return null
             val itemsArray = data.optJSONArray("items") ?: return null
             val result = mutableListOf<VideoItem>()
+            val seenIds = HashSet<String>(itemsArray.length())
 
             for (i in 0 until itemsArray.length()) {
                 val item = itemsArray.getJSONObject(i)
                 val idNum = item.optLong("id", item.optLong("video_id", 0L))
                 if (idNum <= 0L) continue
                 val dramaId = idNum.toString()
+                val itemId = "hg-$dramaId"
+                if (!seenIds.add(itemId)) continue
                 val title = item.optString("title", "黄果短剧")
                 val cover = item.optString("cover")
                 val desc = item.optString("description")
@@ -442,7 +455,7 @@ object HuangguoEdgeGateway {
 
                 result.add(
                     VideoItem(
-                        id = "hg-$dramaId",
+                        id = itemId,
                         title = title,
                         author = desc.ifBlank { "黄果短剧 · $epText" },
                         duration = item.optString("duration"),
