@@ -55,9 +55,48 @@ public final class TokyoMotionParsingHelper {
     public static Document fetchDocument(final String url, final String referer)
             throws IOException, ExtractionException {
         final String normalizedUrl = normalizeUrl(url);
-        final Response response = NewPipe.getDownloader().get(normalizedUrl,
-                browserHeaders(referer));
-        return Jsoup.parse(response.responseBody(), normalizedUrl);
+        final long[] backoffMs = {400L, 900L};
+        IOException lastIo = null;
+        ExtractionException lastExtraction = null;
+        for (int attempt = 0; attempt <= backoffMs.length; attempt++) {
+            try {
+                final Response response = NewPipe.getDownloader().get(normalizedUrl,
+                        browserHeaders(referer));
+                final int code = response.responseCode();
+                if ((code == 500 || code == 502 || code == 503) && attempt < backoffMs.length) {
+                    sleepQuietly(backoffMs[attempt]);
+                    continue;
+                }
+                return Jsoup.parse(response.responseBody(), normalizedUrl);
+            } catch (final IOException e) {
+                lastIo = e;
+                if (attempt >= backoffMs.length) {
+                    throw e;
+                }
+                sleepQuietly(backoffMs[attempt]);
+            } catch (final ExtractionException e) {
+                lastExtraction = e;
+                if (attempt >= backoffMs.length) {
+                    throw e;
+                }
+                sleepQuietly(backoffMs[attempt]);
+            }
+        }
+        if (lastIo != null) {
+            throw lastIo;
+        }
+        if (lastExtraction != null) {
+            throw lastExtraction;
+        }
+        throw new IOException("Failed to fetch TOKYO Motion document: " + normalizedUrl);
+    }
+
+    private static void sleepQuietly(final long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (final InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public static String normalizeUrl(final String url) {

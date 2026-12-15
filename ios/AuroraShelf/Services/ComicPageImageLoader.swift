@@ -268,30 +268,46 @@ actor ComicPageImageLoader {
         }
     }
 
-    private func decryptEncryptedPage(_ data: Data, url: URL) -> UIImage? {
+    func decryptEncryptedPage(_ data: Data, url: URL) -> UIImage? {
         guard data.count >= 16, data.count % kCCBlockSizeAES128 == 0 else { return nil }
-        let key = Data("f5d965df75336270".utf8)
-        let iv = Data("97b60394abc2fbe1".utf8)
-        let options = [CCOptions(0), CCOptions(kCCOptionPKCS7Padding)]
-        for option in options {
-            let capacity = data.count + kCCBlockSizeAES128
-            var output = Data(count: capacity)
-            var written = 0
-            let status = output.withUnsafeMutableBytes { outputBytes in
-                data.withUnsafeBytes { inputBytes in
-                    key.withUnsafeBytes { keyBytes in
-                        iv.withUnsafeBytes { ivBytes in
-                            CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES), option,
-                                    keyBytes.baseAddress, kCCKeySizeAES128, ivBytes.baseAddress,
-                                    inputBytes.baseAddress, data.count, outputBytes.baseAddress,
-                                    capacity, &written)
+        let host = url.host?.lowercased() ?? ""
+        let manwaCipher: (String, String, [CCOptions]) = (
+            "my2ecret782ecret",
+            "my2ecret782ecret",
+            [CCOptions(kCCOptionPKCS7Padding), CCOptions(0)]
+        )
+        let defaultCipher: (String, String, [CCOptions]) = (
+            "f5d965df75336270",
+            "97b60394abc2fbe1",
+            [CCOptions(0), CCOptions(kCCOptionPKCS7Padding)]
+        )
+        let ciphers = (host.contains("mwappimgs") || host.contains("manwa"))
+            ? [manwaCipher, defaultCipher]
+            : [defaultCipher, manwaCipher]
+
+        for (keyString, ivString, options) in ciphers {
+            let key = Data(keyString.utf8)
+            let iv = Data(ivString.utf8)
+            for option in options {
+                let capacity = data.count + kCCBlockSizeAES128
+                var output = Data(count: capacity)
+                var written = 0
+                let status = output.withUnsafeMutableBytes { outputBytes in
+                    data.withUnsafeBytes { inputBytes in
+                        key.withUnsafeBytes { keyBytes in
+                            iv.withUnsafeBytes { ivBytes in
+                                CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES), option,
+                                        keyBytes.baseAddress, kCCKeySizeAES128, ivBytes.baseAddress,
+                                        inputBytes.baseAddress, data.count, outputBytes.baseAddress,
+                                        capacity, &written)
+                            }
                         }
                     }
                 }
+                guard status == kCCSuccess else { continue }
+                output.count = written
+                if let image = Self.decodeImageData(from: output, allowDownsample: true) { return image }
             }
-            guard status == kCCSuccess else { continue }
-            output.count = written
-            if let image = Self.decodeImageData(from: output, allowDownsample: true) { return image }
         }
         return nil
     }

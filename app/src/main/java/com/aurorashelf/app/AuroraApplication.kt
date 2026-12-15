@@ -175,8 +175,9 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
             val rawBytes = finalResponse.body?.bytes()
             if (rawBytes != null) {
                 val decoded = CoverImageLoader.decryptPayloadIfNeeded(rawBytes, urlString, referer)
+                val effectiveMediaType = CoverImageLoader.sniffImageMimeType(decoded)?.toMediaType() ?: mediaType
                 return@Interceptor finalResponse.newBuilder()
-                    .body(decoded.toResponseBody(mediaType))
+                    .body(decoded.toResponseBody(effectiveMediaType))
                     .build()
             }
         }

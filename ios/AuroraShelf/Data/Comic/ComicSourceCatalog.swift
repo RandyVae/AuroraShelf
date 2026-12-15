@@ -192,17 +192,37 @@ public enum ComicSourceCatalog {
         baseUrl: "https://e-hentai.org",
         categories: ["全部", "Doujinshi", "Manga", "Artist CG"]
     )
+
+    // 11. JComic
+    public static let jcomic = ComicSourceDefinition(
+        id: "jcomic",
+        name: "JComic",
+        description: "高清同人志 · 单行本与全彩漫画",
+        baseUrl: "https://jcomic.net",
+        categories: ["最近更新", "全彩", "同人", "單行本", "長篇", "短篇", "WEBTOON", "隨機"]
+    )
+
+    // 12. 漫蛙漫画（Manwa）
+    public static let manwa = ComicSourceDefinition(
+        id: "manwa",
+        name: "漫蛙漫画",
+        description: "高清日韩漫画 · 全彩连载实时更新",
+        baseUrl: "https://manwa.me",
+        categories: ["全部", "排行榜", "禁漫", "一般向", "BL向", "全彩", "韩漫", "日漫"]
+    )
     
     // 活跃漫画源（2026-12-02 暂时下架 ikmmh：上游 psl.2cycomic.com 持续 HTTP 502 / TLS EOF）
     public static let allSources: [ComicSourceDefinition] = [
         baozi, jm, picacg, komiic, dongman91,
-        eightMuses, gedeComix, copycomic, ehentai
+        eightMuses, gedeComix, copycomic, ehentai,
+        jcomic, manwa
     ]
 
     /// Explicit adapters exist for all entries; JM and Picacg still require credentials/config.
     public static let supportedSourceIDs: Set<String> = [
         baozi.id, jm.id, picacg.id, komiic.id, dongman91.id,
-        eightMuses.id, gedeComix.id, copycomic.id, ehentai.id
+        eightMuses.id, gedeComix.id, copycomic.id, ehentai.id,
+        jcomic.id, manwa.id
     ]
 
     public static var supportedSources: [ComicSourceDefinition] {

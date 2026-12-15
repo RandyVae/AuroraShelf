@@ -329,6 +329,28 @@ class CoverImageLoaderTest {
         assertTrue(CoverImageLoader.isMissAvCoverRequest(surritUrl, "https://missav.ws/dm98/cn/migd-555"))
     }
 
+    @Test
+    fun decryptsManwaAesCbcWebpPayloadAndSniffsMimeType() {
+        val plainWebp = "RIFF\u0018\u0000\u0000\u0000WEBPVP8 ".toByteArray(Charsets.US_ASCII) + ByteArray(8)
+        val secretBytes = "my2ecret782ecret".toByteArray(Charsets.US_ASCII)
+        val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(secretBytes, "AES"),
+            javax.crypto.spec.IvParameterSpec(secretBytes),
+        )
+        val encrypted = cipher.doFinal(plainWebp)
+
+        assertTrue(CoverImageLoader.isEncryptedCover("https://mwappimgs.cc/static/upload3/book/id/1/2/a.webp", "https://manwa.me/chapter/2"))
+        val decrypted = CoverImageLoader.decryptPayloadIfNeeded(
+            encrypted,
+            "https://mwappimgs.cc/static/upload3/book/id/1/2/a.webp",
+            "https://manwa.me/chapter/2",
+        )
+        assertArrayEquals(plainWebp, decrypted)
+        assertEquals("image/webp", CoverImageLoader.sniffImageMimeType(decrypted))
+    }
+
     private fun newLoader(cache: CoverCache, fetcher: CoverFetcher): CoverLoader = CoverLoader(
         cache = cache,
         fetcher = fetcher,

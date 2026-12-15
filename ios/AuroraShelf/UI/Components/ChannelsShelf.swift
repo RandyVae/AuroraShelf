@@ -140,6 +140,13 @@ public struct ChannelVisualSpec: Sendable {
                 gradientColors: [Color(rgb: 0x0D1117), Color(rgb: 0x1F2937)],
                 accentColor: Color(rgb: 0x38BDF8)
             )
+        case "fanvide":
+            // fanvide：炭灰夜幕 + 樱粉品牌高光
+            return ChannelVisualSpec(
+                iconName: "play.square.fill",
+                gradientColors: [Color(rgb: 0x1F2937), Color(rgb: 0x9D174D)],
+                accentColor: Color(rgb: 0xFE628E)
+            )
         default:
             return ChannelVisualSpec(
                 iconName: "tv.fill",
@@ -178,6 +185,7 @@ private struct ChannelGlyph: View {
         case "ohentai": return "OH"
         case "xnxx": return "XX"
         case "134x": return "134"
+        case "fanvide": return "FV"
         default: return "TV"
         }
     }

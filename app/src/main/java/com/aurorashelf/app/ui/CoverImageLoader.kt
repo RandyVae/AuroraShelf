@@ -49,8 +49,10 @@ internal object CoverImageLoader {
         "new.qnlycc.cn",
         "image.qnlycc.cn",
         "pic.aluxvl.cn",
+        "mwappimgs.cc",
     )
-    private val KNOWN_ENCRYPTED_SITE_HOSTS = setOf("huangguoai.com", "91dongman.net", "91dongman.com")
+    private val KNOWN_ENCRYPTED_SITE_HOSTS = setOf("huangguoai.com", "91dongman.net", "91dongman.com", "manwa.me")
+    private val MANWA_HOST_SET = setOf("mwappimgs.cc", "manwa.me")
     private val HUAVOD_REFERER_HOSTS = listOf(
         "huavod.com",
         "huarenlivewebsite.top",
@@ -109,6 +111,12 @@ internal object CoverImageLoader {
         mode = "CBC",
         key = "f5d965df75336270".toByteArray(Charsets.US_ASCII),
         iv = "97b60394abc2fbe1".toByteArray(Charsets.US_ASCII),
+    )
+    private val MANWA_CONFIG = CryptoConfig(
+        mode = "CBC",
+        key = "my2ecret782ecret".toByteArray(Charsets.US_ASCII),
+        iv = "my2ecret782ecret".toByteArray(Charsets.US_ASCII),
+        padding = "PKCS5Padding",
     )
     private val CONFIG_LOCK = Any()
     @Volatile private var cachedConfig: CryptoConfig? = null
@@ -344,6 +352,15 @@ internal object CoverImageLoader {
             (refererHost == HUANGGUO_HOST && host != HUANGGUO_HOST)
     }.getOrDefault(false)
 
+    internal fun isManwaCover(address: String, referer: String? = null): Boolean = runCatching {
+        val host = URI(encodeUnsafeUrlCharacters(address)).host?.lowercase(Locale.US).orEmpty()
+        val refererHost = URI(encodeUnsafeUrlCharacters(referer.orEmpty())).host?.lowercase(Locale.US).orEmpty()
+        MANWA_HOST_SET.any { target ->
+            host == target || host.endsWith(".$target") ||
+                refererHost == target || refererHost.endsWith(".$target")
+        }
+    }.getOrDefault(false)
+
     internal fun isEncryptedCover(address: String, referer: String? = null): Boolean = runCatching {
         val host = URI(address).host?.lowercase(Locale.US).orEmpty()
         val refererHost = URI(encodeUnsafeUrlCharacters(referer.orEmpty())).host?.lowercase(Locale.US).orEmpty()
@@ -354,6 +371,7 @@ internal object CoverImageLoader {
             host == "qnlycc.cn" ||
             host.endsWith(".aluxvl.cn") ||
             host == "aluxvl.cn" ||
+            isManwaCover(address, referer) ||
             isHuangguoCover(address, referer)
     }.getOrDefault(false)
 
@@ -381,10 +399,17 @@ internal object CoverImageLoader {
     ): ByteArray {
         if (looksLikeImage(payload)) return payload
         if (!isEncryptedCover(address, referer) && payload.size < AES_BLOCK_SIZE) return payload
+        if (isManwaCover(address, referer)) {
+            return decryptIfNeeded(payload, MANWA_CONFIG)
+                ?: decryptIfNeeded(payload, MANWA_CONFIG.copy(padding = "NoPadding"))
+                ?: decryptIfNeeded(payload, FALLBACK_CONFIG)
+                ?: payload
+        }
         val huangguoCover = isHuangguoCover(address, referer)
         val cryptoConfig = if (huangguoCover) currentConfig(referer.orEmpty()) else FALLBACK_CONFIG
         return decryptIfNeeded(payload, cryptoConfig)
             ?: decryptIfNeeded(payload, FALLBACK_CONFIG)
+            ?: decryptIfNeeded(payload, MANWA_CONFIG)
             ?: payload
     }
 
@@ -393,13 +418,15 @@ internal object CoverImageLoader {
         // when the payload is not already a decodable image and has a valid block size.
         if (looksLikeImage(payload)) return payload
         if (payload.isEmpty() || payload.size % AES_BLOCK_SIZE != 0) return null
-        val cipher = Cipher.getInstance("AES/${config.mode}/NoPadding")
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            SecretKeySpec(config.key, "AES"),
-            IvParameterSpec(config.iv),
-        )
-        return cipher.doFinal(payload).takeIf(::looksLikeImage)
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/${config.mode}/${config.padding}")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                SecretKeySpec(config.key, "AES"),
+                IvParameterSpec(config.iv),
+            )
+            cipher.doFinal(payload).takeIf(::looksLikeImage)
+        }.getOrNull()
     }
 
     private fun currentConfig(referer: String): CryptoConfig {
@@ -516,9 +543,15 @@ internal object CoverImageLoader {
         val lowerAddr = normalizedAddress.lowercase(Locale.US)
         val lowerRef = referer.lowercase(Locale.US)
         val is91DongmanCover = lowerRef.contains("91dongman") || lowerAddr.contains("drleao.cn") || lowerAddr.contains("/md-204/")
-        val huangguoCover = !is91DongmanCover && isHuangguoCover(normalizedAddress, referer)
+        val isManwa = isManwaCover(normalizedAddress, referer)
+        val isJcomic = lowerRef.contains("jcomic.net") || lowerAddr.contains("jcomic.net")
+        val huangguoCover = !is91DongmanCover && !isManwa && isHuangguoCover(normalizedAddress, referer)
         val encryptedCover = isEncryptedCover(normalizedAddress, referer)
-        val cryptoConfig = if (huangguoCover) currentConfig(referer) else FALLBACK_CONFIG
+        val cryptoConfig = when {
+            isManwa -> MANWA_CONFIG
+            huangguoCover -> currentConfig(referer)
+            else -> FALLBACK_CONFIG
+        }
         val isMissAvCover = isMissAvCoverRequest(normalizedAddress, referer)
         val isDoubanCover = lowerAddr.contains("doubanio.com") || lowerAddr.contains("douban.com")
         val isHuavodCover = !isDoubanCover && (
@@ -534,6 +567,10 @@ internal object CoverImageLoader {
                 if (huangguoCover) {
                     header("Referer", "https://huangguoai.com/")
                     header("Origin", "https://huangguoai.com")
+                } else if (isManwa) {
+                    header("Referer", "https://manwa.me/")
+                } else if (isJcomic) {
+                    header("Referer", "https://jcomic.net/")
                 } else if (isDoubanCover) {
                     header("Referer", "https://movie.douban.com/")
                 } else if (isHuavodCover) {
@@ -594,7 +631,9 @@ internal object CoverImageLoader {
                         return@runCatching AttemptOutcome.Success(bytes)
                     }
                     val decrypted = if (encryptedCover || bytes.size >= AES_BLOCK_SIZE) {
-                        decryptIfNeeded(bytes, cryptoConfig) ?: decryptIfNeeded(bytes, FALLBACK_CONFIG)
+                        decryptIfNeeded(bytes, cryptoConfig)
+                            ?: decryptIfNeeded(bytes, MANWA_CONFIG)
+                            ?: decryptIfNeeded(bytes, FALLBACK_CONFIG)
                     } else {
                         null
                     }
@@ -685,7 +724,12 @@ internal object CoverImageLoader {
         .joinToString("")
         .toByteArray(Charsets.UTF_8)
 
-    internal data class CryptoConfig(val mode: String, val key: ByteArray, val iv: ByteArray)
+    internal data class CryptoConfig(
+        val mode: String,
+        val key: ByteArray,
+        val iv: ByteArray,
+        val padding: String = "NoPadding",
+    )
 
     private object SCRIPT_VALUE {
         private val pattern = Regex("\\b%s\\s*:\\s*[\\\"']([^\\\"']+)[\\\"']")
@@ -693,14 +737,17 @@ internal object CoverImageLoader {
         fun find(script: String, name: String): String? = pattern.pattern.format(Regex.escape(name)).toRegex().find(script)?.groupValues?.getOrNull(1)
     }
 
-    internal fun looksLikeImage(bytes: ByteArray): Boolean {
-        if (bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) return true
-        if (bytes.size >= 8 && bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))) return true
-        if (bytes.size >= 4 && bytes[0] == 0x47.toByte() && bytes[1] == 0x49.toByte() && bytes[2] == 0x46.toByte() && bytes[3] == 0x38.toByte()) return true
+    internal fun sniffImageMimeType(bytes: ByteArray): String? {
+        if (bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) return "image/jpeg"
+        if (bytes.size >= 8 && bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))) return "image/png"
+        if (bytes.size >= 4 && bytes[0] == 0x47.toByte() && bytes[1] == 0x49.toByte() && bytes[2] == 0x46.toByte() && bytes[3] == 0x38.toByte()) return "image/gif"
         if (bytes.size >= 12 && bytes.copyOfRange(0, 4).contentEquals("RIFF".toByteArray()) &&
-            bytes.copyOfRange(8, 12).contentEquals("WEBP".toByteArray())) return true
-        return isIsoBmffImage(bytes)
+            bytes.copyOfRange(8, 12).contentEquals("WEBP".toByteArray())) return "image/webp"
+        if (isIsoBmffImage(bytes)) return "image/avif"
+        return null
     }
+
+    internal fun looksLikeImage(bytes: ByteArray): Boolean = sniffImageMimeType(bytes) != null
 
     /** AVIF/HEIC/HEIF are ISO-BMFF containers whose first box type is "ftyp" at offset 4. */
     private fun isIsoBmffImage(bytes: ByteArray): Boolean {

@@ -361,9 +361,10 @@ internal fun NativeSitePlayer(
             val forceRefresh = recoveryStage > 0
             val altLineIndex = (recoveryStage - 1).coerceAtLeast(0)
             val source = activeOffline?.mediaUrl?.let { cachedUrl ->
+                val defaultRef = if (com.aurorashelf.app.model.ContentSourceCatalog.isFanvide(pageUrl)) "" else pageUrl
                 com.aurorashelf.app.data.PlaybackSource(
                     url = cachedUrl,
-                    referer = activeOffline.referer?.ifBlank { pageUrl } ?: pageUrl,
+                    referer = activeOffline.referer?.ifBlank { defaultRef } ?: defaultRef,
                     extraHeaders = activeOffline.extraHeaders,
                 )
             } ?: resolver.resolve(pageUrl, forceRefresh = forceRefresh, alternateLineIndex = altLineIndex)
@@ -372,8 +373,10 @@ internal fun NativeSitePlayer(
             val http = ResilientHttpDataSourceFactory(VideoRepository.USER_AGENT)
                 .setDefaultRequestProperties(
                     mutableMapOf<String, String>().apply {
-                        put("Referer", source.referer)
-                        put("Origin", originOf(source.referer))
+                        if (source.referer.isNotBlank()) {
+                            put("Referer", source.referer)
+                            put("Origin", originOf(source.referer))
+                        }
                         put("Accept", "*/*")
                         putAll(source.extraHeaders)
                     },

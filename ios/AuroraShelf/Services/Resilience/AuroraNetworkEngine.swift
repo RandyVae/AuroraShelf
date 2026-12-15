@@ -104,7 +104,8 @@ public final class AuroraNetworkEngine: @unchecked Sendable {
 
                 let isHardBlock = [403, 502, 503, 504].contains(http.statusCode)
                 registry.recordFailure(sourceKey: resolvedKey, urlOrHost: url.absoluteString, statusCode: http.statusCode, isHardBlock: isHardBlock)
-                if attempt == 0 && [502, 503, 504, 429].contains(http.statusCode) {
+                if attempt == 0 && [500, 502, 503, 504, 429].contains(http.statusCode) {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
                     continue
                 }
                 if http.statusCode == 403,

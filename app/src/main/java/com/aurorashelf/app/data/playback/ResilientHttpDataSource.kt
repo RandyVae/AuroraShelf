@@ -304,6 +304,7 @@ internal class ResilientOkHttpDataSource(
                 headers.remove("Origin")
             }
         }
+        sanitizeRefererHeader(headers, requestHost)
         if (!headers.containsKey("User-Agent")) {
             headers["User-Agent"] = userAgent
         }
@@ -390,6 +391,26 @@ internal class ResilientOkHttpDataSource(
             }
             return STRICT_TLS_ONLY_SUFFIXES.none { suffix ->
                 normalized == suffix || normalized.endsWith(".$suffix")
+            }
+        }
+
+        internal fun sanitizeRefererHeader(headers: MutableMap<String, String>, requestHost: String?) {
+            val refererKey = headers.keys.firstOrNull { it.equals("Referer", ignoreCase = true) } ?: return
+            val refererHeader = headers[refererKey] ?: return
+            if (refererHeader.isBlank()) {
+                headers.remove(refererKey)
+                return
+            }
+            val normalizedHost = requestHost?.lowercase().orEmpty()
+            if (normalizedHost == "twimg.com" || normalizedHost.endsWith(".twimg.com")) {
+                val refererHost = runCatching { java.net.URI(refererHeader).host?.lowercase() }.getOrNull()
+                if (refererHost == null ||
+                    (refererHost != "x.com" && !refererHost.endsWith(".x.com") &&
+                        refererHost != "twitter.com" && !refererHost.endsWith(".twitter.com") &&
+                        refererHost != "twimg.com" && !refererHost.endsWith(".twimg.com"))
+                ) {
+                    headers.remove(refererKey)
+                }
             }
         }
 

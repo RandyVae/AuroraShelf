@@ -516,4 +516,31 @@ class PlaybackResolverTest {
         assertNull(cache.get("penny"))
         assertEquals("https://bfikuncdn.com/stream.m3u8", cache.get("fast"))
     }
+
+    @Test fun resilientHttpStripsNonTwitterRefererForTwimgAndBlankReferer() {
+        val twimgHeaders = mutableMapOf(
+            "Referer" to "https://fans-video.com/v/Retsu_dao-2100529102017212564",
+            "User-Agent" to "Test",
+        )
+        ResilientOkHttpDataSource.sanitizeRefererHeader(twimgHeaders, "video.twimg.com")
+        assertFalse(twimgHeaders.containsKey("Referer"))
+
+        val allowedTwitterHeaders = mutableMapOf(
+            "Referer" to "https://x.com/",
+        )
+        ResilientOkHttpDataSource.sanitizeRefererHeader(allowedTwitterHeaders, "video.twimg.com")
+        assertEquals("https://x.com/", allowedTwitterHeaders["Referer"])
+
+        val blankHeaders = mutableMapOf("Referer" to "   ")
+        ResilientOkHttpDataSource.sanitizeRefererHeader(blankHeaders, "cdn.example.com")
+        assertFalse(blankHeaders.containsKey("Referer"))
+
+        assertNull(
+            OfflineCacheManager.resolveEffectiveOfflineReferer(
+                mediaUrl = "https://video.twimg.com/amplify_video/1/vid/test.mp4",
+                pageUrl = "https://fans-video.com/v/demo-1",
+                storedReferer = "",
+            ),
+        )
+    }
 }

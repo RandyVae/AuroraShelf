@@ -110,6 +110,13 @@ enum class FeedCategory(val label: String, val path: String, val xvideosKioskId:
                 else -> label
             }
         }
+        if (ContentSourceCatalog.isFanvide(baseUrl)) {
+            return when (this) {
+                RECENT -> "热门"
+                CURRENT_HOT -> "最新"
+                else -> label
+            }
+        }
         if (!ContentSourceCatalog.isHuangguo(baseUrl)) return label
         return when (this) {
             RECENT -> "最新"
@@ -140,6 +147,9 @@ enum class FeedCategory(val label: String, val path: String, val xvideosKioskId:
             }
             if (ContentSourceCatalog.is134x(baseUrl)) {
                 return listOf(RECENT, CURRENT_HOT, MONTHLY_HOT)
+            }
+            if (ContentSourceCatalog.isFanvide(baseUrl)) {
+                return listOf(RECENT, CURRENT_HOT)
             }
             val source = ContentSourceCatalog.find(baseUrl)
             return if (source?.extractorServiceName != null) {

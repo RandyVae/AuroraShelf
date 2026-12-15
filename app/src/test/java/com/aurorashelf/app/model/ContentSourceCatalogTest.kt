@@ -1,6 +1,7 @@
 package com.aurorashelf.app.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,5 +61,8 @@ class ContentSourceCatalogTest {
         assertEquals(9, ContentSourceCatalog.sourceCategories(ContentSourceCatalog.T91DONGMAN_BASE_URL).size)
         assertEquals(12, ContentSourceCatalog.sourceCategories(ContentSourceCatalog.T91_BASE_URL).size)
         assertEquals(8, ContentSourceCatalog.sourceCategories(ContentSourceCatalog.BEEG_BASE_URL).size)
+        assertEquals(12, ContentSourceCatalog.sourceCategories(ContentSourceCatalog.FANVIDE_BASE_URL).size)
+        assertTrue(ContentSourceCatalog.isFanvide("https://fans-video.com/v/demo-1"))
+        assertNotNull(ContentSourceCatalog.find(ContentSourceCatalog.FANVIDE_BASE_URL))
     }
 }

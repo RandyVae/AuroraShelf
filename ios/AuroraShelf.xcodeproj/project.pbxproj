@@ -59,6 +59,7 @@
 		76AAAD1613CE62934281E0E1 /* ForumPostDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E76E5B6E0151105F3CED3B1 /* ForumPostDetailView.swift */; };
 		7710D0315CBCAEA0787BB961 /* LocalizationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEEB04B9A850FF3CCC032FE8 /* LocalizationManager.swift */; };
 		772A1EBDC89A349309C476BA /* CategoryShelfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C67CFE9FA3170F63972AF9 /* CategoryShelfTests.swift */; };
+		77AAF399EC37767AF3201DB3 /* FanvideSourceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BF2669D18B235E822EC1421 /* FanvideSourceService.swift */; };
 		77D89B626ADAD82419DDAEEC /* OfflineDownloadManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 494E7C8A2B763FB2C3C1E1A8 /* OfflineDownloadManagerTests.swift */; };
 		7B16B99ADEC8EA35886DAC2B /* LivePlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CC1986BD4D80514DCA168A8 /* LivePlayerView.swift */; };
 		7C1B6BE741D06B59B9EA9FD4 /* UpNextShelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E59933B985A4AD2A875550E /* UpNextShelf.swift */; };
@@ -117,6 +118,7 @@
 		F439A2A8C363D3A054FAEE7F /* AuroraCoverImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 019581BF19B8D91E6A55A4CD /* AuroraCoverImage.swift */; };
 		F46B739C21AB05C6EE312A8F /* DoubanPosterResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35ED609593297B2E7AB3A75 /* DoubanPosterResolver.swift */; };
 		F4EED203F24D342215940C0D /* TelemetryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C15286D23BE41931A3E7312 /* TelemetryManager.swift */; };
+		F63FDED883C98262EFADF39D /* FanvideSourceServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A6C27F8CBA076D0D39A9456 /* FanvideSourceServiceTests.swift */; };
 		F6A38A99C7334B1C064B3B0B /* ForumImageSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75401653321D72E542BFF4A3 /* ForumImageSaver.swift */; };
 		F6CB3BBD0A560C7D611676B2 /* CategoryShelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28EE478BBB114A0D104FAD90 /* CategoryShelfView.swift */; };
 		F89EA9CBB7C5FE92616FF5A4 /* AirPlayRoutePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416C023188BD71D379651DCC /* AirPlayRoutePicker.swift */; };
@@ -145,6 +147,7 @@
 		07F6E88381FC5610520FBC6B /* ZoomTransitionSourceRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomTransitionSourceRegistry.swift; sourceTree = "<group>"; };
 		0868ACBE7C1ADFA75BE867CE /* AdaptiveHTMLFallbackParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdaptiveHTMLFallbackParser.swift; sourceTree = "<group>"; };
 		0A971E8E67EC1E54BB645983 /* DeviceLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceLayoutTests.swift; sourceTree = "<group>"; };
+		0BF2669D18B235E822EC1421 /* FanvideSourceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanvideSourceService.swift; sourceTree = "<group>"; };
 		0C15286D23BE41931A3E7312 /* TelemetryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryManager.swift; sourceTree = "<group>"; };
 		0CCF7480229F8A1CA3A3F15D /* AuroraNetworkEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuroraNetworkEngine.swift; sourceTree = "<group>"; };
 		0D5FC49A9B200846C489DA2C /* GameSaveStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSaveStore.swift; sourceTree = "<group>"; };
@@ -198,6 +201,7 @@
 		6496E2850653158E8F38360A /* X134SourceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = X134SourceService.swift; sourceTree = "<group>"; };
 		67E37DCF0FE7DFC37F1EADFF /* LiveSourceAdapterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSourceAdapterTests.swift; sourceTree = "<group>"; };
 		68B37C5E7BEFD0FE3E5D75D5 /* HomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeScreen.swift; sourceTree = "<group>"; };
+		6A6C27F8CBA076D0D39A9456 /* FanvideSourceServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanvideSourceServiceTests.swift; sourceTree = "<group>"; };
 		6B197DCE99300EEDF196F858 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/Localizable.strings; sourceTree = "<group>"; };
 		6C257A6C03CD39D72EACF3D9 /* StripchatLiveWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripchatLiveWebView.swift; sourceTree = "<group>"; };
 		6E76E5B6E0151105F3CED3B1 /* ForumPostDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForumPostDetailView.swift; sourceTree = "<group>"; };
@@ -466,6 +470,7 @@
 				FB1A14ECFCE4B699E846AD54 /* CoverImageLoaderTests.swift */,
 				0A971E8E67EC1E54BB645983 /* DeviceLayoutTests.swift */,
 				C74AE796AD7C80F036E593EE /* EpisodePickerTests.swift */,
+				6A6C27F8CBA076D0D39A9456 /* FanvideSourceServiceTests.swift */,
 				88D6C5197F2E80F654A2D450 /* ForumRepositoryTests.swift */,
 				2F037BCAA28B91AD3B1A6104 /* IOS27AuditRemediationTests.swift */,
 				67E37DCF0FE7DFC37F1EADFF /* LiveSourceAdapterTests.swift */,
@@ -600,6 +605,7 @@
 		E93BB65BD63FB3EBA39F26D0 /* Video */ = {
 			isa = PBXGroup;
 			children = (
+				0BF2669D18B235E822EC1421 /* FanvideSourceService.swift */,
 				1B88B86089848A5A4D442D46 /* PlaybackProgressStore.swift */,
 				977FF6686D27110B08DB620B /* VideoRepository.swift */,
 				92FFBE07F719CB94824F5732 /* VideoSourceCatalog.swift */,
@@ -752,6 +758,7 @@
 				FC60726C4E519E324281E9A3 /* CoverImageLoaderTests.swift in Sources */,
 				07604D360573C7A40F739E03 /* DeviceLayoutTests.swift in Sources */,
 				AFD80E62A8ED18AFEC7FA502 /* EpisodePickerTests.swift in Sources */,
+				F63FDED883C98262EFADF39D /* FanvideSourceServiceTests.swift in Sources */,
 				A1431C436B8D2271F5551D54 /* ForumRepositoryTests.swift in Sources */,
 				EF048C1240C1101AD1AAB57E /* IOS27AuditRemediationTests.swift in Sources */,
 				D7537AB469AFD0B836CE8B0D /* LiveSourceAdapterTests.swift in Sources */,
@@ -805,6 +812,7 @@
 				A1680532CD1C4507A5B43DF8 /* DeviceLayoutProfile.swift in Sources */,
 				F46B739C21AB05C6EE312A8F /* DoubanPosterResolver.swift in Sources */,
 				FF04079BE64FA92350BD8B7E /* EpisodePickerSheet.swift in Sources */,
+				77AAF399EC37767AF3201DB3 /* FanvideSourceService.swift in Sources */,
 				F6A38A99C7334B1C064B3B0B /* ForumImageSaver.swift in Sources */,
 				76AAAD1613CE62934281E0E1 /* ForumPostDetailView.swift in Sources */,
 				5D5C4FF9088A3B125E97C393 /* ForumScreen.swift in Sources */,
@@ -1087,7 +1095,7 @@
 				CODE_SIGNING_REQUIRED = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 279;
+				CURRENT_PROJECT_VERSION = 280;
 				DEVELOPMENT_TEAM = U4MXHLA3GF;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1097,7 +1105,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.19.4;
+				MARKETING_VERSION = 2.19.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.aurorashelf.app;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;
@@ -1113,7 +1121,7 @@
 				CODE_SIGNING_REQUIRED = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 279;
+				CURRENT_PROJECT_VERSION = 280;
 				DEVELOPMENT_TEAM = U4MXHLA3GF;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1123,7 +1131,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.19.4;
+				MARKETING_VERSION = 2.19.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.aurorashelf.app;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;

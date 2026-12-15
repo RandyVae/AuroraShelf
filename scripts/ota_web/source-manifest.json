@@ -1,6 +1,6 @@
 {
-  "version": "2.19.4",
-  "updatedAt": "2026-12-02T09:10:00+08:00",
+  "version": "2.19.5",
+  "updatedAt": "2026-12-15T19:15:00+08:00",
   "mirrors": {
     "copy": [
       "https://api.mangacopy.com",
@@ -59,6 +59,15 @@
     ],
     "91dongman": [
       "https://91dongman.net"
+    ],
+    "jcomic": [
+      "https://jcomic.net"
+    ],
+    "manwa": [
+      "https://manwa.me"
+    ],
+    "fanvide": [
+      "https://fans-video.com"
     ]
   },
   "cardSelectors": {

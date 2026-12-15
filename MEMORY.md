@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.19.4 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.19.5 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,32 +23,30 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `704f45d`（2026-12-02），未提交 23 个文件
+- Git：`main` @ `c320ad1`（2026-12-02），未提交 51 个文件
 - 权威记忆文件：
-  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-02（今天）
-  - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-02（今天）
-  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（12 天前）
-  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-02（今天）
-  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（38 天前）
-  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-02（今天）
-- Codex 全局记忆（只读参考）：
-  - 2026-11-05：iOS source integration audit: `RUN_IOS_LIVE_SOURCE_AUDIT`, `ForumScreen.swift`, `Nav
-  - 2026-11-04：iOS migration/HIG audit and offline SVG request: `iOS 27`, `NavigationStack`, `TabVi
-  - 2026-10-27：AuroraShelf audit report source review: `PlaybackResolver.kt`, Huavod, `putIfAbsent`
-  - 来源：`~/.codex/memories/memory_summary.md`
-- 最后同步：2026-12-02 21:13 by `sync.py`
+  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-15（今天）
+  - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-15（今天）
+  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（25 天前）
+  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-15（今天）
+  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（51 天前）
+  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-15（今天）
+- Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
+- 最后同步：2026-12-15 22:31 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-02 · Build 279 / v2.19.4）：已彻底根治双端（iPhone / iPad / Android）黄果短剧主页推荐视频重复缺陷并暂时下架上游宕机漫画源 `ikmmh`，全量离线与在线自动化测试 100% 全绿通过，三端串行 Release 模拟器复核通过，已完成网页 OTA（`https://bananarey.us/app/`，137M APK / 134M IPA）、TestFlight Build `279` 与 GitHub Release `v2.19.4` 同步上线；本地模拟器 0 台运行、可用磁盘 76 GB。
-- 进行中：无（v2.19.4 已全通道发布）。
+- 当前阶段（2026-12-15 · Build 280 / v2.19.5）：已双端接入视频源 `fanvide`（`https://fans-video.com`，共 19 源）与漫画源 `JComic`（`https://jcomic.net`）、`漫蛙漫画`（`https://manwa.me`，共 11 源 / `ikmmh` 仍暂下架），并同步修复 `GEDE Comix` 全新 `mc-*` 改版解析、`TOKYO Motion` 瞬态 HTTP 500 重试及 `91视频` 游客探针；双端构建、离线单测、全源实网审计与三端串行 Release 模拟器验收全部通过，即将/正在完成全通道发布（`v2.19.5 Build 280`）。
+- 进行中：执行 `v2.19.5 (Build 280)` 网页 OTA、TestFlight 与 Git/GitHub Release 三通道发布。
 - 下一步：待后续 `ikmmh`（`psl.2cycomic.com`）上游恢复可访问后按需评估重上架。
 - 阻塞：无。
-- 最近一次更新：2026-12-02 by Antigravity
+- 最近一次更新：2026-12-15 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-15（Antigravity）：双端新增 `fanvide` 视频源（共 19 源）与 `JComic`、`漫蛙漫画` 两座漫画源（共 11 活跃源），并同步修复全源实网审计发现的三项线上回归，发布 `v2.19.5 (Build 280)`。(1) **`fanvide`（`fans-video.com`）双端接入与无 `Referer` 防盗链清理**：首页`/`（`popular-N`）、`/new`（`new-N`）、标签（`/tag/t-*`）、站内客户端全量搜索索引（`/search`）与详情 `.player[data-src]` 直链均已接入 [FanvideRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/FanvideRepository.kt) 与 [FanvideSourceService.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/FanvideSourceService.swift)；针对 `video.twimg.com` 携带第三方 `Referer` 报 `HTTP 403` 的特性，在播放器、HTTP 数据源（[ResilientHttpDataSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/playback/ResilientHttpDataSource.kt)）与离线下载（[OfflineCacheManager.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/OfflineCacheManager.kt)）剥离 `Referer`/`Origin`；(2) **`JComic`（`jcomic.net`）签权与短效 R2 直链兼容**：携带验证 Cookie（`jcomic_access=verified_user`），列表/章节/正片优先提取 `data-fallback` 与 `onerror` 中的 `images.jcomic.net` AWS R2 签名图链（`X-Amz-Expires=60` 并反转义 `&amp;`），同时对 `jcomic` 章节关闭长缓存/预热以避免 60 秒签名过期；(3) **`漫蛙漫画`（`manwa.me`）与 `mwappimgs.cc` AES-128-CBC 解密**：支持 `/booklist`、`/rank`（仅第 1 页）、`/search?keyword=` 与 `data-r-src` 阅读器抓图，在 [CoverImageLoader.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/CoverImageLoader.kt) / [AuroraApplication.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/AuroraApplication.kt)（补充 `sniffImageMimeType` 将 `binary/octet-stream` 纠正为 `image/webp` 等）及 iOS [ComicPageImageLoader.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/ComicPageImageLoader.swift) 落地 `AES-128-CBC`（PKCS7/PKCS5 与 NoPadding 兜底）解码；(4) **既有源回归修复**：将双端 `GEDE Comix`（[GedeComixComicSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/comic/GedeComixComicSource.kt) / [ComicSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Comic/ComicSourceAdapter.swift)）迁至全新 `mc-card`/`mc-chapter`/`mc-rpages` 主题（保留旧选择器和跳过 `Start Reading`/`Last Chapter`）；在 [TokyoMotionParsingHelper.java](file:///Users/itou/Documents/ChatGPT/91pron/third_party/pipepipe-extractor/extractor/src/main/java/org/schabi/newpipe/extractor/services/tokyomotion/TokyoMotionParsingHelper.java) 与 [AuroraNetworkEngine.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/Resilience/AuroraNetworkEngine.swift) 增加 `HTTP 500` 瞬态退避重试；更新 `91视频` 游客提示与 Android 探针分类至 `本月最热 (category=top)`。
 
 - 2026-12-02（Antigravity）：双端根治黄果短剧主页视频重复并暂时下架离线漫画源 `ikmmh`，发布 `v2.19.4 (Build 279)`。(1) 上游 `/api/edge/request` 返回 `503 接口已停用` 迫使双端回退 HTML，而黄果所有 HTML 顶部均嵌入隐藏 `#hg-search-suggest`（固定 4 部卡片）且频道页含 `<template data-panel-cards="latest">` 隐藏面板；双端将 [VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) 与 [HuangguoEdgeGateway.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/HuangguoEdgeGateway.kt) 切回直连 REST API（`/api/videos`、`sort=new`/`hot`、`/api/ranks/hot`），并在 HTML 兜底解析中剥离 `#hg-search-suggest`、`<template>` 与隐藏网格；(2) 在 iOS [VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) 与 [HomeScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/HomeScreen.swift) 新增 `buildOverviewLayout` 严格对齐 Hero（4）→ Top 10 → 5 个货架（`differentiateShelfVideos` 禁用重复填充）→ 全部作品网格跨区零重叠，首屏「全部」拉取 `size=36` 并在网格为空时自动续翻第 2 页；(3) 在 Android [VideoRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/VideoRepository.kt) 与 [AuroraViewModel.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AuroraViewModel.kt) 统一黄果 ID 为 `hg-<id>` 并同步按 `id + 规范化 pageUrl` 跨页/刷新去重；(4) 因 `ikmmh`（`ymcdnyfqdapp.ikmmh.com` / `ikmmh.com`）上游突发 `HTTP 502 / TLS EOF`，经用户拍板在双端目录暂时可逆下架 `ikmmh`（保留适配器与解析单测），重跑全量测试 100% 全绿后发布 `v2.19.4`。
 
@@ -197,6 +195,8 @@
 - 最近一次更新：2026-11-08 by Antigravity (gemini-3.8-flash)
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-15（Antigravity）：双端新增 `fanvide` 视频源（共 19 源）与 `JComic`、`漫蛙漫画` 两座漫画源（共 11 活跃源），并同步修复全源实网审计发现的三项线上回归，发布 `v2.19.5 (Build 280)`。(1) **`fanvide`（`fans-video.com`）双端接入与无 `Referer` 防盗链清理**：首页`/`（`popular-N`）、`/new`（`new-N`）、标签（`/tag/t-*`）、站内客户端全量搜索索引（`/search`）与详情 `.player[data-src]` 直链均已接入 [FanvideRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/FanvideRepository.kt) 与 [FanvideSourceService.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/FanvideSourceService.swift)；针对 `video.twimg.com` 携带第三方 `Referer` 报 `HTTP 403` 的特性，在播放器、HTTP 数据源（[ResilientHttpDataSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/playback/ResilientHttpDataSource.kt)）与离线下载（[OfflineCacheManager.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/OfflineCacheManager.kt)）剥离 `Referer`/`Origin`；(2) **`JComic`（`jcomic.net`）签权与短效 R2 直链兼容**：携带验证 Cookie（`jcomic_access=verified_user`），列表/章节/正片优先提取 `data-fallback` 与 `onerror` 中的 `images.jcomic.net` AWS R2 签名图链（`X-Amz-Expires=60` 并反转义 `&amp;`），同时对 `jcomic` 章节关闭长缓存/预热以避免 60 秒签名过期；(3) **`漫蛙漫画`（`manwa.me`）与 `mwappimgs.cc` AES-128-CBC 解密**：支持 `/booklist`、`/rank`（仅第 1 页）、`/search?keyword=` 与 `data-r-src` 阅读器抓图，在 [CoverImageLoader.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/CoverImageLoader.kt) / [AuroraApplication.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/AuroraApplication.kt)（补充 `sniffImageMimeType` 将 `binary/octet-stream` 纠正为 `image/webp` 等）及 iOS [ComicPageImageLoader.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/ComicPageImageLoader.swift) 落地 `AES-128-CBC`（PKCS7/PKCS5 与 NoPadding 兜底）解码；(4) **既有源回归修复**：将双端 `GEDE Comix`（[GedeComixComicSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/comic/GedeComixComicSource.kt) / [ComicSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Comic/ComicSourceAdapter.swift)）迁至全新 `mc-card`/`mc-chapter`/`mc-rpages` 主题（保留旧选择器和跳过 `Start Reading`/`Last Chapter`）；在 [TokyoMotionParsingHelper.java](file:///Users/itou/Documents/ChatGPT/91pron/third_party/pipepipe-extractor/extractor/src/main/java/org/schabi/newpipe/extractor/services/tokyomotion/TokyoMotionParsingHelper.java) 与 [AuroraNetworkEngine.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/Resilience/AuroraNetworkEngine.swift) 增加 `HTTP 500` 瞬态退避重试；更新 `91视频` 游客提示与 Android 探针分类至 `本月最热 (category=top)`。
 
 - 2026-11-16（Antigravity / 用户 Randy 指令）：确立「发布前双端模拟器全规模检查硬门槛」全局强制规范。正式写入全局规则（`~/.gemini/config/plugins/agent-memory/rules/AGENTS.md` 第 `2.8` 节、`~/.codex/AGENTS.md` 第 `十四` 节、`~/.claude/CLAUDE.md`）与项目 [AGENTS.md](file:///Users/itou/Documents/ChatGPT/91pron/AGENTS.md)：今后每次发布新版本（TestFlight / 网页 OTA / GitHub Release）前，必须在 **iOS 模拟器**与 **Android 模拟器**中分别采用与交付包一致的 Release 构建执行全规模检查，覆盖全部视频源（含短剧与直播播放出画）、全部论坛源、全部图片/漫画源与游戏功能；全部通过后才允许发布，严禁未测或未全过即随意发布。
 

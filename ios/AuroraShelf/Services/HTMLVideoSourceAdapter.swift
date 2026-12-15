@@ -258,6 +258,9 @@ enum HTMLVideoSourceAdapter {
         case "134x":
             components = URLComponents(string: baseURL(for: source) + "/search")
             components?.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "page", value: String(page))]
+        case "fanvide":
+            components = URLComponents(string: baseURL(for: source) + "/search")
+            components?.queryItems = [URLQueryItem(name: "q", value: query)]
         case "ohentai":
             components = URLComponents(string: baseURL(for: source) + "/search.php")
             components?.queryItems = [URLQueryItem(name: "k", value: query)]
@@ -290,6 +293,7 @@ enum HTMLVideoSourceAdapter {
         case "xhamster": return "https://xhamster.com"
         case "eporner": return "https://www.eporner.com"
         case "134x": return "https://134x.com"
+        case "fanvide": return "https://fans-video.com"
         case "mrdouga": return "https://mrdouga.com"
         case "ohentai": return "https://ohentai.org"
         case "xnxx": return "https://www.xnxx.com"

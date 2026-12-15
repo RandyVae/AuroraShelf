@@ -437,6 +437,8 @@ public final class VideoRepository: ObservableObject {
             return try await fetchBeegFeed(category: category, page: page)
         case VideoSourceCatalog.x134.id:
             return try await X134SourceService.shared.fetchFeed(category: category, page: page)
+        case VideoSourceCatalog.fanvide.id:
+            return try await FanvideSourceService.shared.fetchFeed(category: category, page: page)
         case VideoSourceCatalog.xvideos.id:
             return try await UniversalVideoEngine.fetchXVideosFeed(category: category, session: session, page: page)
         case VideoSourceCatalog.eporner.id:
@@ -1674,7 +1676,7 @@ public final class VideoRepository: ObservableObject {
             throw NSError(
                 domain: "VideoRepository",
                 code: 403,
-                userInfo: [NSLocalizedDescriptionKey: "91视频站方限制游客仅可观看 3 天前的视频，请切换「本月最热」或「收藏最多」分类"]
+                userInfo: [NSLocalizedDescriptionKey: "91视频站方限制游客仅可观看早于当前窗口的视频，请切换「本月最热」或「收藏最多」分类"]
             )
         }
 
@@ -2211,6 +2213,11 @@ public final class VideoRepository: ObservableObject {
         // 5. 134X 高清无广告长视频（_serverFn + Twitter HLS/MP4）
         if sourceID == VideoSourceCatalog.x134.id {
             return try await X134SourceService.shared.resolvePlayback(pageUrl: video.playbackUrl, title: video.title)
+        }
+
+        // 5b. fanvide（myfans 短视频 + 无 Referer X MP4 直链）
+        if sourceID == VideoSourceCatalog.fanvide.id {
+            return try await FanvideSourceService.shared.resolvePlayback(pageUrl: video.playbackUrl, title: video.title)
         }
 
         // 6. XVideos 真实 HLS / MP4 播放流
@@ -2823,6 +2830,10 @@ public final class VideoRepository: ObservableObject {
 
         if source.id == VideoSourceCatalog.x134.id {
             return try await X134SourceService.shared.search(query: query)
+        }
+
+        if source.id == VideoSourceCatalog.fanvide.id {
+            return try await FanvideSourceService.shared.search(query: query)
         }
 
         var request = URLRequest(url: url)

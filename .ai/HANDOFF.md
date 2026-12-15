@@ -1,4 +1,25 @@
-## 最新交接：2026-12-02 — 双端根治黄果短剧主页推荐重复、暂时下架上游故障漫画源 `ikmmh` 与三通道同步上线 · v2.19.4 (Build 279)
+## 最新交接：2026-12-15 — 双端新增 `fanvide` 视频源、`JComic` & `漫蛙漫画` 漫画源，修复 `GEDE Comix` / `TOKYO Motion` / `91视频` 回归并发布 · v2.19.5 (Build 280)
+
+### 本次完成
+1. **双端新增视频源 `fanvide`（`https://fans-video.com`，全部视频源 19 个）**：
+   - Android：[FanvideRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/FanvideRepository.kt)、[ContentSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/model/ContentSource.kt)、[VideoItem.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/model/VideoItem.kt)、[VideoRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/VideoRepository.kt)、[PlaybackResolver.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/PlaybackResolver.kt)、[NativeSitePlayer.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/NativeSitePlayer.kt)、[ResilientHttpDataSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/playback/ResilientHttpDataSource.kt)、[OfflineCacheManager.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/OfflineCacheManager.kt)。
+   - iOS / iPadOS：[FanvideSourceService.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/FanvideSourceService.swift)、[VideoSourceCatalog.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoSourceCatalog.swift)（19 源 / 18 可搜）、[VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift)、[HTMLVideoSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/HTMLVideoSourceAdapter.swift)、[ChannelsShelf.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Components/ChannelsShelf.swift)。
+   - 支持 `/popular-N`、`/new-N`、12 个分类标签、客户端全量搜索匹配与 `.player[data-src]` 提取，并对 `video.twimg.com` 严格剥离第三方 `Referer`/`Origin` 避免 `403`。
+2. **双端新增漫画源 `JComic`（`https://jcomic.net`）与 `漫蛙漫画`（`https://manwa.me`）（全部活跃漫画源 11 个，`ikmmh` 仍暂下架）**：
+   - Android：[JComicSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/comic/JComicSource.kt)、[ManwaComicSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/comic/ManwaComicSource.kt)、[ComicRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/comic/ComicRepository.kt)、[CoverImageLoader.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/CoverImageLoader.kt)、[AuroraApplication.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/AuroraApplication.kt)。
+   - iOS / iPadOS：[ComicSourceCatalog.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Comic/ComicSourceCatalog.swift)、[ComicSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Comic/ComicSourceAdapter.swift)、[ComicRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Comic/ComicRepository.swift)、[ComicPageImageLoader.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/ComicPageImageLoader.swift)、[CoverImageLoader.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/CoverImageLoader.swift)、[ComicsScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/ComicsScreen.swift)、[source-manifest.json](file:///Users/itou/Documents/ChatGPT/91pron/scripts/ota_web/source-manifest.json)。
+   - `JComic` 优先选取 `data-fallback` / `onerror` 中的 `images.jcomic.net` R2 签名链接并绕过短效章节缓存；`漫蛙漫画` 在双端补全 `mwappimgs.cc` AES-128-CBC 解密及 Android `sniffImageMimeType` 处理 `binary/octet-stream`。
+3. **既有全源审计问题修复**：
+   - 修复 `GEDE Comix` 站点重构为 `mc-*` 主题后的卡片、章节（排除 `Start Reading`/`Last Chapter`）及正文页解析；
+   - 修复 `TOKYO Motion` 详情页间歇性 `HTTP 500` 重试；
+   - 对齐 `91视频` 站方「游客可观看 10 天前」提示与 Android 全源探针默认分类（`本月最热`）。
+4. **全量验证与三端串行 Release 实测（`v2.19.5 Build 280`）**：
+   - `xcodegen generate && ./scripts/publish_ota.sh --check-versions` 通过；`verify-game-logic.js && verify-fixes.js` 通过。
+   - Android：`:app:testDebugUnitTest`、`:app:lintDebug`、`:app:lintVitalRelease`、`:app:assembleRelease`（16 KB `zipalign` + `RSA-4096` V3.0 `apksigner verify`）通过；在线 `FullSystemSourceProbeTest`（**19/19 视频源 `[PASS]` 与 `[GROW]`，10/10 免登漫画源 `[PASS]` 含 `GEDE Comix` / `JComic` / `漫蛙漫画`**）、`FanvideRepositoryTest` (4/4)、`ForumSourcesTest` (10/10) 全绿。
+   - iOS / iPadOS：Release 模拟器构建（`SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`）零警告；全量 XCTest 实网运行（`225 passed`，`1` 项横竖屏 UI 测试按预期跳过，`UniversalVideoEngineTests` 修正可搜数量 `17 -> 18` 后重跑通过），涵盖 19/19 视频源、10/10 免登漫画源封面+正片解码、全部论坛板块与 Stripchat/HornyStudents 直播。
+   - 三端串行 Release 模拟器实测：`iPhone 18 Pro`、临时 `iPad Pro 13-inch (M5)`（测后已删除）及 Android `netgrey_phone` AVD（测后关闭，0 崩溃）均验收通过；`./scripts/cleanup_dev_disk.sh` 收尾确认 0 台模拟器在线、本机可用磁盘 `45 Gi`（`>= 25 GB`）。
+
+## 历史交接：2026-12-02 — 双端根治黄果短剧主页推荐重复、暂时下架上游故障漫画源 `ikmmh` 与三通道同步上线 · v2.19.4 (Build 279)
 
 ### 本次完成
 1. **黄果主页推荐重复五层根因定位与双端协同修复**：

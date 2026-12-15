@@ -1,5 +1,17 @@
 # Existing Architectural Decisions
 
+## Multi-Source Expansion (`fanvide`, `JComic`, `Manwa`) & Live Audit Regressions (v2.19.5 Build 280)
+
+Date: 2026-12-15
+
+Status: Implemented, unit-tested, verified across Android & iOS live source audits + strict serial iPhone/iPad/Android Release builds, ready for v2.19.5 release.
+
+Decisions:
+1. **No-Referer Policy for `video.twimg.com` (`fanvide`)**: Because Twitter/X media CDN (`video.twimg.com`) rejects requests carrying a third-party `Referer` (`HTTP 403 Unauthorized`), `FanvideRepository.kt`, `PlaybackResolver.kt`, `ResilientHttpDataSource.kt`, `OfflineCacheManager.kt`, `FanvideSourceService.swift`, and `VideoRepository.swift` pass empty/nil `Referer` and strip `Referer`/`Origin` headers for `fanvide` and `*.twimg.com`. Tag-page relative hrefs (`../v/<slug>`) are canonicalized to `/v/<slug>`.
+2. **Signed R2 Fallback Preference & Zero Long-Term Chapter Cache for `JComic`**: `jcomic.net` requires `Cookie: jcomic_access=verified_user`; newer galleries return HTTP 404 on `img.jcomic.net` while providing short-lived (`X-Amz-Expires=60`) `images.jcomic.net` R2 signed JPEG URLs in `data-fallback` (lazy reader images) and `onerror` attributes (`&amp;` entity encoded). Both Android and iOS prioritize `data-fallback` -> `onerror` -> `data-src` -> `src`, encode non-ASCII/`|`/`[]` path segments, and bypass `chapterCache` / `prewarmChapter` for `sourceId == "jcomic"`.
+3. **AES-128-CBC Reader Decryption & MIME Sniffing for `漫蛙漫画` (`manwa.me`)**: Covers on `manwa.me` are plain WebP/JPEG, whereas `mwappimgs.cc` chapter pages (`data-r-src`) are served as `binary/octet-stream` AES-128-CBC ciphertext. Android (`CoverImageLoader.kt` + `AuroraApplication.kt` `comicPageInterceptor`) and iOS (`ComicPageImageLoader.swift` + `CoverImageLoader.swift`) decrypt `mwappimgs.cc`/`manwa.me` payloads (with fallback to existing cipher keys) and Android overrides `Content-Type` using `sniffImageMimeType` (`image/webp`, `image/jpeg`, etc.) so Coil decodes cleanly.
+4. **Live Source Regression Fixes (`GEDE Comix`, `TOKYO Motion`, `91视频`)**: Update `GEDE Comix` parsers across both platforms from legacy Madara classes to `mc-card`, `mc-chapter`, and `mc-rpages` while keeping `.reading-content` fallback and skipping action buttons (`Start Reading`/`Last Chapter`); add transient `HTTP 500` retry in `TokyoMotionParsingHelper.fetchDocument` and `AuroraNetworkEngine.swift`; update `91视频` guest limit messaging to 10 days and probe default playable `本月最热` (`category=top`).
+
 ## Huangguo Home Zero-Duplication Architecture & Temporary `ikmmh` Delisting (v2.19.4 Build 279)
 
 Date: 2026-12-02

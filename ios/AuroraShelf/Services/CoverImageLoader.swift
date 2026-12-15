@@ -397,7 +397,7 @@ public actor CoverImageLoader {
     ) -> (image: UIImage, data: Data)? {
         if requiresAESDecryption(url: sourceURL),
            isPossibleEncryptedImage(data),
-           let decrypted = decryptAES128CBC(data: data, key: aesKey, iv: aesIv),
+           let decrypted = decryptCoverPayload(data: data, url: sourceURL, aesKey: aesKey, aesIv: aesIv),
            let decImg = decodeForDisplay(decrypted) {
             return (decImg, decrypted)
         }
@@ -405,11 +405,22 @@ public actor CoverImageLoader {
             return (plain, data)
         }
         if isPossibleEncryptedImage(data),
-           let decrypted = decryptAES128CBC(data: data, key: aesKey, iv: aesIv),
+           let decrypted = decryptCoverPayload(data: data, url: sourceURL, aesKey: aesKey, aesIv: aesIv),
            let decImg = decodeForDisplay(decrypted) {
             return (decImg, decrypted)
         }
         return nil
+    }
+
+    private static func decryptCoverPayload(data: Data, url: URL, aesKey: String, aesIv: String) -> Data? {
+        let host = url.host?.lowercased() ?? ""
+        if host.contains("mwappimgs") || host.contains("manwa") {
+            return decryptAES128CBC(data: data, key: "my2ecret782ecret", iv: "my2ecret782ecret", options: CCOptions(kCCOptionPKCS7Padding))
+                ?? decryptAES128CBC(data: data, key: "my2ecret782ecret", iv: "my2ecret782ecret", options: 0)
+                ?? decryptAES128CBC(data: data, key: aesKey, iv: aesIv)
+        }
+        return decryptAES128CBC(data: data, key: aesKey, iv: aesIv)
+            ?? decryptAES128CBC(data: data, key: "my2ecret782ecret", iv: "my2ecret782ecret", options: CCOptions(kCCOptionPKCS7Padding))
     }
 
     private static func fetchAndDecodeCover(
@@ -508,6 +519,10 @@ public actor CoverImageLoader {
             defaultReferer = "https://www.cdnhjk.net/"
         } else if host.contains("xvideos") {
             defaultReferer = "https://www.xvideos.com/"
+        } else if host == "jcomic.net" || host.hasSuffix(".jcomic.net") {
+            defaultReferer = "https://jcomic.net/"
+        } else if host == "manwa.me" || host.hasSuffix(".manwa.me") || host == "mwappimgs.cc" || host.hasSuffix(".mwappimgs.cc") {
+            defaultReferer = "https://manwa.me/"
         } else {
             defaultReferer = nil
         }
@@ -543,7 +558,9 @@ public actor CoverImageLoader {
             host.contains("huangguo") ||
             host.contains("cuinhri.cn") ||
             host.contains("zdmhyg.cn") ||
-            host.contains("fisawck.cn")
+            host.contains("fisawck.cn") ||
+            host.contains("mwappimgs.cc") ||
+            host.contains("manwa.me")
     }
 
     private static func isPossibleEncryptedImage(_ data: Data) -> Bool {
@@ -555,7 +572,7 @@ public actor CoverImageLoader {
         return data.count % 16 == 0
     }
 
-    private static func decryptAES128CBC(data: Data, key: String, iv: String) -> Data? {
+    private static func decryptAES128CBC(data: Data, key: String, iv: String, options: CCOptions = 0) -> Data? {
         guard let keyData = key.data(using: .utf8),
               let ivData = iv.data(using: .utf8) else { return nil }
 
@@ -570,7 +587,7 @@ public actor CoverImageLoader {
                         CCCrypt(
                             CCOperation(kCCDecrypt),
                             CCAlgorithm(kCCAlgorithmAES),
-                            0, // 无 Padding 或手工 Padding
+                            options,
                             keyBytes.baseAddress, kCCKeySizeAES128,
                             ivBytes.baseAddress,
                             dataBytes.baseAddress, data.count,

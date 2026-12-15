@@ -466,9 +466,15 @@ class OfflineCacheManager private constructor(context: Context) {
     private fun Download.toOfflineVideo(): OfflineVideo {
         // Corrupt metadata must only lose the descriptive fields, never the whole entry.
         val metadata = OfflineMetadataCodec.decode(request.data)
+        val mediaUrlStr = request.uri.toString()
+        val effectiveReferer = resolveEffectiveOfflineReferer(
+            mediaUrl = mediaUrlStr,
+            pageUrl = metadata?.pageUrl,
+            storedReferer = metadata?.referer,
+        )
         registerRequestHeaders(
-            mediaUrl = request.uri.toString(),
-            referer = metadata?.referer ?: metadata?.pageUrl,
+            mediaUrl = mediaUrlStr,
+            referer = effectiveReferer,
             extraHeaders = metadata?.extraHeaders.orEmpty(),
         )
         return OfflineVideo(
@@ -478,7 +484,7 @@ class OfflineCacheManager private constructor(context: Context) {
             episodeLabel = metadata?.episodeLabel,
             pageUrl = metadata?.pageUrl.orEmpty(),
             thumbnailUrl = metadata?.thumbnailUrl,
-            mediaUrl = request.uri.toString(),
+            mediaUrl = mediaUrlStr,
             state = when (state) {
                 Download.STATE_QUEUED, Download.STATE_STOPPED -> OfflineCacheState.QUEUED
                 Download.STATE_DOWNLOADING, Download.STATE_RESTARTING -> OfflineCacheState.DOWNLOADING
@@ -490,7 +496,7 @@ class OfflineCacheManager private constructor(context: Context) {
             percentDownloaded = percentDownloaded.takeIf { it >= 0f } ?: 0f,
             bytesDownloaded = bytesDownloaded,
             contentLength = contentLength.coerceAtLeast(0L),
-            referer = metadata?.referer ?: metadata?.pageUrl?.takeIf(String::isNotBlank),
+            referer = effectiveReferer,
             extraHeaders = metadata?.extraHeaders.orEmpty(),
         )
     }
@@ -516,6 +522,22 @@ class OfflineCacheManager private constructor(context: Context) {
          */
         internal fun shouldAcceptResolvedDownload(id: String, pendingIds: Set<String>): Boolean =
             id in pendingIds
+
+        internal fun resolveEffectiveOfflineReferer(
+            mediaUrl: String,
+            pageUrl: String?,
+            storedReferer: String?,
+        ): String? {
+            storedReferer?.takeIf { it.isNotBlank() }?.let { return it }
+            if (pageUrl != null && com.aurorashelf.app.model.ContentSourceCatalog.isFanvide(pageUrl)) {
+                return null
+            }
+            val mediaHost = runCatching { java.net.URI(mediaUrl).host?.lowercase() }.getOrNull().orEmpty()
+            if (mediaHost == "twimg.com" || mediaHost.endsWith(".twimg.com")) {
+                return null
+            }
+            return pageUrl?.takeIf { it.isNotBlank() }
+        }
 
         internal fun streamPrefixFor(url: String): String? {
             val clean = url.substringBefore('?').substringBefore('#')

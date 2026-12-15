@@ -2,7 +2,7 @@ package com.aurorashelf.app.data
 
 import com.aurorashelf.app.data.comic.ComicRepository
 import com.aurorashelf.app.model.ContentSourceCatalog
-import com.aurorashelf.app.model.FeedCategory
+import com.aurorashelf.app.model.SourceCategory
 import com.aurorashelf.app.ui.CoverImageLoader
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -33,8 +33,7 @@ class FullSystemSourceProbeTest {
             ContentSourceCatalog.sources.map { source ->
                 async {
                     val startMs = System.currentTimeMillis()
-                    val categories = FeedCategory.availableFor(source.baseUrl)
-                    val firstCat = categories.firstOrNull() ?: FeedCategory.RECENT
+                    val firstCat = ContentSourceCatalog.sourceCategories(source.baseUrl).firstOrNull() ?: SourceCategory.FALLBACK
                     try {
                         val items = withTimeoutOrNull(25000L) {
                             videoRepo.loadFeed(source.baseUrl, firstCat, 1)
@@ -66,20 +65,23 @@ class FullSystemSourceProbeTest {
                         }
                         val coverOkCount = coverResults.count { it }
                         val coverTestedCount = coverTargets.size
-                        val first = items.firstOrNull()
-                        if (first != null) {
-                            try {
-                                val pb = withTimeoutOrNull(25000L) {
-                                    resolver.resolve(first.pageUrl)
+                        val playbackCandidates = items.take(3)
+                        if (playbackCandidates.isNotEmpty()) {
+                            for (candidate in playbackCandidates) {
+                                try {
+                                    val pb = withTimeoutOrNull(25000L) {
+                                        resolver.resolve(candidate.pageUrl)
+                                    }
+                                    if (pb != null && pb.url.isNotBlank()) {
+                                        playbackOk = true
+                                        playbackMsg = "OK (${pb.url.take(30)}...)"
+                                        break
+                                    } else {
+                                        playbackMsg = "Playback Timeout / Empty URL"
+                                    }
+                                } catch (e: Exception) {
+                                    playbackMsg = "${e::class.java.simpleName}: ${e.message}"
                                 }
-                                if (pb != null && pb.url.isNotBlank()) {
-                                    playbackOk = true
-                                    playbackMsg = "OK (${pb.url.take(30)}...)"
-                                } else {
-                                    playbackMsg = "Playback Timeout / Empty URL"
-                                }
-                            } catch (e: Exception) {
-                                playbackMsg = "${e::class.java.simpleName}: ${e.message}"
                             }
                         } else {
                             playbackMsg = "No items to resolve playback"
@@ -213,6 +215,11 @@ class FullSystemSourceProbeTest {
             ))
         }
         val coverFailures = videoResults.filter { it.feedOk && (it.coverTestedCount == 0 || it.coverOkCount * 10 < it.coverTestedCount * 9) }
+        val videoFailures = videoResults.filter { !it.feedOk || !it.playbackOk }
+        assertTrue(
+            "Sources with feed/playback failures: ${videoFailures.joinToString { "${it.name}(${it.detail})" }}",
+            videoFailures.isEmpty(),
+        )
         assertTrue(
             "Sources with <90% cover success: ${coverFailures.joinToString { "${it.name}(${it.coverOkCount}/${it.coverTestedCount})" }}",
             coverFailures.isEmpty(),
@@ -227,6 +234,12 @@ class FullSystemSourceProbeTest {
                 i + 1, res.name, status, res.itemCount, res.chapterCount, res.pageCount, res.durationMs, res.detail
             ))
         }
+        val guestComicIds = comicRepo.availableSources.filterNot { it.requiresAuthentication }.map { it.id }.toSet()
+        val comicFailures = comicResults.filter { it.id in guestComicIds && (!it.browseOk || it.pageCount <= 0) }
+        assertTrue(
+            "Guest comic sources failed: ${comicFailures.joinToString { "${it.name}(${it.detail})" }}",
+            comicFailures.isEmpty(),
+        )
         println("=================================================================\n")
     }
 
@@ -243,7 +256,7 @@ class FullSystemSourceProbeTest {
             ContentSourceCatalog.sources.map { source ->
                 async {
                     val startMs = System.currentTimeMillis()
-                    val firstCat = FeedCategory.availableFor(source.baseUrl).firstOrNull() ?: FeedCategory.RECENT
+                    val firstCat = ContentSourceCatalog.sourceCategories(source.baseUrl).firstOrNull() ?: SourceCategory.FALLBACK
                     val seen = LinkedHashSet<String>()
                     val pageCounts = mutableListOf<Int>()
                     val cumulativeUnique = mutableListOf<Int>()
@@ -300,6 +313,10 @@ class FullSystemSourceProbeTest {
             )
         }
         println("Multi-page growth: $passedMultiPage / ${results.size} sources")
+        assertTrue(
+            "Multi-page growth failed for ${results.size - passedMultiPage} source(s)",
+            passedMultiPage == results.size,
+        )
         println("=================================================================\n")
     }
 

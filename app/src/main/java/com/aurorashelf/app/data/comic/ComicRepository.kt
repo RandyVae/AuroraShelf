@@ -26,6 +26,8 @@ class ComicRepository internal constructor(
             EightMusesComicSource(),
             GedeComixComicSource(),
             Dongman91ComicSource(),
+            JComicSource(),
+            ManwaComicSource(),
         ),
     )
 
@@ -46,11 +48,13 @@ class ComicRepository internal constructor(
         withTimeout(DETAILS_TIMEOUT_MS) { source(comic.sourceId).details(comic) }
 
     fun getCachedChapter(comic: ComicSummary, chapterId: String): List<ComicPage>? {
+        if (!shouldCacheChapter(comic.sourceId)) return null
         val key = "${comic.sourceId}:${comic.id}:$chapterId"
         return synchronized(chapterCache) { chapterCache[key] }
     }
 
     suspend fun prewarmChapter(comic: ComicSummary, chapterId: String) = coroutineScope {
+        if (!shouldCacheChapter(comic.sourceId)) return@coroutineScope
         val key = "${comic.sourceId}:${comic.id}:$chapterId"
         synchronized(chapterCache) {
             if (!chapterCache[key].isNullOrEmpty()) return@coroutineScope
@@ -80,9 +84,12 @@ class ComicRepository internal constructor(
     }
 
     suspend fun chapter(comic: ComicSummary, chapterId: String): List<ComicPage> {
+        val useCache = shouldCacheChapter(comic.sourceId)
         val key = "${comic.sourceId}:${comic.id}:$chapterId"
-        synchronized(chapterCache) {
-            chapterCache[key]?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (useCache) {
+            synchronized(chapterCache) {
+                chapterCache[key]?.takeIf { it.isNotEmpty() }?.let { return it }
+            }
         }
         inFlightChapters[key]?.takeIf { it.isActive }?.let { ongoing ->
             return try {
@@ -96,13 +103,15 @@ class ComicRepository internal constructor(
         val pages = withTimeout(CHAPTER_TIMEOUT_MS) {
             source(comic.sourceId).chapter(comic, chapterId)
         }
-        if (pages.isNotEmpty()) {
+        if (useCache && pages.isNotEmpty()) {
             synchronized(chapterCache) {
                 chapterCache[key] = pages
             }
         }
         return pages
     }
+
+    private fun shouldCacheChapter(sourceId: String): Boolean = sourceId != JComicSource.SOURCE_ID
 
     private companion object {
         const val DETAILS_TIMEOUT_MS = 16_000L

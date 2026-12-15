@@ -46,20 +46,28 @@ internal class GedeComixComicSource : ComicSource {
     override suspend fun details(comic: ComicSummary): ComicDetails = withContext(Dispatchers.IO) {
         val url = if (comic.id.startsWith("http")) comic.id else "$BASE_URL/porncomic/${comic.id}/"
         val html = ComicHttp.get(url, defaultHeaders())
+        parseDetailsHtml(html, comic, url)
+    }
+
+    internal fun parseDetailsHtml(html: String, comic: ComicSummary, url: String): ComicDetails {
         val document = Jsoup.parse(html, BASE_URL)
 
-        val title = document.selectFirst(".post-title h1, h1")?.text()?.trim()?.ifBlank { comic.title } ?: comic.title
-        val author = document.selectFirst(".author-content a, .mg_author .author-content")?.text()?.trim()
+        val title = document.selectFirst("h1.mc-hero__title, .post-title h1, h1")?.text()?.trim()?.ifBlank { comic.title } ?: comic.title
+        val author = document.selectFirst(".author-content a, .mg_author .author-content, .mc-hero__meta a")?.text()?.trim()
             ?: comic.subtitle
-        val desc = document.selectFirst(".description-summary, .manga-excerpt")?.text()?.trim().orEmpty()
-        val tags = document.select(".genres-content a, .mg_genres a").map { it.text().trim() }.filter(String::isNotBlank)
+        val desc = document.selectFirst(".mc-summary__text, .description-summary, .manga-excerpt")?.text()?.trim().orEmpty()
+        val tags = document.select(".mc-hero__chips a, .genres-content a, .mg_genres a")
+            .map { it.text().trim() }
+            .filter(String::isNotBlank)
 
-        val chapters = document.select("li.wp-manga-chapter a").mapNotNull { a ->
+        val chapters = document.select("li.mc-chapter a.mc-chapter__link, li.wp-manga-chapter a").mapNotNull { a ->
             val href = a.attr("href").trim()
             if (href.isBlank() || href == "#" || href.startsWith("javascript:", ignoreCase = true) || a.hasClass("c-new-tag")) {
                 return@mapNotNull null
             }
-            val chapTitle = a.text().trim()
+            val chapTitle = a.selectFirst(".mc-chapter__name")?.text()?.trim()
+                ?.takeIf(String::isNotBlank)
+                ?: a.text().trim()
             if (chapTitle.isBlank()) return@mapNotNull null
             ComicChapter(
                 id = href,
@@ -72,13 +80,13 @@ internal class GedeComixComicSource : ComicSource {
         val updatedComic = comic.copy(
             title = title,
             subtitle = author,
-            coverUrl = comic.coverUrl ?: document.selectFirst(".summary_image img")?.let { img ->
+            coverUrl = comic.coverUrl ?: document.selectFirst(".mc-hero__cover img, .summary_image img")?.let { img ->
                 img.attr("data-src").takeIf(String::isNotBlank) ?: img.attr("src").takeIf(String::isNotBlank)
             },
             tags = tags.ifEmpty { comic.tags },
         )
 
-        ComicDetails(
+        return ComicDetails(
             comic = updatedComic,
             description = desc,
             chapters = chapters,
@@ -88,10 +96,16 @@ internal class GedeComixComicSource : ComicSource {
     override suspend fun chapter(comic: ComicSummary, chapterId: String): List<ComicPage> = withContext(Dispatchers.IO) {
         val chapterUrl = if (chapterId.startsWith("http")) chapterId else "$BASE_URL/$chapterId"
         val html = ComicHttp.get(chapterUrl, defaultHeaders())
+        parseChapterPagesHtml(html, chapterUrl)
+    }
+
+    internal fun parseChapterPagesHtml(html: String, chapterUrl: String): List<ComicPage> {
         val document = Jsoup.parse(html, BASE_URL)
 
-        val imageElements = document.select(".reading-content img, .page-break img, .wp-manga-chapter-img")
-        imageElements.mapNotNull { img ->
+        val imageElements = document.select(
+            ".mc-rpages img.mc-rpage__img, .mc-rpages img, .reading-content img, .page-break img, .wp-manga-chapter-img",
+        )
+        return imageElements.mapNotNull { img ->
             val src = img.attr("data-src").trim().takeIf(String::isNotBlank)
                 ?: img.attr("src").trim().takeIf(String::isNotBlank)
                 ?: return@mapNotNull null
@@ -104,23 +118,29 @@ internal class GedeComixComicSource : ComicSource {
         }
     }
 
-    private fun parseListHtml(html: String): List<ComicSummary> {
+    internal fun parseListHtml(html: String): List<ComicSummary> {
         val document = Jsoup.parse(html, BASE_URL)
-        val cards = document.select(".page-item-detail, .c-tabs-item__content, div[id^=manga-item-]")
+        val cards = document.select("article.mc-card, .page-item-detail, .c-tabs-item__content, div[id^=manga-item-]")
         return cards.mapNotNull { card ->
-            val anchor = card.selectFirst(".item-thumb a, .post-title a, a[href*=/porncomic/]") ?: return@mapNotNull null
+            val anchor = card.selectFirst(
+                ".mc-card__title a, .mc-card__cover, .item-thumb a, .post-title a, a[href*=/porncomic/]",
+            ) ?: return@mapNotNull null
             val href = anchor.attr("href").trim()
             val slug = SLUG_REGEX.find(href)?.groupValues?.get(1)?.trim('/') ?: return@mapNotNull null
-            val title = anchor.attr("title").trim().ifBlank {
-                card.selectFirst(".post-title a, h3 a, h5 a")?.text()?.trim().orEmpty()
-            }.ifBlank { "Manga $slug" }
+            val title = card.selectFirst(".mc-card__title a, .post-title a, h2 a, h3 a, h5 a")?.text()?.trim()
+                ?.takeIf(String::isNotBlank)
+                ?: card.selectFirst("img")?.attr("alt")?.trim()?.takeIf(String::isNotBlank)
+                ?: anchor.attr("title").trim().takeIf(String::isNotBlank)
+                ?: "Manga $slug"
 
-            val img = card.selectFirst("img")
+            val img = card.selectFirst("img.mc-card__img, img")
             val coverUrl = img?.attr("data-src")?.takeIf(String::isNotBlank)
                 ?: img?.attr("src")?.takeIf(String::isNotBlank)
 
-            val author = card.selectFirst(".mg_author, .author-content, .post-on")?.text()?.trim().orEmpty()
-            val tags = card.select(".mg_genres a, .genres-content a").map { it.text().trim() }.filter(String::isNotBlank)
+            val author = card.selectFirst(".mc-card__meta, .mg_author, .author-content, .post-on")?.text()?.trim().orEmpty()
+            val tags = card.select(".mc-card__tags a, .mg_genres a, .genres-content a")
+                .map { it.text().trim() }
+                .filter(String::isNotBlank)
 
             ComicSummary(
                 sourceId = info.id,

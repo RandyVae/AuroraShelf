@@ -1,6 +1,17 @@
 # Project State
 
-## 最新工作状态（2026年12月02日 · 双端根治黄果短剧主页推荐重复＋暂时下架离线漫画源 `ikmmh`＋双端 Release 全规模验收与三通道同步上线 · v2.19.4 Build 279）
+## 最新工作状态（2026年12月15日 · 双端新增 `fanvide`、`JComic`、`漫蛙漫画`＋修复 `GEDE Comix`/`TOKYO Motion`/`91视频`＋三端 Release 全规模验收与发布 · v2.19.5 Build 280）
+
+- **版本号全链路同步至 `v2.19.5 (Build 280)`**：同步更新 `AGENTS.md`、`app/build.gradle.kts`、`ios/project.yml`、`ios/AuroraShelf.xcodeproj/project.pbxproj`、`app/src/main/assets/www/index.html`、`scripts/ota_web/manifest.plist`、`scripts/ota_web/index.html` 与 `scripts/ota_web/source-manifest.json`（`./scripts/publish_ota.sh --check-versions` 校验通过）。
+- **新增视频源 `fanvide`（`https://fans-video.com`，全量 19 视频源）**：
+  - 双端落地 [FanvideRepository.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/FanvideRepository.kt) 与 [FanvideSourceService.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/FanvideSourceService.swift)，接入 `/popular-N`、`/new-N`、`/tag/t-*`、`/search` 与 `.player[data-src]` 直链解析，并在播放器、HTTP 数据源及离线下载链路清理 `video.twimg.com` 的第三方 `Referer`/`Origin`。
+- **新增漫画源 `JComic` 与 `漫蛙漫画`（全量 11 活跃漫画源，`ikmmh` 仍暂下架）**：
+  - `JComic`（[JComicSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/comic/JComicSource.kt) & [ComicSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Comic/ComicSourceAdapter.swift)）：携带 `jcomic_access=verified_user` Cookie，优先选用 `data-fallback` / `onerror` 的 `images.jcomic.net` 签名地址并关闭章节长缓存以防 60 秒签名失效。
+  - `漫蛙漫画`（[ManwaComicSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/comic/ManwaComicSource.kt) & [ComicSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Comic/ComicSourceAdapter.swift)）：适配 `/booklist`、`/rank`（单页）、`/search?keyword=`、`data-r-src`，并在双端实现 `mwappimgs.cc` AES-128-CBC 解密及 Android MIME 嗅探（`binary/octet-stream` -> `image/webp`）。
+- **既有源全网审查修复**：适配 `GEDE Comix` 全新 `mc-*` 主题、增加 `TOKYO Motion` `HTTP 500` 重试、同步 `91视频` 游客提示及 Android 探针分类。
+- **全量验证**：Android 单测/Lint/16KB 对齐签名 Release APK + 在线探针（19/19 视频 `[PASS]` & `[GROW]`、10/10 免登漫画 `[PASS]`、10/10 论坛、4/4 `fanvide`）通过；iOS Release 零警告编译 + 全量在线/离线 XCTest（19/19 视频、全部免登漫画、全部论坛、Stripchat/HornyStudents）通过；`iPhone 18 Pro`、临时 `iPad Pro 13-inch (M5)`（测后删除）及 Android `netgrey_phone`（测后关闭）串行 Release 实测通过；`./scripts/cleanup_dev_disk.sh` 收尾 0 模拟器在线、根分区可用 `45 Gi`。
+
+## 历史工作状态（2026年12月02日 · 双端根治黄果短剧主页推荐重复＋暂时下架离线漫画源 `ikmmh`＋双端 Release 全规模验收与三通道同步上线 · v2.19.4 Build 279）
 
 - **版本号全链路同步至 `v2.19.4 (Build 279)`**：同步更新 `AGENTS.md`、`app/build.gradle.kts`、`ios/project.yml`、`ios/AuroraShelf.xcodeproj/project.pbxproj`、`app/src/main/assets/www/index.html`、`scripts/ota_web/manifest.plist`、`scripts/ota_web/index.html` 与 `scripts/ota_web/source-manifest.json`（`./scripts/publish_ota.sh --check-versions` 校验通过）。
 - **黄果短剧主页重复推荐双端根治**：

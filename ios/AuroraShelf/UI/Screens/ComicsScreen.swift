@@ -96,6 +96,18 @@ public struct ComicVisualSpec: Sendable {
                 gradientColors: [Color(rgb: 0x4E342E), Color(rgb: 0x6D4C41)],
                 accentColor: Color(rgb: 0xBCAAA4)
             )
+        case "jcomic":
+            return ComicVisualSpec(
+                iconName: "book.fill",
+                gradientColors: [Color(rgb: 0x0F766E), Color(rgb: 0x115E59)],
+                accentColor: Color(rgb: 0x99F6E4)
+            )
+        case "manwa":
+            return ComicVisualSpec(
+                iconName: "rectangle.stack.fill",
+                gradientColors: [Color(rgb: 0x0284C7), Color(rgb: 0x0369A1)],
+                accentColor: Color(rgb: 0xBAE6FD)
+            )
         default:
             return ComicVisualSpec(
                 iconName: "book.fill",

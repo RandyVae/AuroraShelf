@@ -1,3 +1,5 @@
+import CommonCrypto
+import UIKit
 import XCTest
 @testable import AuroraShelf
 
@@ -591,6 +593,239 @@ final class ComicRepositoryTests: XCTestCase {
         XCTAssertNotNil(UIImage(systemName: "person.badge.key"))
         XCTAssertNotNil(UIImage(systemName: "person.crop.circle.badge.checkmark"))
         XCTAssertNotNil(UIImage(systemName: "key.slash"))
+    }
+
+    @MainActor
+    func testGedeMcThemeListingChaptersAndPages() async throws {
+        let baseURL = try XCTUnwrap(URL(string: "https://gedecomix.com/porn-comics/"))
+        let listHTML = #"""
+        <div class="mc-grid">
+          <article class="mc-card" data-comic="https://gedecomix.com/porncomic/sample-book/">
+            <a class="mc-card__cover" href="https://gedecomix.com/porncomic/sample-book/">
+              <img class="mc-card__img" src="https://gedecomix.com/static/2026/10/cover.webp" alt="Sample Book">
+            </a>
+            <div class="mc-card__body">
+              <h2 class="mc-card__title"><a href="https://gedecomix.com/porncomic/sample-book/">Sample Book</a></h2>
+            </div>
+          </article>
+        </div>
+        """#
+        let comics = ComicSourceAdapter.parseHTMLList(listHTML, source: ComicSourceCatalog.gedeComix, finalURL: baseURL)
+        XCTAssertEqual(comics.count, 1)
+        XCTAssertEqual(comics[0].id, "sample-book")
+        XCTAssertEqual(comics[0].title, "Sample Book")
+
+        let detailURL = try XCTUnwrap(URL(string: "https://gedecomix.com/porncomic/sample-book/"))
+        let detailHTML = #"""
+        <a class="mc-btn mc-btn--primary mc-actions__first" href="https://gedecomix.com/porncomic/sample-book/ch-1/">Start Reading</a>
+        <ul>
+          <li class="mc-chapter"><a class="mc-chapter__link" href="https://gedecomix.com/porncomic/sample-book/ch-2/"><span class="mc-chapter__pages">45 pages</span><span class="mc-chapter__name">Chapter 2</span></a></li>
+          <li class="mc-chapter"><a class="mc-chapter__link" href="https://gedecomix.com/porncomic/sample-book/ch-1/"><span class="mc-chapter__pages">30 pages</span><span class="mc-chapter__name">Chapter 1</span></a></li>
+        </ul>
+        """#
+        let chapters = ComicSourceAdapter.parseChapters(detailHTML, sourceID: "gedecomix", finalURL: detailURL)
+        XCTAssertEqual(chapters.map(\.title), ["Chapter 1", "Chapter 2"])
+
+        let readerURL = try XCTUnwrap(URL(string: "https://gedecomix.com/porncomic/sample-book/ch-1/"))
+        let readerHTML = #"""
+        <img src="https://gedecomix.com/static/2026/08/GedeComix-Logo-1.webp" alt="Logo">
+        <div class="mc-rpages">
+          <figure class="mc-rpage"><img class="mc-rpage__img" src="https://gedecomix.com/static/WP-manga/data/x/001.webp"></figure>
+          <figure class="mc-rpage"><img class="mc-rpage__img" src="https://gedecomix.com/static/WP-manga/data/x/002.webp"></figure>
+        </div>
+        """#
+        let pages = ComicSourceAdapter.parseImagePages(readerHTML, baseURL: readerURL, referer: readerURL.absoluteString, sourceID: "gedecomix")
+        XCTAssertEqual(pages.map(\.imageUrl), [
+            "https://gedecomix.com/static/WP-manga/data/x/001.webp",
+            "https://gedecomix.com/static/WP-manga/data/x/002.webp"
+        ])
+
+        guard ProcessInfo.processInfo.environment["RUN_IOS_LIVE_SOURCE_AUDIT"] == "1" else {
+            return
+        }
+        let repo = ComicRepository.shared
+        let liveComics = try await repo.fetchComics(for: ComicSourceCatalog.gedeComix, category: "全部")
+        XCTAssertFalse(liveComics.isEmpty, "GEDE Comix live browse should return comics")
+        let first = try XCTUnwrap(liveComics.first)
+        let detailed = try await repo.fetchComicDetails(first)
+        XCTAssertFalse(detailed.chapters.isEmpty, "GEDE Comix live detail should return chapters")
+        let firstChapter = try XCTUnwrap(detailed.chapters.first)
+        let livePages = try await repo.fetchChapterPages(comicId: detailed.id, sourceId: detailed.sourceId, chapterId: firstChapter.id)
+        XCTAssertFalse(livePages.isEmpty, "GEDE Comix live chapter should return pages")
+    }
+
+    func testJComicAdapterParsesCardsChaptersAndSignedFallbackImages() throws {
+        let jcomic = ComicSourceCatalog.jcomic
+        XCTAssertEqual(
+            ComicSourceAdapter.browseURL(source: jcomic, category: "全彩", page: 2)?.absoluteString,
+            "https://jcomic.net/cat/%E5%85%A8%E5%BD%A9/2"
+        )
+        XCTAssertEqual(
+            ComicSourceAdapter.searchURL(source: jcomic, query: "原神", page: 1)?.absoluteString,
+            "https://jcomic.net/search/%E5%8E%9F%E7%A5%9E"
+        )
+        let headers = ComicSourceAdapter.requestHeaders(sourceID: "jcomic", referer: "https://jcomic.net/")
+        XCTAssertEqual(headers["Cookie"], "jcomic_access=verified_user")
+
+        let baseURL = try XCTUnwrap(URL(string: "https://jcomic.net/cat/%E6%9C%80%E8%BF%91%E6%9B%B4%E6%96%B0"))
+        let listHTML = #"""
+        <div class="row col-lg-4 col-md-6 col-xs-12">
+          <a target="_blank" href="/eps/[Artist] Sample | Title">
+            <div class="col-xs-6 col-md-12 list-item">
+              <img class="img-responsive comic-thumb" src="https://img.jcomic.net/abc/1/001.jpg"
+                   onerror="this.onerror=null;this.src='https://images.jcomic.net/abc/1/001.jpg?X-Amz-Expires=60&amp;X-Amz-Signature=sig1';">
+            </div>
+            <div class="col-xs-6 col-md-12 list-content">
+              <p class="comic-title">[Artist] Sample | Title (42)</p>
+              <a href="/author/Arlanmi"><button type="button">Arlanmi</button></a>
+            </div>
+          </a>
+        </div>
+        """#
+        let list = ComicSourceAdapter.parseHTMLList(listHTML, source: jcomic, finalURL: baseURL)
+        XCTAssertEqual(list.count, 1)
+        XCTAssertEqual(list.first?.id, "[Artist] Sample | Title")
+        XCTAssertEqual(
+            list.first?.coverUrl,
+            "https://images.jcomic.net/abc/1/001.jpg?X-Amz-Expires=60&X-Amz-Signature=sig1"
+        )
+
+        let detailURL = try XCTUnwrap(URL(string: "https://jcomic.net/eps/test"))
+        let detailHTML = #"""
+        <a target="_blank" href="/page/[Artist] Sample | Title"><div class="list-item"><img class="comic-thumb" src="https://img.jcomic.net/abc/1/001.jpg"></div></a>
+        <a href="/page/[Artist] Sample | Title/1"><button type="button">第1話</button></a>
+        <a href="/page/[Artist] Sample | Title/2"><button type="button">第2話</button></a>
+        """#
+        let chapters = ComicSourceAdapter.parseChapters(detailHTML, sourceID: "jcomic", finalURL: detailURL)
+        XCTAssertEqual(
+            chapters.map(\.id),
+            [
+                "/page/%5BArtist%5D%20Sample%20%7C%20Title/1",
+                "/page/%5BArtist%5D%20Sample%20%7C%20Title/2"
+            ]
+        )
+        XCTAssertEqual(chapters.map(\.title), ["第1話", "第2話"])
+
+        let readerURL = try XCTUnwrap(URL(string: "https://jcomic.net/page/test/1"))
+        let readerHTML = #"""
+        <img class="jcomic-img" src="https://img.jcomic.net/abc/1/001.jpg" onerror="this.onerror=null;this.src='https://images.jcomic.net/abc/1/001.jpg?X-Amz-Signature=p1';">
+        <img class="jcomic-img lazy-page" data-src="https://img.jcomic.net/abc/1/002.jpg" data-fallback="https://images.jcomic.net/abc/1/002.jpg?X-Amz-Signature=p2">
+        """#
+        let pages = ComicSourceAdapter.parseImagePages(readerHTML, baseURL: readerURL, referer: readerURL.absoluteString, sourceID: "jcomic")
+        XCTAssertEqual(pages.map(\.imageUrl), [
+            "https://images.jcomic.net/abc/1/001.jpg?X-Amz-Signature=p1",
+            "https://images.jcomic.net/abc/1/002.jpg?X-Amz-Signature=p2"
+        ])
+    }
+
+    func testManwaAdapterParsesListDetailsPagesAndDecryptsAesCbcPayload() async throws {
+        let manwa = ComicSourceCatalog.manwa
+        XCTAssertEqual(
+            ComicSourceAdapter.browseURL(source: manwa, category: "排行榜", page: 1)?.absoluteString,
+            "https://manwa.me/rank"
+        )
+        XCTAssertNil(ComicSourceAdapter.browseURL(source: manwa, category: "排行榜", page: 2))
+        XCTAssertEqual(
+            ComicSourceAdapter.browseURL(source: manwa, category: "禁漫", page: 2)?.absoluteString,
+            "https://manwa.me/booklist?gender=1&page=2"
+        )
+        XCTAssertEqual(
+            ComicSourceAdapter.searchURL(source: manwa, query: "韩国", page: 1)?.absoluteString,
+            "https://manwa.me/search?keyword=%E9%9F%A9%E5%9B%BD"
+        )
+
+        let listURL = try XCTUnwrap(URL(string: "https://manwa.me/booklist?page=1"))
+        let listHTML = #"""
+        <ul class="manga-list-2">
+          <li>
+            <div class="manga-list-2-cover">
+              <a href="/book/555320" title="Book One">
+                <img class="manga-list-2-cover-img" src="https://mwappimgs.cc/static/cover1.jpg">
+              </a>
+            </div>
+            <p class="manga-list-2-title"><a href="/book/555320">Book One</a></p>
+          </li>
+        </ul>
+        <ul class="book-list">
+          <li>
+            <div class="book-list-cover">
+              <a href="/book/72531" title="Book Two">
+                <img class="book-list-cover-img lazy" data-original="https://mwappimgs.cc/static/cover2.jpg" src="https://mwappimgs.cc/static/images/imagecover_s.png">
+              </a>
+            </div>
+            <div class="book-list-info"><p class="book-list-info-title">Book Two</p></div>
+          </li>
+        </ul>
+        """#
+        let comics = ComicSourceAdapter.parseHTMLList(listHTML, source: manwa, finalURL: listURL)
+        XCTAssertEqual(comics.map(\.id), ["555320", "72531"])
+        XCTAssertEqual(comics.map(\.coverUrl), [
+            "https://mwappimgs.cc/static/cover1.jpg",
+            "https://mwappimgs.cc/static/cover2.jpg"
+        ])
+
+        let detailURL = try XCTUnwrap(URL(string: "https://manwa.me/book/72531"))
+        let detailHTML = #"""
+        <ul id="detail-list-select">
+          <li><a href="/chapter/30119779" class="chapteritem">第1话</a></li>
+          <li><a href="/chapter/30119796" class="chapteritem">第2话</a></li>
+          <li><a href="/chapter/30119779">开始阅读</a></li>
+        </ul>
+        """#
+        let chapters = ComicSourceAdapter.parseChapters(detailHTML, sourceID: "manwa", finalURL: detailURL)
+        XCTAssertEqual(chapters.map(\.title), ["第1话", "第2话"])
+        XCTAssertEqual(chapters.map(\.id), [
+            "https://manwa.me/chapter/30119779",
+            "https://manwa.me/chapter/30119796"
+        ])
+
+        let readerURL = try XCTUnwrap(URL(string: "https://manwa.me/chapter/30119779"))
+        let readerHTML = #"""
+        <img src="https://mwappimgs.cc/static/images/head_logo.png">
+        <img class="content-img lazy_img" src="https://mwappimgs.cc/static/images/imagecover3.jpg" data-r-src="https://mwappimgs.cc/static/upload3/book/id/72531/30119779/001_zb.webp?v=1">
+        """#
+        let pages = ComicSourceAdapter.parseImagePages(readerHTML, baseURL: readerURL, referer: readerURL.absoluteString, sourceID: "manwa")
+        XCTAssertEqual(pages.map(\.imageUrl), [
+            "https://mwappimgs.cc/static/upload3/book/id/72531/30119779/001_zb.webp?v=1"
+        ])
+
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
+        let rendered = renderer.image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        let pngData = try XCTUnwrap(rendered.pngData())
+        let secret = Data("my2ecret782ecret".utf8)
+        let capacity = pngData.count + kCCBlockSizeAES128
+        var encrypted = Data(count: capacity)
+        var outLength = 0
+        let status = encrypted.withUnsafeMutableBytes { outBytes in
+            pngData.withUnsafeBytes { inBytes in
+                secret.withUnsafeBytes { keyBytes in
+                    secret.withUnsafeBytes { ivBytes in
+                        CCCrypt(
+                            CCOperation(kCCEncrypt),
+                            CCAlgorithm(kCCAlgorithmAES),
+                            CCOptions(kCCOptionPKCS7Padding),
+                            keyBytes.baseAddress,
+                            kCCKeySizeAES128,
+                            ivBytes.baseAddress,
+                            inBytes.baseAddress,
+                            pngData.count,
+                            outBytes.baseAddress,
+                            capacity,
+                            &outLength
+                        )
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(status, CCCryptorStatus(kCCSuccess))
+        encrypted.count = outLength
+
+        let testURL = try XCTUnwrap(URL(string: "https://mwappimgs.cc/static/test.webp"))
+        let decryptedImage = await ComicPageImageLoader.shared.decryptEncryptedPage(encrypted, url: testURL)
+        XCTAssertNotNil(decryptedImage?.cgImage)
     }
 }
 

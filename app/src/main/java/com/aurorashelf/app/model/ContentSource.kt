@@ -49,6 +49,7 @@ object ContentSourceCatalog {
     const val T91DONGMAN_BASE_URL = "https://91dongman.net"
     const val MISSAV_BASE_URL = "https://missav.media"
     const val X134_BASE_URL = "https://134x.com"
+    const val FANVIDE_BASE_URL = "https://fans-video.com"
     // Keep cold start on the source that does not require a timed playback token.
     // Huavod remains available in the picker, but its signed player handshake can
     // legitimately reject an immediate first request while the token is too early.
@@ -61,6 +62,7 @@ object ContentSourceCatalog {
         ContentSource("91dongman", "91动漫", "海量里番、3D与AI动漫 · 官方直连", T91DONGMAN_BASE_URL, isDirectDomestic = true),
         ContentSource("beeg", "Beeg", "极简高清流媒体 · 海外直连/代理", BEEG_BASE_URL, isDirectDomestic = false),
         ContentSource("134x", "134X", "无广告高清长视频 · X 长片直连", X134_BASE_URL, isDirectDomestic = false),
+        ContentSource("fanvide", "fanvide", "日本 myfans 热门短视频 · X 高清直连", FANVIDE_BASE_URL, isDirectDomestic = false),
     )
 
     private fun serviceDescription(serviceName: String): String = when (serviceName) {
@@ -116,6 +118,7 @@ object ContentSourceCatalog {
         is91Dongman(pageUrl) -> "91动漫"
         isBeeg(pageUrl) -> "Beeg"
         is134x(pageUrl) -> "134X"
+        isFanvide(pageUrl) -> "fanvide"
         isXVideos(pageUrl) -> "XVideos"
         isMissAv(pageUrl) -> "MissAV"
         else -> host(pageUrl) ?: "其他视频源"
@@ -132,6 +135,8 @@ object ContentSourceCatalog {
     fun isBeeg(baseUrl: String): Boolean = host(baseUrl) in setOf("beeg.com", "externulls.com")
 
     fun is134x(baseUrl: String): Boolean = host(baseUrl) == "134x.com"
+
+    fun isFanvide(baseUrl: String): Boolean = host(baseUrl) == "fans-video.com"
 
     fun is91Dongman(baseUrl: String): Boolean = host(baseUrl) in setOf("91dongman.net", "91dongman.com")
 
@@ -228,6 +233,22 @@ object ContentSourceCatalog {
                 SourceCategory("teen", "少女", path = "teen"),
                 SourceCategory("korean", "韩国", path = "korean"),
                 SourceCategory("european", "欧美", path = "european"),
+            )
+        }
+        if (isFanvide(baseUrl)) {
+            return listOf(
+                SourceCategory("popular", "热门", path = "/", legacy = FeedCategory.RECENT),
+                SourceCategory("new", "最新", path = "/new", legacy = FeedCategory.CURRENT_HOT),
+                SourceCategory("tag-big-tits", "巨乳", path = "/tag/t-f7f4f352"),
+                SourceCategory("tag-creampie", "中出", path = "/tag/t-3fe20114"),
+                SourceCategory("tag-amateur", "素人", path = "/tag/t-efc8194a"),
+                SourceCategory("tag-married", "人妻", path = "/tag/t-a3744f95"),
+                SourceCategory("tag-personal", "个人拍摄", path = "/tag/t-2c270423"),
+                SourceCategory("tag-pov", "自拍", path = "/tag/t-b03ff91d"),
+                SourceCategory("tag-squirt", "潮吹", path = "/tag/t-9cdef303"),
+                SourceCategory("tag-ntr", "NTR", path = "/tag/t-d589eb80"),
+                SourceCategory("tag-face", "颜出", path = "/tag/t-f56467f2"),
+                SourceCategory("tag-beauty", "美女", path = "/tag/t-a04d5bfd"),
             )
         }
 

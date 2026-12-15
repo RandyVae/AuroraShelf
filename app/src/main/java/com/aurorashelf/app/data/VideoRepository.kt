@@ -42,6 +42,9 @@ class VideoRepository {
             if (ContentSourceCatalog.is134x(baseUrl)) {
                 return@withContext X134Repository.loadFeed(legacyCategory, page)
             }
+            if (ContentSourceCatalog.isFanvide(baseUrl)) {
+                return@withContext FanvideRepository.loadFeed(category, page)
+            }
             if (ContentSourceCatalog.isPipePipe(baseUrl)) {
                 // MissAV blocks the extractor's generic desktop request with a challenge page;
                 // keep its proven mobile HTML adapter as a transparent fallback with 2x sub-page batching (24 items/page).
@@ -166,6 +169,9 @@ class VideoRepository {
             }
             if (ContentSourceCatalog.is134x(baseUrl)) {
                 return@withContext X134Repository.search(query, page)
+            }
+            if (ContentSourceCatalog.isFanvide(baseUrl)) {
+                return@withContext FanvideRepository.search(query, page)
             }
             if (ContentSourceCatalog.is91Dongman(baseUrl)) {
                 val encodedQuery = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name())
@@ -345,7 +351,7 @@ class VideoRepository {
 
     internal fun pageUrl(baseUrl: String, category: FeedCategory, page: Int): String {
         val categoryUrl = URI("$baseUrl/").resolve(categoryPath(baseUrl, category, page))
-        if (ContentSourceCatalog.isHuangguo(baseUrl) || ContentSourceCatalog.isHuavod(baseUrl) || ContentSourceCatalog.isBeeg(baseUrl) || ContentSourceCatalog.is134x(baseUrl) || ContentSourceCatalog.is91Dongman(baseUrl)) return categoryUrl.toString()
+        if (ContentSourceCatalog.isHuangguo(baseUrl) || ContentSourceCatalog.isHuavod(baseUrl) || ContentSourceCatalog.isBeeg(baseUrl) || ContentSourceCatalog.is134x(baseUrl) || ContentSourceCatalog.isFanvide(baseUrl) || ContentSourceCatalog.is91Dongman(baseUrl)) return categoryUrl.toString()
         val params = categoryUrl.rawQuery.orEmpty().split('&').filter { it.isNotBlank() }
             .filterNot { it.substringBefore('=').equals("page", ignoreCase = true) }
             .toMutableList()
@@ -433,6 +439,10 @@ class VideoRepository {
                 else -> "/"
             }
             return if (page <= 1) basePath else "$basePath?page=$page"
+        }
+        if (ContentSourceCatalog.isFanvide(baseUrl)) {
+            val categoryId = if (category == FeedCategory.CURRENT_HOT) "new" else "popular"
+            return FanvideRepository.feedUrl(categoryId, page)
         }
         if (ContentSourceCatalog.isBeeg(baseUrl)) {
             val tag = when (category) {

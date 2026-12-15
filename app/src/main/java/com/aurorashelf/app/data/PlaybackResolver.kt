@@ -51,7 +51,7 @@ class PlaybackResolver {
         require(SourceAddress.resolve(detailUrl, detailUrl) != null) { "视频页面地址无效" }
         val cached = episodeCache.get(detailUrl)
         val episodes = cached ?: (
-            if (ContentSourceCatalog.isBeeg(detailUrl) || ContentSourceCatalog.is134x(detailUrl)) {
+            if (ContentSourceCatalog.isBeeg(detailUrl) || ContentSourceCatalog.is134x(detailUrl) || ContentSourceCatalog.isFanvide(detailUrl)) {
                 listOf(PlaybackEpisode(1, "正片", detailUrl))
             } else if (ContentSourceCatalog.isHuavod(detailUrl)) {
                 val huavodDoc = fetch(detailUrl)
@@ -119,6 +119,9 @@ class PlaybackResolver {
         if (ContentSourceCatalog.is134x(pageUrl)) {
             return@withContext X134Repository.resolvePlayback(pageUrl).rememberFor(pageUrl, startedAtMs)
         }
+        if (ContentSourceCatalog.isFanvide(pageUrl)) {
+            return@withContext FanvideRepository.resolvePlayback(pageUrl).rememberFor(pageUrl, startedAtMs)
+        }
         if (ContentSourceCatalog.is91Dongman(pageUrl)) {
             return@withContext resolve91Dongman(pageUrl, startedAtMs)
         }
@@ -147,6 +150,10 @@ class PlaybackResolver {
         parse(page)?.let {
             Log.i(TAG, "resolve direct source host=${runCatching { java.net.URI(it.url).host }.getOrNull()} type=${mediaType(it.url)}")
             return@withContext it.rememberFor(pageUrl, startedAtMs)
+        }
+        val pageText = page.text()
+        if (ContentSourceCatalog.is91(pageUrl) && (pageText.contains("游客可以观看") || pageText.contains("仅限登录用户观看"))) {
+            throw IOException("91视频站方限制游客仅可观看早于当前窗口的视频，请切换「本月最热」或「收藏最多」分类")
         }
 
         throw IOException("页面未提供可识别的视频地址，请重试或检查站点是否要求登录")

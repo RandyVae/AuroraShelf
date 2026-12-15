@@ -69,7 +69,7 @@ public final class ComicRepository: ObservableObject {
 
     public func prewarmChapter(sourceId: String, comicId: String, chapterId: String) {
         let key = "\(sourceId):\(comicId):\(chapterId)"
-        guard chapterCache[key] == nil, inFlightChapterTasks[key] == nil else { return }
+        guard sourceId != "jcomic", chapterCache[key] == nil, inFlightChapterTasks[key] == nil else { return }
 
         Task { [weak self] in
             guard let self else { return }
@@ -327,6 +327,15 @@ public final class ComicRepository: ObservableObject {
             return try await fetchJMList(category: category, page: p)
         case "picacg":
             return try await fetchPicacgList(category: category, page: p)
+        case "manwa":
+            if ComicSourceAdapter.categoryID(sourceID: "manwa", label: category) == "rank", p > 1 {
+                return []
+            }
+            guard let url = ComicSourceAdapter.browseURL(source: source, category: category, page: p) else {
+                return []
+            }
+            let response = try await request(url, headers: ComicSourceAdapter.requestHeaders(sourceID: source.id, referer: source.baseUrl))
+            return ComicSourceAdapter.parseHTMLList(response.body, source: source, finalURL: response.finalURL)
         default:
             guard let url = ComicSourceAdapter.browseURL(source: source, category: category, page: p) else {
                 throw ComicFetchError.notSupported("\(source.name) 的浏览路由暂不可用。")
@@ -743,8 +752,24 @@ public final class ComicRepository: ObservableObject {
         case "gedecomix": return URL(string: "\(source.baseUrl)/porncomic/\(comic.id)/")
         case "ikmmh": return URL(string: comic.id.hasPrefix("http") ? comic.id : "\(source.baseUrl)/book/\(comic.id).html")
         case "ehentai": return URL(string: "\(source.baseUrl)/g/\(comic.id)/")
+        case "jcomic": return URL(string: "\(source.baseUrl)/eps/\(ComicSourceAdapter.pathSegment(comic.id))")
+        case "manwa": return URL(string: "\(source.baseUrl)/book/\(comic.id)")
         default: return nil
         }
+    }
+
+    private func fetchJComicDetails(_ comic: ComicItem) async throws -> ComicItem {
+        let baseURL = ComicSourceCatalog.jcomic.baseUrl
+        let encodedSlug = ComicSourceAdapter.pathSegment(comic.id)
+        let headers = ComicSourceAdapter.requestHeaders(sourceID: "jcomic", referer: baseURL)
+        if let epsURL = URL(string: "\(baseURL)/eps/\(encodedSlug)"),
+           let response = try? await request(epsURL, headers: headers) {
+            let chapters = ComicSourceAdapter.parseChapters(response.body, sourceID: "jcomic", finalURL: response.finalURL)
+            if !chapters.isEmpty {
+                return comicWithChapters(comic, chapters: chapters)
+            }
+        }
+        return comicWithChapters(comic, chapters: [ComicChapter(id: "/page/\(encodedSlug)", title: "全一话")])
     }
 
     private func comicWithChapters(_ comic: ComicItem, chapters: [ComicChapter]) -> ComicItem {
@@ -991,8 +1016,9 @@ public final class ComicRepository: ObservableObject {
     }
 
     public func fetchChapterPages(comicId: String, sourceId: String, chapterId: String) async throws -> [ComicPage] {
+        let useCache = sourceId != "jcomic"
         let key = "\(sourceId):\(comicId):\(chapterId)"
-        if let cached = chapterCache[key], !cached.isEmpty {
+        if useCache, let cached = chapterCache[key], !cached.isEmpty {
             return cached
         }
         let waiterId = UUID()
@@ -1035,7 +1061,7 @@ public final class ComicRepository: ObservableObject {
                 self?.releaseChapterWaiter(key: key, taskToken: taskToken, waiterId: waiterId, cancelIfLast: true)
             }
         }
-        if !pages.isEmpty {
+        if useCache, !pages.isEmpty {
             chapterCache[key] = pages
         }
         return pages
@@ -1395,6 +1421,7 @@ public final class ComicRepository: ObservableObject {
             if source.id == "8muses" { return try await fetchEightMusesDetails(comic) }
             if source.id == "ehentai" { return try await fetchEHentaiListDetail(comic) }
             if source.id == "ikmmh" { return try await fetchIkmmhDetails(comic) }
+            if source.id == "jcomic" { return try await fetchJComicDetails(comic) }
             guard let url = detailURL(for: comic, source: source) else { return comic }
             let response = try await request(url, headers: ComicSourceAdapter.requestHeaders(sourceID: source.id, referer: source.baseUrl))
             let chapters = ComicSourceAdapter.parseChapters(response.body, sourceID: source.id, finalURL: response.finalURL)

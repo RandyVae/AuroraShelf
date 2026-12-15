@@ -354,7 +354,7 @@ final class UniversalVideoEngineTests: XCTestCase {
                 source.id
             )
         }
-        XCTAssertEqual(VideoSourceCatalog.searchableSources.count, 17)
+        XCTAssertEqual(VideoSourceCatalog.searchableSources.count, 18)
         XCTAssertFalse(VideoSourceCatalog.searchableSourceIDs.contains(VideoSourceCatalog.beeg.id))
     }
 

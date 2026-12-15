@@ -127,6 +127,17 @@ public enum VideoSourceCatalog {
         categories: ["最新", "热门", "精选"],
         isDirectConnect: false
     )
+
+    // fanvide
+    public static let fanvide = VideoSourceDefinition(
+        id: "fanvide",
+        name: "fanvide",
+        group: .overseas,
+        description: "日本 myfans 热门短视频 · X 高清直连",
+        baseUrl: "https://fans-video.com",
+        categories: ["热门", "最新", "巨乳", "中出", "素人", "人妻", "个人拍摄", "自拍", "潮吹", "NTR", "颜出", "美女"],
+        isDirectConnect: false
+    )
     
     // XVideos
     public static let xvideos = VideoSourceDefinition(
@@ -258,10 +269,10 @@ public enum VideoSourceCatalog {
         isDirectConnect: false
     )
     
-    // 全量 18 个视频源列表（与 Android 端 100% 对齐）
+    // 全量 19 个视频源列表（与 Android 端 100% 对齐）
     public static let allSources: [VideoSourceDefinition] = [
         huavod, huangguo, porn91, dongman91,
-        beeg, x134, xvideos, missav, kissjav,
+        beeg, x134, fanvide, xvideos, missav, kissjav,
         po85, pornhub,
         tokyomotion, spankbang, xhamster,
         eporner, mrdouga, ohentai, xnxx
@@ -269,7 +280,7 @@ public enum VideoSourceCatalog {
 
     /// Sources with a dedicated repository flow (including structured API adapters).
     public static let dedicatedAdapterSourceIDs: Set<String> = [
-        huavod.id, huangguo.id, porn91.id, dongman91.id, beeg.id, x134.id, xvideos.id, eporner.id
+        huavod.id, huangguo.id, porn91.id, dongman91.id, beeg.id, x134.id, fanvide.id, xvideos.id, eporner.id
     ]
 
     /// Sources routed through the shared HTML list/detail parser.
