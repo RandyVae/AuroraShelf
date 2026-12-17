@@ -440,6 +440,9 @@ public struct HomeScreen: View {
                             onDetail: { selectedDetailVideo = video }
                         )
                         .onAppear {
+                            let endIdx = min(gridVideos.count, idx + 3)
+                            let neighbors = (idx + 1 < endIdx) ? Array(gridVideos[(idx + 1)..<endIdx]) : []
+                            VideoPreloadManager.shared.prewarmVisible(video: video, neighbors: neighbors)
                             if idx >= max(0, gridVideos.count - 4) {
                                 Task {
                                     await repo.loadNextPage()

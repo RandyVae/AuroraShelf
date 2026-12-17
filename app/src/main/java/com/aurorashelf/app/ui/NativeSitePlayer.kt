@@ -118,6 +118,7 @@ import com.aurorashelf.app.data.PlaybackResolver
 import com.aurorashelf.app.data.VideoRepository
 import com.aurorashelf.app.data.playback.ResilientHttpDataSourceFactory
 import com.aurorashelf.app.data.playback.ResilientLoadErrorHandlingPolicy
+import com.aurorashelf.app.data.playback.StreamPreloadCache
 import com.aurorashelf.app.ui.theme.AuroraHaptics
 import com.aurorashelf.app.ui.theme.AuroraInkSurface
 import com.aurorashelf.app.ui.theme.AuroraMediaSurface
@@ -183,31 +184,7 @@ internal fun NativeSitePlayer(
     val offlineVideo = offlineEntries.firstOrNull { it.pageUrl == pageUrl && it.isPlayableOffline }
     val latestOfflineVideo by rememberUpdatedState(offlineVideo)
     val player = remember(pageUrl) {
-        // Start faster: playback may begin after 800 ms of buffered media (default 2.5 s) and
-        // resumes after a rebuffer once 1.5 s is buffered (default 5 s), while the forward buffer
-        // is kept between 15 s and 30 s (default 50 s/50 s). media3 1.11 folds both playback
-        // thresholds into setBufferDurationsMs(min, max, forPlayback, afterRebuffer).
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 30_000, 800, 1_500)
-            .build()
-        ExoPlayer.Builder(context.applicationContext)
-            .setLoadControl(loadControl)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true,
-            )
-            .build().apply {
-                // G5: when the (external) media declares text tracks, prefer Chinese then English
-                // subtitles and let ExoPlayer auto-select one. Media without subtitle tracks is
-                // unaffected: preferred languages only steer track selection.
-                trackSelectionParameters = trackSelectionParameters.buildUpon()
-                    .setPreferredTextLanguages("zh-Hans", "zh", "en")
-                    .setSelectUndeterminedTextLanguage(true)
-                    .build()
-            }
+        StreamPreloadCache.acquireWarmPlayer(context)
     }
     var position by rememberSaveable(pageUrl) { mutableLongStateOf(appPreferences.getPlaybackProgress(pageUrl)) }
     var currentPositionMs by rememberSaveable(pageUrl) { mutableLongStateOf(position) }
@@ -381,7 +358,9 @@ internal fun NativeSitePlayer(
                         putAll(source.extraHeaders)
                     },
                 )
-            val cachedDataSource = cacheManager.playbackDataSourceFactory(http)
+            val cachedDataSource = cacheManager.playbackDataSourceFactory(
+                StreamPreloadCache.wrapDataSourceFactory(http),
+            )
             val loadErrorPolicy = ResilientLoadErrorHandlingPolicy()
             val item = MediaItem.Builder()
                 .setUri(source.url)
@@ -393,6 +372,7 @@ internal fun NativeSitePlayer(
                 .build()
             val media: MediaSource = if (mediaType(source.url) == "hls") {
                 HlsMediaSource.Factory(cachedDataSource)
+                    .setAllowChunklessPreparation(true)
                     .setLoadErrorHandlingPolicy(loadErrorPolicy)
                     .createMediaSource(item)
             } else {
@@ -468,6 +448,7 @@ internal fun NativeSitePlayer(
         }
     }
     DisposableEffect(player, lifecycle) {
+        StreamPreloadCache.setPlaybackActive(true)
         val listener = object : Player.Listener {
             @Suppress("DEPRECATION")
             override fun onPlaybackStateChanged(state: Int) {
@@ -599,6 +580,8 @@ internal fun NativeSitePlayer(
             player.stop()
             player.clearMediaItems()
             player.release()
+            StreamPreloadCache.setPlaybackActive(false)
+            StreamPreloadCache.warmIdlePlayer(context)
         }
     }
     fun selectSubtitle(option: SubtitleOption) {

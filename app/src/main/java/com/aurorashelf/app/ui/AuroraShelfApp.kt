@@ -441,6 +441,7 @@ fun AuroraShelfApp(
                                             onFavorite = viewModel::toggleFavorite,
                                             onRefresh = viewModel::refresh,
                                             onLoadMore = viewModel::loadMore,
+                                            onVisibleVideosChanged = viewModel::onVisibleVideosChanged,
                                         )
 
                                         AppDestination.COMICS -> {

@@ -386,4 +386,150 @@ final class VideoPreloadManagerTests: XCTestCase {
         XCTAssertEqual(allVisibleIDs.count, Set(allVisibleIDs).count, "Home overview sections must have 0 duplicate videos")
         XCTAssertEqual(remainingGridIDs.count, 12)
     }
+
+    func testXHamsterWindowInitialsFeedParsesFullList() {
+        let thumbProps = (1...10).map { idx in
+            """
+            {"id":"\(1000 + idx)","title":"xHamster Video \(idx)","pageURL":"https://xhamster.com/videos/demo-\(idx)","thumbURL":"https://ic-nss.xhcdn.com/a/\(idx).jpg","duration":\(120 + idx)}
+            """
+        }.joined(separator: ",")
+        let html = """
+        <html>
+        <head><title>xHamster</title></head>
+        <body>
+        <script id="initials-script">window.initials={"layoutPage":{"videoListProps":{"videoThumbProps":[\(thumbProps)]}}};</script>
+        </body>
+        </html>
+        """
+        let parsed = HTMLVideoSourceAdapter.parseHTMLFeed(html, source: VideoSourceCatalog.xhamster, category: "全部")
+        XCTAssertEqual(parsed.count, 10)
+        XCTAssertEqual(parsed.first?.title, "xHamster Video 1")
+        XCTAssertEqual(parsed.last?.playbackUrl, "https://xhamster.com/videos/demo-10")
+    }
+
+    func test91PornNormalizesDoubleSlashMediaPath() {
+        XCTAssertEqual(
+            VideoRepository.normalizeMediaStreamPath("https://la.btc620.com//mp43/613655.mp4?st=abc&e=123"),
+            "https://la.btc620.com/mp43/613655.mp4?st=abc&e=123"
+        )
+        XCTAssertEqual(
+            VideoRepository.normalizeMediaStreamPath("https://cdn.example.com/a//b///c.mp4"),
+            "https://cdn.example.com/a/b/c.mp4"
+        )
+    }
+
+    func testHLSLoopbackRelayMediaPrebufferByteRangeAndTwimgHeaders() async throws {
+        let twimgURL = URL(string: "https://video.twimg.com/amplify_video/1/vid/test.mp4")!
+        XCTAssertNil(HLSLoopbackRelayServer.sanitizeRefererHeader("https://fans-video.com/v/demo", for: twimgURL))
+        XCTAssertEqual(HLSLoopbackRelayServer.sanitizeRefererHeader("https://x.com/watch", for: twimgURL), "https://x.com/watch")
+
+        XCTAssertEqual(
+            HLSLoopbackRelayServer.parseByteRange("bytes=0-3", totalLength: 100),
+            HLSLoopbackRelayServer.ByteRangeSpec(lowerBound: 0, upperBound: 3)
+        )
+        XCTAssertEqual(
+            HLSLoopbackRelayServer.parseByteRange("bytes=-10", totalLength: 100),
+            HLSLoopbackRelayServer.ByteRangeSpec(lowerBound: 90, upperBound: 99)
+        )
+
+        let master = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=1200000
+        high/index.m3u8
+        """
+        let masterURL = URL(string: "https://cdn.example.com/v/master.m3u8")!
+        XCTAssertEqual(
+            HLSLoopbackRelayServer.parseFirstVariantPlaylistURL(from: master, baseURL: masterURL)?.absoluteString,
+            "https://cdn.example.com/v/high/index.m3u8"
+        )
+
+        let normalMedia = """
+        #EXTM3U
+        #EXT-X-MAP:URI="init.mp4"
+        #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
+        #EXTINF:4.0,
+        seg0.m4s
+        #EXTINF:4.0,
+        seg1.m4s
+        #EXTINF:4.0,
+        seg2.m4s
+        """
+        let resources = HLSLoopbackRelayServer.parseInitialHLSResources(
+            from: normalMedia,
+            baseURL: URL(string: "https://cdn.example.com/v/high/index.m3u8")!,
+            maxSegments: 2
+        )
+        XCTAssertEqual(resources.initAndKeyURLs.map(\.lastPathComponent), ["init.mp4", "key.bin"])
+        XCTAssertEqual(resources.segmentURLs.map(\.lastPathComponent), ["seg0.m4s", "seg1.m4s"])
+
+        let byteRangeMedia = """
+        #EXTM3U
+        #EXTINF:4.0,
+        #EXT-X-BYTERANGE:1000@0
+        single_file.mp4
+        """
+        let byteRangeRes = HLSLoopbackRelayServer.parseInitialHLSResources(
+            from: byteRangeMedia,
+            baseURL: URL(string: "https://cdn.example.com/v/high/index.m3u8")!,
+            maxSegments: 2
+        )
+        XCTAssertTrue(byteRangeRes.segmentURLs.isEmpty)
+
+        // End-to-end loopback /media RAM prebuffer byte-range verification
+        HLSLoopbackRelayServer.shared.resetPrebufferCacheForTesting()
+        let mp4URL = URL(string: "https://cdn.example.com/video/prebuf.mp4")!
+        let head = Data([0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07])
+        HLSLoopbackRelayServer.shared.seedMediaPrefixForTesting(url: mp4URL, headData: head, totalLength: 1024)
+        XCTAssertTrue(HLSLoopbackRelayServer.shared.hasPrebufferedData(for: mp4URL))
+
+        guard let proxied = await HLSLoopbackRelayServer.shared.relayURL(for: mp4URL, referer: nil, headers: [:], isHLS: false) else {
+            XCTFail("relayURL returned nil")
+            return
+        }
+        XCTAssertEqual(proxied.path, "/media")
+        var req = URLRequest(url: proxied)
+        req.setValue("bytes=1-4", forHTTPHeaderField: "Range")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let http = try XCTUnwrap(resp as? HTTPURLResponse)
+        XCTAssertEqual(http.statusCode, 206)
+        XCTAssertEqual(http.value(forHTTPHeaderField: "Content-Range"), "bytes 1-4/1024")
+        XCTAssertEqual(data, Data([0x01, 0x02, 0x03, 0x04]))
+        HLSLoopbackRelayServer.shared.resetPrebufferCacheForTesting()
+    }
+
+    @MainActor
+    func testHuavodTokenSingleUseConsumeAndCountdownCalculation() {
+        VideoPreloadManager.shared.clearCache()
+        let ep = "999888-1-1"
+        let liveIssuedAt = Date()
+        VideoPreloadManager.shared.cacheHuavodToken(
+            episode: ep,
+            token: "mt_secret_once",
+            adDurationMs: 8_000,
+            directChannelURL: nil,
+            issuedAt: liveIssuedAt
+        )
+        XCTAssertTrue(VideoPreloadManager.shared.hasValidHuavodToken(episode: ep))
+        let first = VideoPreloadManager.shared.consumeHuavodToken(episode: ep)
+        XCTAssertEqual(first?.token, "mt_secret_once")
+        XCTAssertNil(VideoPreloadManager.shared.consumeHuavodToken(episode: ep), "Single-use mt token must be consumed atomically")
+
+        let base = Date(timeIntervalSince1970: 1_000)
+        XCTAssertEqual(
+            VideoRepository.huavodRemainingWaitMs(
+                adDurationMs: 8_000,
+                issuedAt: base,
+                now: Date(timeIntervalSince1970: 1_005)
+            ),
+            4_200
+        )
+        XCTAssertEqual(
+            VideoRepository.huavodRemainingWaitMs(
+                adDurationMs: 8_000,
+                issuedAt: base,
+                now: Date(timeIntervalSince1970: 1_010)
+            ),
+            0
+        )
+    }
 }

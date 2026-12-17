@@ -16,11 +16,30 @@ public final class VideoPreloadManager: ObservableObject {
         }
     }
     
+    public struct HuavodTokenEntry: Sendable {
+        public let episode: String
+        public let token: String
+        public let adDurationMs: Int
+        public let directChannelURL: URL?
+        public let issuedAt: Date
+    }
+
+    @Published public private(set) var isPlaybackActive: Bool = false
+
     // 内存缓存字典与飞行中任务表
     private var streamCache: [String: CachedStream] = [:]
     private var inFlightTasks: [String: Task<PlaybackSourceResult, Error>] = [:]
+    private var huavodTokenCache: [String: HuavodTokenEntry] = [:]
+    private var batchWarmTask: Task<Void, Never>?
+    private var huavodTokenWarmTask: Task<Void, Never>?
+    private var visibleDebounceTask: Task<Void, Never>?
     private let defaultTTL: TimeInterval = 7200 // 2小时有效期
     private let pennyTokenTTL: TimeInterval = 90 // 华视一次性 /link/penny- 直链短 TTL（90秒）
+    private let huavodTokenTTL: TimeInterval = 150 // /Player/next 一次性 mt 令牌 TTL（150秒）
+
+    public func setPlaybackActive(_ active: Bool) {
+        isPlaybackActive = active
+    }
 
     private func effectiveTTL(for result: PlaybackSourceResult, requestedTTL: TimeInterval?) -> TimeInterval {
         if let requestedTTL { return requestedTTL }
@@ -156,28 +175,175 @@ public final class VideoPreloadManager: ObservableObject {
         return resolved
     }
 
-    /// 智能预热单部视频：后台异步解析播放流并持久缓存在内存中
-    public func prewarm(video: VideoItem) {
-        let key = video.playbackUrl
-        guard !key.isEmpty else { return }
-        
-        // 已缓存或已有正在进行的任务则无需重复触发
-        if cachedResult(for: key) != nil || inFlightTask(for: key) != nil {
-            return
+    /// 存储华视 `/Player/next` 预签发 `mt` 令牌与倒计时起点
+    public func cacheHuavodToken(
+        episode: String,
+        token: String,
+        adDurationMs: Int,
+        directChannelURL: URL?,
+        issuedAt: Date = Date()
+    ) {
+        guard !episode.isEmpty, !token.isEmpty else { return }
+        huavodTokenCache[episode] = HuavodTokenEntry(
+            episode: episode,
+            token: token,
+            adDurationMs: max(0, adDurationMs),
+            directChannelURL: directChannelURL,
+            issuedAt: issuedAt
+        )
+    }
+
+    public func hasValidHuavodToken(episode: String) -> Bool {
+        guard let entry = huavodTokenCache[episode] else { return false }
+        if Date().timeIntervalSince(entry.issuedAt) > huavodTokenTTL {
+            huavodTokenCache.removeValue(forKey: episode)
+            return false
         }
-        
-        Task { [weak self] in
-            guard let self = self else { return }
-            _ = try? await self.resolve(video: video)
+        return true
+    }
+
+    /// 取出并消费一次性 `mt` 令牌，防止单次令牌被重复复用
+    public func consumeHuavodToken(episode: String) -> HuavodTokenEntry? {
+        guard let entry = huavodTokenCache.removeValue(forKey: episode) else { return nil }
+        guard Date().timeIntervalSince(entry.issuedAt) <= huavodTokenTTL else { return nil }
+        return entry
+    }
+
+    /// 错峰预签发华视前 N 集 `/Player/next` `mt` 令牌（仅获取令牌并计时，绝不并发触发 `/Player/resolveUrl` 或 BunnyCDN）
+    public func prewarmHuavodTokens(videos: [VideoItem], limit: Int = 6) {
+        let candidates: [(VideoItem, String)] = videos.prefix(limit).compactMap { video in
+            guard let ep = VideoRepository.huavodEpisodeParam(from: video.playbackUrl),
+                  !hasValidHuavodToken(episode: ep) else {
+                return nil
+            }
+            return (video, ep)
+        }
+        guard !candidates.isEmpty else { return }
+        huavodTokenWarmTask?.cancel()
+        huavodTokenWarmTask = Task { @MainActor [weak self] in
+            for (idx, (_, episode)) in candidates.enumerated() {
+                guard !Task.isCancelled, self != nil else { break }
+                if idx > 0 {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled else { break }
+                }
+                await VideoRepository.shared.prefetchHuavodNextToken(episode: episode)
+            }
         }
     }
-    
-    /// 批量预热视频列表（例如首屏推荐前 4~6 部视频；华视限首条以避免启动并发触发 CDN 428 限流）
+
+    private func prewarmItemNow(video: VideoItem, prebufferMedia: Bool) async {
+        let key = video.playbackUrl
+        guard !key.isEmpty else { return }
+        if let cached = cachedResult(for: key) {
+            if prebufferMedia, !isPlaybackActive, !HLSLoopbackRelayServer.shared.hasPrebufferedData(for: cached.url) {
+                await HLSLoopbackRelayServer.shared.prebuffer(result: cached)
+            }
+            return
+        }
+        if let resolved = try? await resolve(video: video),
+           prebufferMedia,
+           !isPlaybackActive {
+            await HLSLoopbackRelayServer.shared.prebuffer(result: resolved)
+        }
+    }
+
+    /// 智能预热单部视频：后台异步解析播放流并可选预缓冲首段媒体字节
+    public func prewarm(video: VideoItem, prebufferMedia: Bool = false) {
+        let key = video.playbackUrl
+        guard !key.isEmpty else { return }
+
+        if let cached = cachedResult(for: key) {
+            if prebufferMedia, !isPlaybackActive, !HLSLoopbackRelayServer.shared.hasPrebufferedData(for: cached.url) {
+                Task(priority: .utility) {
+                    await HLSLoopbackRelayServer.shared.prebuffer(result: cached)
+                }
+            }
+            return
+        }
+        if let inFlight = inFlightTask(for: key) {
+            if prebufferMedia {
+                Task(priority: .utility) { [weak self] in
+                    guard let self else { return }
+                    if let resolved = try? await inFlight.value, !self.isPlaybackActive {
+                        await HLSLoopbackRelayServer.shared.prebuffer(result: resolved)
+                    }
+                }
+            }
+            return
+        }
+
+        Task { [weak self] in
+            guard let self else { return }
+            await self.prewarmItemNow(video: video, prebufferMedia: prebufferMedia)
+        }
+    }
+
+    /// 全源批量预热视频列表：常规 18 源有界并发=3 预解析前 6 部并 RAM 预缓冲前 3 部；
+    /// 华视源仅错峰 350ms 预签发前 6 集 `mt` 令牌 + 仅预解/预缓冲排头第 1 部，彻底规避 BunnyCDN 428 限流。
     public func prewarmBatch(videos: [VideoItem], maxCount: Int = 6) {
-        let effectiveMax = videos.first?.playbackUrl.contains("huavod.com") == true ? min(maxCount, 1) : maxCount
-        let targets = videos.prefix(effectiveMax)
-        for video in targets {
-            prewarm(video: video)
+        guard !videos.isEmpty else { return }
+        batchWarmTask?.cancel()
+
+        let isHuavodBatch = videos.first.map {
+            $0.playbackUrl.contains("huavod.com") || $0.sourceName == "华视影院"
+        } ?? false
+
+        if isHuavodBatch {
+            if let first = videos.first {
+                prewarm(video: first, prebufferMedia: true)
+            }
+            prewarmHuavodTokens(videos: Array(videos.prefix(max(maxCount, 6))), limit: 6)
+            return
+        }
+
+        let targets = Array(videos.prefix(maxCount))
+        batchWarmTask = Task(priority: .utility) { @MainActor [weak self] in
+            guard let manager = self else { return }
+            var nextIndex = 0
+            await withTaskGroup(of: Void.self) { group in
+                let initialWorkers = min(3, targets.count)
+                for _ in 0..<initialWorkers {
+                    let idx = nextIndex
+                    nextIndex += 1
+                    let video = targets[idx]
+                    let prebufferMedia = idx < 3
+                    group.addTask {
+                        await manager.prewarmItemNow(video: video, prebufferMedia: prebufferMedia)
+                    }
+                }
+                while await group.next() != nil {
+                    guard !Task.isCancelled else { break }
+                    if nextIndex < targets.count {
+                        let idx = nextIndex
+                        nextIndex += 1
+                        let video = targets[idx]
+                        let prebufferMedia = idx < 3
+                        group.addTask {
+                            await manager.prewarmItemNow(video: video, prebufferMedia: prebufferMedia)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 滚动可见视口预测性防抖预热（180ms 防抖）
+    public func prewarmVisible(video: VideoItem, neighbors: [VideoItem] = []) {
+        visibleDebounceTask?.cancel()
+        let candidates = [video] + neighbors.prefix(2)
+        visibleDebounceTask = Task(priority: .utility) { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, let self, !self.isPlaybackActive else { return }
+            if video.playbackUrl.contains("huavod.com") || video.sourceName == "华视影院" {
+                self.prewarmHuavodTokens(videos: candidates, limit: 3)
+                return
+            }
+            await self.prewarmItemNow(video: video, prebufferMedia: true)
+            for neighbor in neighbors.prefix(2) {
+                guard !Task.isCancelled, !self.isPlaybackActive else { break }
+                await self.prewarmItemNow(video: neighbor, prebufferMedia: false)
+            }
         }
     }
     
@@ -244,6 +410,13 @@ public final class VideoPreloadManager: ObservableObject {
     
     /// 清除所有缓存
     public func clearCache() {
+        batchWarmTask?.cancel()
+        batchWarmTask = nil
+        huavodTokenWarmTask?.cancel()
+        huavodTokenWarmTask = nil
+        visibleDebounceTask?.cancel()
+        visibleDebounceTask = nil
+        huavodTokenCache.removeAll()
         streamCache.removeAll()
         inFlightTasks.values.forEach { $0.cancel() }
         inFlightTasks.removeAll()

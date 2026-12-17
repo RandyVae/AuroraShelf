@@ -1,13 +1,18 @@
 package com.aurorashelf.app.data
 
 import com.aurorashelf.app.data.comic.ComicRepository
+import com.aurorashelf.app.data.playback.ResilientOkHttpDataSource
 import com.aurorashelf.app.model.ContentSourceCatalog
+import com.aurorashelf.app.model.LiveCategory
 import com.aurorashelf.app.model.SourceCategory
 import com.aurorashelf.app.ui.CoverImageLoader
+import java.net.URI
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -16,7 +21,7 @@ import org.junit.Test
 class FullSystemSourceProbeTest {
 
     @Test
-    fun probeAllVideoAndComicSourcesConcurrently() = runBlocking {
+    fun probeAllVideoAndComicSourcesConcurrently() = runBlocking(Dispatchers.IO) {
         assumeTrue(System.getenv("RUN_LIVE_SOURCE_TESTS") == "1")
 
         println("=================================================================")
@@ -31,10 +36,11 @@ class FullSystemSourceProbeTest {
         println("\n>>> [1/2] PROBING ALL ${ContentSourceCatalog.sources.size} VIDEO SOURCES CONCURRENTLY...")
         val videoResults = coroutineScope {
             ContentSourceCatalog.sources.map { source ->
-                async {
+                async(Dispatchers.IO) {
                     val startMs = System.currentTimeMillis()
                     val firstCat = ContentSourceCatalog.sourceCategories(source.baseUrl).firstOrNull() ?: SourceCategory.FALLBACK
                     try {
+                        val feedStartMs = System.currentTimeMillis()
                         val items = withTimeoutOrNull(25000L) {
                             videoRepo.loadFeed(source.baseUrl, firstCat, 1)
                         } ?: return@async VideoProbeResult(
@@ -45,16 +51,22 @@ class FullSystemSourceProbeTest {
                             coverOkCount = 0,
                             coverTestedCount = 0,
                             playbackOk = false,
+                            feedMs = System.currentTimeMillis() - feedStartMs,
+                            resolveMs = 0L,
+                            mediaMs = 0L,
                             detail = "Feed Timeout (>25s)",
                             durationMs = System.currentTimeMillis() - startMs,
                         )
+                        val feedMs = System.currentTimeMillis() - feedStartMs
 
                         var playbackOk = false
                         var playbackMsg = ""
+                        var resolveMs = 0L
+                        var mediaMs = 0L
                         val coverTargets = items.take(12)
                         val coverResults = coroutineScope {
                             coverTargets.map { item ->
-                                async {
+                                async(Dispatchers.IO) {
                                     val url = item.thumbnailUrl?.takeIf { it.isNotBlank() } ?: return@async false
                                     val bytes = withTimeoutOrNull(15_000L) {
                                         CoverImageLoader.load(url, item.pageUrl, item.title)
@@ -69,13 +81,28 @@ class FullSystemSourceProbeTest {
                         if (playbackCandidates.isNotEmpty()) {
                             for (candidate in playbackCandidates) {
                                 try {
+                                    val resStartMs = System.currentTimeMillis()
                                     val pb = withTimeoutOrNull(25000L) {
                                         resolver.resolve(candidate.pageUrl)
                                     }
+                                    resolveMs = System.currentTimeMillis() - resStartMs
                                     if (pb != null && pb.url.isNotBlank()) {
-                                        playbackOk = true
-                                        playbackMsg = "OK (${pb.url.take(30)}...)"
-                                        break
+                                        val mediaStartMs = System.currentTimeMillis()
+                                        val mediaCheck = withTimeoutOrNull(20000L) {
+                                            withContext(Dispatchers.IO) {
+                                                verifyPlayableMediaAndFirstSegment(pb)
+                                            }
+                                        }
+                                        mediaMs = System.currentTimeMillis() - mediaStartMs
+                                        if (mediaCheck == null) {
+                                            playbackMsg = "Media Probe Timeout (>20s) for ${pb.url.take(40)}"
+                                        } else if (mediaCheck.isSuccess) {
+                                            playbackOk = true
+                                            playbackMsg = "${mediaCheck.getOrNull()} (${pb.url.take(36)}...)"
+                                            break
+                                        } else {
+                                            playbackMsg = "Media Fail: ${mediaCheck.exceptionOrNull()?.message}"
+                                        }
                                     } else {
                                         playbackMsg = "Playback Timeout / Empty URL"
                                     }
@@ -95,6 +122,9 @@ class FullSystemSourceProbeTest {
                             coverOkCount = coverOkCount,
                             coverTestedCount = coverTestedCount,
                             playbackOk = playbackOk,
+                            feedMs = feedMs,
+                            resolveMs = resolveMs,
+                            mediaMs = mediaMs,
                             detail = playbackMsg,
                             durationMs = System.currentTimeMillis() - startMs,
                         )
@@ -107,6 +137,9 @@ class FullSystemSourceProbeTest {
                             coverOkCount = 0,
                             coverTestedCount = 0,
                             playbackOk = false,
+                            feedMs = 0L,
+                            resolveMs = 0L,
+                            mediaMs = 0L,
                             detail = "Feed Error: ${e::class.java.simpleName}: ${e.message}",
                             durationMs = System.currentTimeMillis() - startMs,
                         )
@@ -119,7 +152,7 @@ class FullSystemSourceProbeTest {
         println("\n>>> [2/2] PROBING ALL ${comicRepo.availableSources.size} COMIC SOURCES CONCURRENTLY...")
         val comicResults = coroutineScope {
             comicRepo.availableSources.map { info ->
-                async {
+                async(Dispatchers.IO) {
                     val startMs = System.currentTimeMillis()
                     if (info.requiresAuthentication) {
                         return@async ComicProbeResult(
@@ -209,9 +242,9 @@ class FullSystemSourceProbeTest {
                 res.playbackOk -> "[PASS]"
                 else -> "[FEED ONLY]"
             }
-            println("%-3d %-12s %-12s Items: %-3d Covers: %2d/%-2d Playback: %-5s (%d ms) | %s".format(
+            println("%-3d %-12s %-12s Items: %-3d Covers: %2d/%-2d Playback: %-5s (feed=%dms res=%dms media=%dms total=%dms) | %s".format(
                 i + 1, res.name, status, res.itemCount, res.coverOkCount, res.coverTestedCount,
-                if (res.playbackOk) "OK" else "FAIL", res.durationMs, res.detail,
+                if (res.playbackOk) "OK" else "FAIL", res.feedMs, res.resolveMs, res.mediaMs, res.durationMs, res.detail,
             ))
         }
         val coverFailures = videoResults.filter { it.feedOk && (it.coverTestedCount == 0 || it.coverOkCount * 10 < it.coverTestedCount * 9) }
@@ -244,7 +277,7 @@ class FullSystemSourceProbeTest {
     }
 
     @Test
-    fun probeMultiPageInfiniteLoadingAcrossAllVideoSources() = runBlocking {
+    fun probeMultiPageInfiniteLoadingAcrossAllVideoSources() = runBlocking(Dispatchers.IO) {
         assumeTrue(System.getenv("RUN_LIVE_SOURCE_TESTS") == "1")
 
         val videoRepo = VideoRepository()
@@ -254,7 +287,7 @@ class FullSystemSourceProbeTest {
 
         val results = coroutineScope {
             ContentSourceCatalog.sources.map { source ->
-                async {
+                async(Dispatchers.IO) {
                     val startMs = System.currentTimeMillis()
                     val firstCat = ContentSourceCatalog.sourceCategories(source.baseUrl).firstOrNull() ?: SourceCategory.FALLBACK
                     val seen = LinkedHashSet<String>()
@@ -320,6 +353,78 @@ class FullSystemSourceProbeTest {
         println("=================================================================\n")
     }
 
+    @Test
+    fun probeLiveStreamRepositoriesWhenOptedIn() = runBlocking(Dispatchers.IO) {
+        assumeTrue(System.getenv("RUN_LIVE_SOURCE_TESTS") == "1")
+        val stripchatRepo = StripchatLiveRepository()
+        val scPage = stripchatRepo.load(LiveCategory.WOMEN, 1)
+        assertTrue("Stripchat returned 0 live streams", scPage.items.isNotEmpty())
+        val resolver = LiveStreamResolver(verifyConstructedStream = true)
+        var resolvedCount = 0
+        for (item in scPage.items.take(4)) {
+            if (resolver.resolve(item) is LiveStreamResolveResult.Success) {
+                resolvedCount++
+                break
+            }
+        }
+        println("LIVE_AUDIT stripchat items=${scPage.items.size} verifiedHls=$resolvedCount")
+        assertTrue("Stripchat failed to verify any live HLS stream", resolvedCount > 0)
+
+        val hsRepo = HornyStudentsLiveRepository()
+        val hsPage = hsRepo.load(LiveCategory.WOMEN, 1)
+        println("LIVE_AUDIT hornystudents items=${hsPage.items.size}")
+        assertTrue("HornyStudents returned 0 live streams", hsPage.items.isNotEmpty())
+    }
+
+    private fun verifyPlayableMediaAndFirstSegment(pb: PlaybackSource): Result<String> = runCatching {
+        val isM3u8Url = pb.url.substringBefore('?').lowercase().endsWith(".m3u8") ||
+            pb.url.lowercase().contains(".m3u8")
+        val probe = ResilientOkHttpDataSource.executeMediaProbe(
+            url = pb.url,
+            referer = pb.referer,
+            extraHeaders = pb.extraHeaders,
+            userAgent = VideoRepository.USER_AGENT,
+            rangeHeader = if (isM3u8Url) null else "bytes=0-4095",
+        )
+        require(probe.statusCode in 200..299) { "HTTP ${probe.statusCode} on ${probe.finalUrl}" }
+        require(probe.prefixBytes.isNotEmpty()) { "Empty media body on ${probe.finalUrl}" }
+        val mime = probe.contentType.lowercase()
+        require(!mime.contains("text/html")) { "Got text/html instead of media on ${probe.finalUrl}" }
+
+        val prefixStr = String(probe.prefixBytes, Charsets.UTF_8)
+        if (isM3u8Url || mime.contains("mpegurl") || prefixStr.trimStart().startsWith("#EXTM3U")) {
+            require(prefixStr.contains("#EXTM3U")) { "Invalid M3U8 manifest on ${probe.finalUrl}" }
+            var currentBase = URI(probe.finalUrl)
+            var playlistText = prefixStr
+            for (depth in 0..2) {
+                val nextUri = playlistText.lineSequence()
+                    .map { it.trim() }
+                    .firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+                    ?: break
+                val resolved = currentBase.resolve(nextUri).toString()
+                val isSubManifest = resolved.substringBefore('?').lowercase().endsWith(".m3u8") ||
+                    resolved.substringBefore('?').lowercase().endsWith(".m3u")
+                val segProbe = ResilientOkHttpDataSource.executeMediaProbe(
+                    url = resolved,
+                    referer = pb.referer,
+                    extraHeaders = pb.extraHeaders,
+                    userAgent = VideoRepository.USER_AGENT,
+                    rangeHeader = if (isSubManifest) null else "bytes=0-2047",
+                )
+                require(segProbe.statusCode in 200..299) { "HLS child HTTP ${segProbe.statusCode} on $resolved" }
+                require(segProbe.prefixBytes.isNotEmpty()) { "HLS child empty on $resolved" }
+                if (!isSubManifest) {
+                    return@runCatching "HLS OK (manifest+seg ${segProbe.statusCode}/${segProbe.prefixBytes.size}B)"
+                }
+                currentBase = URI(segProbe.finalUrl)
+                playlistText = String(segProbe.prefixBytes, Charsets.UTF_8)
+            }
+            "HLS OK (manifest ${probe.statusCode})"
+        } else {
+            "MP4 OK (${probe.statusCode}/${probe.prefixBytes.size}B)"
+        }
+    }
+
     data class MultiPageProbeResult(
         val name: String,
         val pageCounts: List<Int>,
@@ -336,6 +441,9 @@ class FullSystemSourceProbeTest {
         val coverOkCount: Int,
         val coverTestedCount: Int,
         val playbackOk: Boolean,
+        val feedMs: Long,
+        val resolveMs: Long,
+        val mediaMs: Long,
         val detail: String,
         val durationMs: Long,
     )

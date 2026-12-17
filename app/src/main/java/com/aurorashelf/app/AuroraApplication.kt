@@ -9,6 +9,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.aurorashelf.app.data.OfflineCacheManager
 import com.aurorashelf.app.data.TelemetryManager
+import com.aurorashelf.app.data.playback.StreamPreloadCache
 import com.aurorashelf.app.data.resilience.ResilientDns
 import com.aurorashelf.app.data.resilience.SourceHealthRegistry
 import com.aurorashelf.app.data.resilience.SourceResilienceBootstrap
@@ -42,12 +43,16 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
         // Media3 resolves its application handler with createHandlerForCurrentOrMainLooper, so a
         // Looper-less warm-up thread keeps listener callbacks on the main looper exactly as before.
         Thread(
-            { runCatching { OfflineCacheManager.get(this) } },
+            {
+                runCatching { OfflineCacheManager.get(this) }
+                runCatching { StreamPreloadCache.initialize(this) }
+            },
             "offline-cache-warmup",
         ).apply {
             isDaemon = true
             start()
         }
+        StreamPreloadCache.warmIdlePlayer(this)
     }
 
     override fun newImageLoader(context: Context): ImageLoader {

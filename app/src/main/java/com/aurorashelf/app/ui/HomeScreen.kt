@@ -64,6 +64,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -112,6 +113,7 @@ internal fun HomeScreen(
     onFavorite: (VideoItem) -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
+    onVisibleVideosChanged: (List<VideoItem>) -> Unit = {},
 ) {
     val context = LocalContext.current
     val accountState by remember(context) { AccountRepository.get(context).state }.collectAsStateWithLifecycle()
@@ -179,6 +181,25 @@ internal fun HomeScreen(
         }
         val gridRows = remember(gridVideos, gridColumns) {
             gridVideos.chunked(gridColumns)
+        }
+        val rowVideoMap = remember(gridRows) {
+            gridRows.associateBy { row -> row.joinToString(separator = "|") { it.id } }
+        }
+        val latestOnVisibleVideosChanged by rememberUpdatedState(onVisibleVideosChanged)
+        LaunchedEffect(listState, rowVideoMap, spotlightVideos) {
+            snapshotFlow {
+                val visibleKeys = listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
+                val firstGridVideos = visibleKeys.firstNotNullOfOrNull { rowVideoMap[it] }.orEmpty()
+                if (firstGridVideos.isNotEmpty()) {
+                    firstGridVideos
+                } else {
+                    spotlightVideos.take(2)
+                }
+            }.distinctUntilChanged().collect { visible ->
+                if (visible.isNotEmpty()) {
+                    latestOnVisibleVideosChanged(visible)
+                }
+            }
         }
 
         AuroraPullToRefreshBox(

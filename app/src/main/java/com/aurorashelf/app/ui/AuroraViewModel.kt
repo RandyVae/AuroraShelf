@@ -8,6 +8,7 @@ import com.aurorashelf.app.data.AppPreferences
 import com.aurorashelf.app.data.PREFETCH_LOG_TAG
 import com.aurorashelf.app.data.PlaybackResolver
 import com.aurorashelf.app.data.isPrefetchEnabled
+import com.aurorashelf.app.data.playback.StreamPreloadCache
 import com.aurorashelf.app.data.VideoRepository
 import com.aurorashelf.app.data.SourceAddress
 import com.aurorashelf.app.data.resilience.SourceHealthRegistry
@@ -24,8 +25,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 
 data class AuroraUiState(
@@ -60,6 +66,8 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
     private var feedGeneration: Long = 0L
     private var searchJob: Job? = null
     private var searchGeneration: Long = 0L
+    private var feedPrewarmJob: Job? = null
+    private var visiblePrewarmJob: Job? = null
     private var nextPage = 1
     private val initialSourceUrl = preferences.sourceUrl
     private val initialCategory = ContentSourceCatalog.sourceCategories(initialSourceUrl).let { available ->
@@ -93,17 +101,15 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
         if (initialSnapshotVideos.isNotEmpty()) {
             Log.i("AuroraPerf", "video_swr_init ms=1 count=${initialSnapshotVideos.size}")
         }
-        // Warm the covers of the cached first page before Compose lays them out.
+        // Warm the covers & playback streams of the cached first page before Compose lays them out.
         prefetchCovers(initialSnapshotVideos)
-        prefetchLeadingStream(initialSnapshotVideos)
-        prefetchHuavodStreams(initialSnapshotVideos)
+        prewarmActiveFeed(initialSnapshotVideos)
         refresh()
     }
 
     /**
-     * Downloads the first few covers off the main thread so the first visible cards can paint
-     * from the cache. CoverImageLoader deduplicates identical in-flight requests, so this never
-     * doubles the network work the composables would do anyway.
+     * Downloads the first few covers in parallel off the main thread so the first visible cards can
+     * paint instantaneously from cache.
      */
     private fun prefetchCovers(videos: List<VideoItem>) {
         val targets = videos.asSequence()
@@ -113,7 +119,87 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
             .toList()
         if (targets.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            targets.forEach { (url, referer) -> CoverImageLoader.load(url, referer) }
+            val semaphore = Semaphore(6)
+            coroutineScope {
+                targets.map { (url, referer) ->
+                    async {
+                        semaphore.withPermit {
+                            runCatching { CoverImageLoader.load(url, referer) }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+    }
+
+    /**
+     * Warms streams & media prefixes for all 19 video sources:
+     * - Huavod: staggered 350ms `/Player/next` `mt` tokens for top 6 + resolve/prebuffer ONLY top 1 (avoids BunnyCDN 428).
+     * - All other 18 sources: bounded concurrency=3 resolves top 6 & prebuffers top 3 into 64 MB `StreamPreloadCache`.
+     */
+    private fun prewarmActiveFeed(videos: List<VideoItem>) {
+        val targets = videos.distinctBy(VideoItem::pageUrl).take(STREAM_PREFETCH_LIMIT)
+        if (targets.isEmpty()) return
+        feedPrewarmJob?.cancel()
+        feedPrewarmJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(DETAIL_PREFETCH_DELAY_MS)
+            val appContext = getApplication<Application>()
+            val canPrefetchMedia = isPrefetchEnabled(appContext)
+            val resolver = PlaybackResolver()
+            val huavodUrls = targets.map(VideoItem::pageUrl).filter(ContentSourceCatalog::isHuavod)
+
+            if (huavodUrls.isNotEmpty()) {
+                resolver.prewarmHuavodTokens(huavodUrls, limit = STREAM_PREFETCH_LIMIT)
+                if (canPrefetchMedia && !StreamPreloadCache.isPlaybackActive) {
+                    runCatching {
+                        val leadSource = resolver.resolve(huavodUrls.first())
+                        StreamPreloadCache.prebuffer(appContext, leadSource)
+                    }
+                }
+                return@launch
+            }
+
+            val semaphore = Semaphore(STREAM_PREFETCH_CONCURRENCY)
+            coroutineScope {
+                targets.mapIndexed { idx, video ->
+                    async {
+                        semaphore.withPermit {
+                            if (StreamPreloadCache.isPlaybackActive) return@withPermit
+                            val resolved = runCatching { resolver.resolve(video.pageUrl) }.getOrNull()
+                                ?: return@withPermit
+                            if (idx < STREAM_PREBUFFER_LIMIT && canPrefetchMedia && !StreamPreloadCache.isPlaybackActive) {
+                                StreamPreloadCache.prebuffer(appContext, resolved)
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+    }
+
+    /** Scroll-triggered debounced predictive prewarm for currently visible cards. */
+    fun onVisibleVideosChanged(visibleVideos: List<VideoItem>) {
+        if (visibleVideos.isEmpty()) return
+        val candidates = visibleVideos.distinctBy(VideoItem::pageUrl).take(3)
+        visiblePrewarmJob?.cancel()
+        visiblePrewarmJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(VISIBLE_PREWARM_DEBOUNCE_MS)
+            if (StreamPreloadCache.isPlaybackActive) return@launch
+            val appContext = getApplication<Application>()
+            val canPrefetchMedia = isPrefetchEnabled(appContext)
+            val resolver = PlaybackResolver()
+            val huavodUrls = candidates.map(VideoItem::pageUrl).filter(ContentSourceCatalog::isHuavod)
+            if (huavodUrls.isNotEmpty()) {
+                resolver.prewarmHuavodTokens(huavodUrls, limit = 3)
+                return@launch
+            }
+            candidates.forEachIndexed { idx, video ->
+                if (StreamPreloadCache.isPlaybackActive) return@launch
+                val resolved = runCatching { resolver.resolve(video.pageUrl) }.getOrNull()
+                if (idx == 0 && resolved != null && canPrefetchMedia && !StreamPreloadCache.isPlaybackActive) {
+                    StreamPreloadCache.prebuffer(appContext, resolved)
+                }
+            }
         }
     }
 
@@ -150,45 +236,6 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /**
-     * Pre-resolves the media stream URL for the leading Hero video into [PlaybackResolver]'s cache,
-     * so that tapping the prominent banner starts playback with zero resolution delay.
-     */
-    private fun prefetchLeadingStream(videos: List<VideoItem>) {
-        val lead = videos.firstOrNull()?.pageUrl?.takeIf(String::isNotBlank) ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            delay(DETAIL_PREFETCH_DELAY_MS + 200L)
-            val appContext = getApplication<Application>()
-            if (!isPrefetchEnabled(appContext)) return@launch
-            runCatching {
-                PlaybackResolver().resolve(lead)
-            }.onSuccess { source ->
-                Log.i(PREFETCH_LOG_TAG, "leading stream prefetch ready host=${runCatching { java.net.URI(source.url).host }.getOrNull()}")
-            }
-        }
-    }
-
-    /**
-     * Proactively pre-warms playback streams for the top Huavod videos in the background.
-     * Starts the countdown early so tapping any prominent Huavod video starts with zero or near-zero wait.
-     */
-    private fun prefetchHuavodStreams(videos: List<VideoItem>) {
-        val targets = videos.asSequence()
-            .filter { ContentSourceCatalog.isHuavod(it.pageUrl) }
-            .take(1)
-            .toList()
-        if (targets.isEmpty()) return
-        viewModelScope.launch(Dispatchers.IO) {
-            delay(DETAIL_PREFETCH_DELAY_MS)
-            val appContext = getApplication<Application>()
-            if (!isPrefetchEnabled(appContext)) return@launch
-            val resolver = PlaybackResolver()
-            targets.forEach { video ->
-                resolver.prewarmHuavod(video.pageUrl)
-            }
-        }
-    }
-
     private fun isFreshFeed(savedAtMillis: Long): Boolean =
         savedAtMillis > 0 && System.currentTimeMillis() - savedAtMillis in 0..FEED_CACHE_TTL_MS
 
@@ -212,6 +259,7 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
         if (cachedVideos.isEmpty()) return
         val distinct = deduplicateFeedVideos(cachedVideos)
         prefetchCovers(distinct)
+        prewarmActiveFeed(distinct)
         _uiState.update {
             it.copy(
                 videos = distinct,
@@ -403,8 +451,7 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     prefetchCovers(videos)
                     prefetchDetails(videos)
-                    prefetchLeadingStream(videos)
-                    prefetchHuavodStreams(videos)
+                    prewarmActiveFeed(videos)
                     _uiState.update {
                         it.copy(
                             videos = videos,
@@ -519,7 +566,11 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
         private const val DETAIL_PREFETCH_COUNT = 2
 
         /** Let the first frame and cover work finish before spending network on prefetch. */
-        private const val DETAIL_PREFETCH_DELAY_MS = 1_500L
+        private const val DETAIL_PREFETCH_DELAY_MS = 150L
+        private const val VISIBLE_PREWARM_DEBOUNCE_MS = 180L
+        private const val STREAM_PREFETCH_LIMIT = 6
+        private const val STREAM_PREBUFFER_LIMIT = 3
+        private const val STREAM_PREFETCH_CONCURRENCY = 3
 
         /** One detail prefetch per page per cache window keeps repeated refreshes cheap. */
         private const val DETAIL_PREFETCH_DEDUPE_MS = 60_000L

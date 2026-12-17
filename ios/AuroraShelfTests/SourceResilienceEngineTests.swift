@@ -119,11 +119,15 @@ final class SourceResilienceEngineTests: XCTestCase {
         XCTAssertEqual(snapB?.items.first?.title, "91视频B")
         XCTAssertEqual(snapA?.isFresh, true)
 
-        // 超过 90 秒仍在 72 小时 Stale-If-Error 保护期内
-        nowBox.update { $0 = $0.addingTimeInterval(150) }
+        // 超过 180 秒仍在 7 天 Stale-If-Error 保护期内
+        nowBox.update { $0 = $0.addingTimeInterval(200) }
         let staleA = store.getVideoFeed(sourceId: "huavod", category: "全部")
         XCTAssertEqual(staleA?.isFresh, false)
         XCTAssertEqual(staleA?.items.first?.title, "华视电影A")
+
+        store.clearAll()
+        XCTAssertNil(store.getVideoFeed(sourceId: "huavod", category: "全部"))
+        XCTAssertNil(store.getVideoFeed(sourceId: "91porn", category: "全部"))
     }
 
     func testForumTrustedHostAndPortalDiscoverySupportsRotatedDomain() {

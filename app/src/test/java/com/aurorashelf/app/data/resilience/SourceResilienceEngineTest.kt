@@ -14,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -183,12 +184,17 @@ class SourceResilienceEngineTest {
             assertTrue(slotA.isFresh)
             assertTrue("SWR 首屏读取应 <20ms (实际=${readElapsedMs}ms)", readElapsedMs < 20.0)
 
-            // 超过 90 秒但仍在 72 小时 Stale-If-Error 窗口内：标为需后台静默刷新，但依然立即可渲染
-            nowMs.addAndGet(120_000L)
+            // 超过 180 秒但仍在 7 天 Stale-If-Error 窗口内：标为需后台静默刷新，但依然立即可渲染
+            nowMs.addAndGet(200_000L)
             val staleButAlive = store.getVideoFeed("https://huavod.com", "movie")
             assertNotNull(staleButAlive)
             assertFalse(staleButAlive!!.isFresh)
             assertEquals("华视推荐电影", staleButAlive.items.single().title)
+
+            // L1 clearAll wipes decodedCache, memoryCache, and disk files
+            store.clearAll()
+            assertNull(store.getVideoFeed("https://huavod.com", "movie"))
+            assertNull(store.getVideoFeed("https://h1014.sol148.com", "hot"))
         } finally {
             tempDir.deleteRecursively()
         }

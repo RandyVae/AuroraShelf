@@ -20,11 +20,12 @@ public final class SourceSnapshotStore: @unchecked Sendable {
     private let lock = NSLock()
     private let directory: URL
     private let clock: @Sendable () -> Date
+    private var memoryObjectCache: [String: (savedAt: TimeInterval, items: any Sendable)] = [:]
     private var memoryDataCache: [String: (savedAt: TimeInterval, payload: Data)] = [:]
 
-    public static let freshTTL: TimeInterval = 90
-    public static let maxStaleAge: TimeInterval = 72 * 3600
-    private static let maxSlots = 36
+    public static let freshTTL: TimeInterval = 180
+    public static let maxStaleAge: TimeInterval = 7 * 24 * 3600
+    private static let maxSlots = 256
     private static let maxItemsPerSlot = 36
 
     public init(directory: URL? = nil, clock: @escaping @Sendable () -> Date = Date.init) {
@@ -93,6 +94,7 @@ public final class SourceSnapshotStore: @unchecked Sendable {
 
     public func clearAll() {
         lock.lock()
+        memoryObjectCache.removeAll()
         memoryDataCache.removeAll()
         lock.unlock()
         if let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
@@ -102,11 +104,41 @@ public final class SourceSnapshotStore: @unchecked Sendable {
 
     // MARK: - Internal Engine
 
+    private func evictMemoryCachesLocked() {
+        if memoryObjectCache.count > Self.maxSlots {
+            let overflow = memoryObjectCache.count - Self.maxSlots
+            let victims = memoryObjectCache.sorted { $0.value.savedAt < $1.value.savedAt }.prefix(overflow)
+            victims.forEach { memoryObjectCache.removeValue(forKey: $0.key) }
+        }
+        if memoryDataCache.count > Self.maxSlots {
+            let overflow = memoryDataCache.count - Self.maxSlots
+            let victims = memoryDataCache.sorted { $0.value.savedAt < $1.value.savedAt }.prefix(overflow)
+            victims.forEach { memoryDataCache.removeValue(forKey: $0.key) }
+        }
+    }
+
     private func readSlot<T: Codable & Sendable>(key: String, as type: T.Type) -> Snapshot<T>? {
         let nowEpoch = clock().timeIntervalSince1970
         let fileURL = fileURL(for: key)
 
+        // L1: Decoded in-memory object cache (<1ms hit, zero JSON decode)
         lock.lock()
+        if let objEntry = memoryObjectCache[key], let typedItems = objEntry.items as? [T] {
+            let age = nowEpoch - objEntry.savedAt
+            if objEntry.savedAt > 0, age >= 0, age <= Self.maxStaleAge, !typedItems.isEmpty {
+                lock.unlock()
+                return Snapshot(
+                    items: typedItems,
+                    savedAtEpoch: objEntry.savedAt,
+                    isFresh: age <= Self.freshTTL
+                )
+            }
+            memoryObjectCache.removeValue(forKey: key)
+            memoryDataCache.removeValue(forKey: key)
+            lock.unlock()
+            try? FileManager.default.removeItem(at: fileURL)
+            return nil
+        }
         let memEntry = memoryDataCache[key]
         lock.unlock()
 
@@ -126,6 +158,7 @@ public final class SourceSnapshotStore: @unchecked Sendable {
         let age = nowEpoch - envelope.savedAtEpoch
         guard envelope.savedAtEpoch > 0, age >= 0, age <= Self.maxStaleAge, !envelope.items.isEmpty else {
             lock.lock()
+            memoryObjectCache.removeValue(forKey: key)
             memoryDataCache.removeValue(forKey: key)
             lock.unlock()
             try? FileManager.default.removeItem(at: fileURL)
@@ -133,7 +166,9 @@ public final class SourceSnapshotStore: @unchecked Sendable {
         }
 
         lock.lock()
+        memoryObjectCache[key] = (savedAt: envelope.savedAtEpoch, items: envelope.items)
         memoryDataCache[key] = (savedAt: envelope.savedAtEpoch, payload: data)
+        evictMemoryCachesLocked()
         lock.unlock()
 
         return Snapshot(
@@ -143,18 +178,15 @@ public final class SourceSnapshotStore: @unchecked Sendable {
         )
     }
 
-    private func writeSlot<T: Codable>(key: String, items: [T]) {
+    private func writeSlot<T: Codable & Sendable>(key: String, items: [T]) {
         let nowEpoch = clock().timeIntervalSince1970
         let envelope = Envelope(savedAtEpoch: nowEpoch, items: items)
         guard let encoded = try? JSONEncoder().encode(envelope) else { return }
 
         lock.lock()
+        memoryObjectCache[key] = (savedAt: nowEpoch, items: items)
         memoryDataCache[key] = (savedAt: nowEpoch, payload: encoded)
-        if memoryDataCache.count > Self.maxSlots {
-            let overflow = memoryDataCache.count - Self.maxSlots
-            let victims = memoryDataCache.sorted { $0.value.savedAt < $1.value.savedAt }.prefix(overflow)
-            victims.forEach { memoryDataCache.removeValue(forKey: $0.key) }
-        }
+        evictMemoryCachesLocked()
         lock.unlock()
 
         let targetURL = fileURL(for: key)

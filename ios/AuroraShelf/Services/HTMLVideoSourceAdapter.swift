@@ -431,10 +431,118 @@ enum HTMLVideoSourceAdapter {
                 sourceName: source.name
             ))
         }
+        if source.id == "xhamster" {
+            let initialsItems = parseXHamsterInitialsFeed(html, source: source, category: category, baseURL: pageBase)
+            if !initialsItems.isEmpty {
+                for item in items where seen.insert(item.playbackUrl).inserted {
+                    // keep unique items ready to merge below
+                    _ = item
+                }
+                var merged: [VideoItem] = []
+                var mergedSeen = Set<String>()
+                for item in initialsItems where mergedSeen.insert(item.playbackUrl).inserted {
+                    merged.append(item)
+                }
+                for item in items where mergedSeen.insert(item.playbackUrl).inserted {
+                    merged.append(item)
+                }
+                return merged
+            }
+        }
         if (source.id == "missav" || source.id == "ohentai"), items.contains(where: { !$0.coverUrl.isEmpty }) {
             return items.filter { !$0.coverUrl.isEmpty }
         }
         return items
+    }
+
+    private static func parseXHamsterInitialsFeed(
+        _ html: String,
+        source: VideoSourceDefinition,
+        category: String,
+        baseURL: String
+    ) -> [VideoItem] {
+        guard let scriptRegex = try? NSRegularExpression(
+            pattern: #"(?is)<script[^>]*id\s*=\s*['"]initials-script['"][^>]*>(.*?)</script>"#
+        ) else { return [] }
+        let nsHTML = html as NSString
+        guard let match = scriptRegex.firstMatch(in: html, range: NSRange(location: 0, length: nsHTML.length)),
+              match.numberOfRanges > 1 else { return [] }
+        let scriptText = nsHTML.substring(with: match.range(at: 1))
+        guard let startRange = scriptText.range(of: "window.initials="),
+              let endIdx = scriptText.lastIndex(of: ";"),
+              startRange.upperBound < endIdx else { return [] }
+        let jsonString = String(scriptText[startRange.upperBound..<endIdx])
+        guard let data = jsonString.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return []
+        }
+
+        var rawThumbs: [[String: Any]] = []
+        if let layoutPage = root["layoutPage"] as? [String: Any],
+           let listProps = layoutPage["videoListProps"] as? [String: Any],
+           let thumbs = listProps["videoThumbProps"] as? [[String: Any]] {
+            rawThumbs = thumbs
+        } else if let searchResult = root["searchResult"] as? [String: Any],
+                  let thumbs = searchResult["videoThumbProps"] as? [[String: Any]] {
+            rawThumbs = thumbs
+        } else {
+            func collectThumbs(in node: Any, depth: Int) {
+                guard depth <= 5, rawThumbs.isEmpty else { return }
+                if let dict = node as? [String: Any] {
+                    if let thumbs = dict["videoThumbProps"] as? [[String: Any]], !thumbs.isEmpty {
+                        rawThumbs = thumbs
+                        return
+                    }
+                    for (k, v) in dict where k != "relatedVideos" && k != "additionalItems" {
+                        collectThumbs(in: v, depth: depth + 1)
+                    }
+                } else if let arr = node as? [Any] {
+                    for el in arr {
+                        collectThumbs(in: el, depth: depth + 1)
+                    }
+                }
+            }
+            collectThumbs(in: root, depth: 0)
+        }
+
+        let resolvedBase = URL(string: baseURL)
+        var out: [VideoItem] = []
+        var seen = Set<String>()
+        for entry in rawThumbs {
+            guard let pageURLRaw = entry["pageURL"] as? String,
+                  let itemURL = URL(string: decodeHTML(pageURLRaw), relativeTo: resolvedBase)?.absoluteURL,
+                  isVideoPage(itemURL, source: source),
+                  let rawTitle = (entry["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !rawTitle.isEmpty,
+                  seen.insert(itemURL.absoluteString).inserted else {
+                continue
+            }
+            let thumbRaw = (entry["thumbURL"] as? String) ?? (entry["imageURL"] as? String) ?? ""
+            let encodedCover = CoverImageLoader.encodeUnsafeURLCharacters(decodeHTML(thumbRaw).trimmingCharacters(in: .whitespacesAndNewlines))
+            let coverURL = URL(string: encodedCover, relativeTo: resolvedBase)?.absoluteURL.absoluteString ?? ""
+            let durationSec = (entry["duration"] as? NSNumber)?.intValue ?? 0
+            let durationStr: String
+            if durationSec > 0 {
+                let h = durationSec / 3600
+                let m = (durationSec % 3600) / 60
+                let s = durationSec % 60
+                durationStr = h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+            } else {
+                durationStr = ""
+            }
+            out.append(VideoItem(
+                id: "\(source.id)-\(itemURL.absoluteString)",
+                title: rawTitle,
+                subtitle: "\(source.name) · \(category)",
+                coverUrl: coverURL,
+                playbackUrl: itemURL.absoluteString,
+                duration: durationStr,
+                tags: [source.name, category],
+                category: category,
+                sourceName: source.name
+            ))
+        }
+        return out
     }
 
     static func extractMediaURL(from html: String, pageURL: URL) -> URL? {

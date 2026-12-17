@@ -175,11 +175,17 @@ final class XHamsterParser {
     static long duration(Element e){return durationText(e.text());}
     private static long durationText(String text){Matcher m=DUR.matcher(text);if(!m.find())return -1;long a=Long.parseLong(m.group(1)),b=Long.parseLong(m.group(2));return m.group(3)==null?a*60+b:a*3600+b*60+Long.parseLong(m.group(3));}
     static List<XHamsterItem> cards(Element root,int max){
-        return parseCards(root, "div.video-thumb,div[data-role=mobile-video-thumb],[data-role=related-item]", max);
+        LinkedHashMap<String,XHamsterItem> items=new LinkedHashMap<>();
+        for(XHamsterItem item:extractInitialsVideoList(root,max,false))items.putIfAbsent(item.id,item);
+        for(XHamsterItem item:parseCards(root, "div.video-thumb,div[data-role=mobile-video-thumb],[data-role=related-item]", max)){
+            items.putIfAbsent(item.id,item);
+            if(items.size()>=max)break;
+        }
+        return new ArrayList<>(items.values());
     }
     static List<XHamsterItem> relatedCards(Element root,int max){
         LinkedHashMap<String,XHamsterItem> items=new LinkedHashMap<>();
-        for(XHamsterItem item:initialVideoList(root,max))items.putIfAbsent(item.id,item);
+        for(XHamsterItem item:extractInitialsVideoList(root,max,true))items.putIfAbsent(item.id,item);
         for(XHamsterItem item:parseCards(root, "div.video-thumb,div[data-role=mobile-video-thumb],[data-role=related-item]", max)){
             items.putIfAbsent(item.id,item);
             if(items.size()>=max)break;
@@ -207,7 +213,7 @@ final class XHamsterParser {
     private static String firstNonEmpty(String... values){for(String value:values)if(value!=null&&!value.trim().isEmpty())return value.trim();return "";}
     private static String idFromUrl(String url){try{return id(url);}catch(ParsingException ignored){return "";}}
     private static String firstSrc(String srcset){if(srcset==null||srcset.trim().isEmpty())return "";String first=srcset.split(",",2)[0].trim();int space=first.indexOf(' ');return space<0?first:first.substring(0,space);}
-    private static List<XHamsterItem> initialVideoList(Element root,int max){
+    private static List<XHamsterItem> extractInitialsVideoList(Element root,int max,boolean preferRelated){
         try{
             Element script=root.selectFirst("script#initials-script");
             if(script==null)return Collections.emptyList();
@@ -217,24 +223,59 @@ final class XHamsterParser {
             int end=source.lastIndexOf(';');
             if(start<0||end<=start)return Collections.emptyList();
             JsonObject initials=JsonParser.object().from(source.substring(start+marker.length(),end));
-            JsonObject related=object(initials,"relatedVideos");
-            JsonObject initialData=object(related,"videoTabInitialData");
-            JsonObject listProps=object(initialData,"videoListProps");
-            Object values=listProps==null?null:listProps.get("videoThumbProps");
-            if(!(values instanceof JsonArray))return Collections.emptyList();
             LinkedHashMap<String,XHamsterItem> result=new LinkedHashMap<>();
-            for(Object value:(JsonArray)values){
-                if(!(value instanceof JsonObject))continue;
-                JsonObject item=(JsonObject)value;
-                String id=string(item.get("id"));
-                String url=string(item.get("pageURL"));
-                String title=string(item.get("title"));
-                if(id.isEmpty()||url.isEmpty()||title.isEmpty())continue;
-                result.putIfAbsent(id,new XHamsterItem(id,url,title,firstNonEmpty(string(item.get("thumbURL")),string(item.get("imageURL"))),number(item.get("duration"))));
-                if(result.size()>=max)break;
+            if(preferRelated){
+                JsonObject related=object(initials,"relatedVideos");
+                JsonObject initialData=object(related,"videoTabInitialData");
+                JsonObject listProps=object(initialData,"videoListProps");
+                appendThumbProps(listProps==null?null:listProps.get("videoThumbProps"), result, max);
+            }else{
+                JsonObject layoutPage=object(initials,"layoutPage");
+                JsonObject listProps=object(layoutPage,"videoListProps");
+                appendThumbProps(listProps==null?null:listProps.get("videoThumbProps"), result, max);
+                if(result.isEmpty()){
+                    JsonObject searchResult=object(initials,"searchResult");
+                    appendThumbProps(searchResult==null?null:searchResult.get("videoThumbProps"), result, max);
+                }
+                if(result.isEmpty()){
+                    collectThumbPropsRecursive(initials, result, max, 0);
+                }
             }
             return new ArrayList<>(result.values());
         }catch(Exception ignored){return Collections.emptyList();}
+    }
+    private static void collectThumbPropsRecursive(Object node, LinkedHashMap<String,XHamsterItem> out, int max, int depth){
+        if(node==null||depth>5||out.size()>=max)return;
+        if(node instanceof JsonObject){
+            JsonObject obj=(JsonObject)node;
+            Object direct=obj.get("videoThumbProps");
+            if(direct instanceof JsonArray){
+                appendThumbProps(direct, out, max);
+            }
+            for(Map.Entry<String,Object> entry:obj.entrySet()){
+                if("relatedVideos".equals(entry.getKey())||"additionalItems".equals(entry.getKey()))continue;
+                collectThumbPropsRecursive(entry.getValue(), out, max, depth+1);
+                if(out.size()>=max)return;
+            }
+        }else if(node instanceof JsonArray){
+            for(Object el:(JsonArray)node){
+                collectThumbPropsRecursive(el, out, max, depth+1);
+                if(out.size()>=max)return;
+            }
+        }
+    }
+    private static void appendThumbProps(Object values, LinkedHashMap<String,XHamsterItem> result, int max){
+        if(!(values instanceof JsonArray))return;
+        for(Object value:(JsonArray)values){
+            if(!(value instanceof JsonObject))continue;
+            JsonObject item=(JsonObject)value;
+            String id=string(item.get("id"));
+            String url=string(item.get("pageURL"));
+            String title=string(item.get("title"));
+            if(id.isEmpty()||url.isEmpty()||title.isEmpty())continue;
+            result.putIfAbsent(id,new XHamsterItem(id,url,title,firstNonEmpty(string(item.get("thumbURL")),string(item.get("imageURL"))),number(item.get("duration"))));
+            if(result.size()>=max)break;
+        }
     }
     private static JsonObject object(JsonObject parent,String key){if(parent==null)return null;Object value=parent.get(key);return value instanceof JsonObject?(JsonObject)value:null;}
     private static String string(Object value){return value==null?"":String.valueOf(value).trim();}

@@ -40,6 +40,10 @@ public final class MissAvParsingHelper {
     private static final String PUBLIC_TOKEN =
             "Ikkg568nlM51RHvldlPvc2GzZPE9R4XGzaH9Qj4zK9npbbbTly1gj9K4mgRn0QlV";
 
+    private static final Pattern PACKED_EVAL_PATTERN = Pattern.compile(
+            "eval\\(function\\(p,a,c,k,e,d\\)\\{.*?\\}\\('((?:\\\\.|[^'])*)',\\s*(\\d+),\\s*(\\d+),\\s*'((?:\\\\.|[^'])*)'\\.split\\(['\"]\\|['\"]\\)(?:,[^)]*)?\\)\\)",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern WORD_TOKEN_PATTERN = Pattern.compile("\\b([0-9A-Za-z]+)\\b");
     private static final Pattern M3U8_PACKED_PATTERN = Pattern.compile("'m3u8(.*?)video");
     private static final Pattern M3U8_URL_PATTERN = Pattern.compile(
             "https?:(?:\\\\/|/)(?:\\\\/|/)[^\"'\\s<>]+?\\.m3u8[^\"'\\s<>]*");
@@ -611,7 +615,18 @@ public final class MissAvParsingHelper {
             }
         }
 
-        final Matcher matcher = M3U8_PACKED_PATTERN.matcher(doc.html());
+        final String unpacked = unpackPackedScripts(html);
+        if (!unpacked.isEmpty()) {
+            final Matcher unpackedUrlMatcher = M3U8_URL_PATTERN.matcher(unpacked);
+            while (unpackedUrlMatcher.find()) {
+                final String candidate = unescapeUrl(unpackedUrlMatcher.group());
+                if (isValidHlsUrl(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+
+        final Matcher matcher = M3U8_PACKED_PATTERN.matcher(html);
         if (!matcher.find()) {
             throw new ParsingException("Could not find MissAV HLS metadata");
         }
@@ -659,6 +674,68 @@ public final class MissAvParsingHelper {
             }
         }
         throw new ParsingException("Could not construct a valid MissAV HLS URL");
+    }
+
+    private static String unpackPackedScripts(final String html) {
+        final Matcher evalMatcher = PACKED_EVAL_PATTERN.matcher(html);
+        final StringBuilder out = new StringBuilder();
+        while (evalMatcher.find()) {
+            final int radix;
+            final int tokenCount;
+            try {
+                radix = Integer.parseInt(evalMatcher.group(2));
+                tokenCount = Integer.parseInt(evalMatcher.group(3));
+            } catch (final NumberFormatException ignored) {
+                continue;
+            }
+            if (radix < 2 || radix > 62 || tokenCount <= 0 || tokenCount > 2000) {
+                continue;
+            }
+            final String payload = unescapeJsLiteral(evalMatcher.group(1));
+            final String[] dict = unescapeJsLiteral(evalMatcher.group(4)).split("\\|", -1);
+            final Map<String, String> tokenMap = new HashMap<>();
+            final int limit = Math.min(tokenCount, dict.length);
+            for (int idx = 0; idx < limit; idx++) {
+                final String val = dict[idx];
+                if (val != null && !val.isEmpty()) {
+                    tokenMap.put(encodeRadix(idx, radix), val);
+                }
+            }
+            if (tokenMap.isEmpty()) {
+                continue;
+            }
+            final Matcher wordMatcher = WORD_TOKEN_PATTERN.matcher(payload);
+            final StringBuffer sb = new StringBuffer();
+            while (wordMatcher.find()) {
+                final String tok = wordMatcher.group(1);
+                final String replacement = tokenMap.get(tok);
+                if (replacement != null) {
+                    wordMatcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+                }
+            }
+            wordMatcher.appendTail(sb);
+            out.append(sb).append('\n');
+        }
+        return out.toString();
+    }
+
+    private static String encodeRadix(final int value, final int radix) {
+        if (radix <= 36) {
+            return Integer.toString(value, radix);
+        }
+        final String prefix = value < radix ? "" : encodeRadix(value / radix, radix);
+        final int rem = value % radix;
+        final char digit = rem > 35 ? (char) (rem + 29) : Character.forDigit(rem, 36);
+        return prefix + digit;
+    }
+
+    private static String unescapeJsLiteral(final String value) {
+        return value.replace("\\'", "'")
+                .replace("\\\"", "\"")
+                .replace("\\/", "/")
+                .replace("\\\\", "\\")
+                .replace("\\n", "\n")
+                .replace("\\r", "\r");
     }
 
     private static String unescapeUrl(final String url) {

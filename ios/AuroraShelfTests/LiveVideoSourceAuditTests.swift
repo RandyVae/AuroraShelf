@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import AuroraShelf
 
@@ -208,5 +209,215 @@ final class LiveVideoSourceAuditTests: XCTestCase {
                 throw NSError(domain: "LiveVideoSourceAudit", code: 3, userInfo: [NSLocalizedDescriptionKey: "Resolved playlist did not contain an HLS manifest"])
             }
         }
+    }
+
+    @MainActor
+    func testEveryVideoSourceDecodesFirstFrameInAVPlayer() async throws {
+        guard ProcessInfo.processInfo.environment["RUN_IOS_LIVE_SOURCE_AUDIT"] == "1" else {
+            throw XCTSkip("Set RUN_IOS_LIVE_SOURCE_AUDIT=1 to run real AVPlayer decode audit.")
+        }
+
+        let requestedIDs = Set(
+            ProcessInfo.processInfo.environment["IOS_LIVE_SOURCE_IDS"]?
+                .split(separator: ",")
+                .map(String.init) ?? []
+        )
+        let sources = VideoSourceCatalog.supportedSources.filter {
+            requestedIDs.isEmpty || requestedIDs.contains($0.id)
+        }
+
+        struct AVProbeReport {
+            let sourceID: String
+            let resolveMs: Int
+            let readyMs: Int
+            let usedRelay: Bool
+            let trackCount: Int
+            let size: CGSize
+            let mediaHost: String
+            let isHLS: Bool
+            let error: String?
+        }
+
+        var reports: [AVProbeReport] = []
+        for source in sources {
+            let feedStart = Date()
+            do {
+                let feed = try await VideoRepository.shared.fetchVideosForSource(source)
+                guard !feed.isEmpty else {
+                    reports.append(AVProbeReport(sourceID: source.id, resolveMs: 0, readyMs: 0, usedRelay: false, trackCount: 0, size: .zero, mediaHost: "", isHLS: false, error: "Feed empty"))
+                    continue
+                }
+                var lastErr: String?
+                var succeededReport: AVProbeReport?
+
+                for candidate in feed.prefix(3) {
+                    let resolveStart = Date()
+                    do {
+                        let playback = try await VideoRepository.shared.resolvePlayback(video: candidate)
+                        let resolveMs = Int(Date().timeIntervalSince(resolveStart) * 1000)
+                        let isHLS = playback.url.path.lowercased().hasSuffix(".m3u8") || playback.url.absoluteString.lowercased().contains(".m3u8")
+                        let host = playback.url.host ?? ""
+
+                        let directOutcome = await Self.probeWithAVPlayer(
+                            url: playback.url,
+                            referer: playback.referer,
+                            headers: playback.headers,
+                            timeoutSeconds: 15
+                        )
+                        if directOutcome.ready {
+                            succeededReport = AVProbeReport(
+                                sourceID: source.id,
+                                resolveMs: resolveMs,
+                                readyMs: directOutcome.readyMs,
+                                usedRelay: false,
+                                trackCount: directOutcome.trackCount,
+                                size: directOutcome.presentationSize,
+                                mediaHost: host,
+                                isHLS: isHLS,
+                                error: nil
+                            )
+                            break
+                        }
+
+                        var failureMsg = "direct: \(directOutcome.error ?? "timeout")"
+                        if isHLS,
+                           let relayURL = await HLSLoopbackRelayServer.shared.relayURL(
+                               for: playback.url,
+                               referer: playback.referer,
+                               headers: playback.headers
+                           ) {
+                            let relayOutcome = await Self.probeWithAVPlayer(
+                                url: relayURL,
+                                referer: nil,
+                                headers: [:],
+                                timeoutSeconds: 15
+                            )
+                            if relayOutcome.ready {
+                                succeededReport = AVProbeReport(
+                                    sourceID: source.id,
+                                    resolveMs: resolveMs,
+                                    readyMs: relayOutcome.readyMs,
+                                    usedRelay: true,
+                                    trackCount: relayOutcome.trackCount,
+                                    size: relayOutcome.presentationSize,
+                                    mediaHost: host,
+                                    isHLS: isHLS,
+                                    error: "direct_failed_recovered_via_relay(\(directOutcome.error ?? "unknown"))"
+                                )
+                                break
+                            }
+                            failureMsg += " | relay: \(relayOutcome.error ?? "timeout")"
+                        }
+                        lastErr = failureMsg
+                    } catch {
+                        lastErr = "resolve: \(error.localizedDescription)"
+                    }
+                }
+
+                if let ok = succeededReport {
+                    reports.append(ok)
+                } else {
+                    reports.append(AVProbeReport(sourceID: source.id, resolveMs: Int(Date().timeIntervalSince(feedStart) * 1000), readyMs: 0, usedRelay: false, trackCount: 0, size: .zero, mediaHost: "", isHLS: false, error: lastErr ?? "unknown"))
+                }
+            } catch VideoFeedError.cloudflareChallenge {
+                print("AVPLAYER_AUDIT source=\(source.id) status=CLOUDFLARE_CHALLENGE_GATED (upstream Turnstile 403)")
+            } catch {
+                reports.append(AVProbeReport(sourceID: source.id, resolveMs: Int(Date().timeIntervalSince(feedStart) * 1000), readyMs: 0, usedRelay: false, trackCount: 0, size: .zero, mediaHost: "", isHLS: false, error: "feed: \(error.localizedDescription)"))
+            }
+        }
+
+        print("=== REAL AVPLAYER 19-SOURCE DIAGNOSTIC REPORT ===")
+        var failures: [String] = []
+        for r in reports {
+            let status = (r.error == nil || r.error?.hasPrefix("direct_failed_recovered") == true) ? "PASS" : "FAIL"
+            print("AVPLAYER_AUDIT source=\(r.sourceID) status=\(status) resolveMs=\(r.resolveMs) readyMs=\(r.readyMs) relay=\(r.usedRelay) hls=\(r.isHLS) tracks=\(r.trackCount) size=\(Int(r.size.width))x\(Int(r.size.height)) host=\(r.mediaHost) note=\(r.error ?? "ok")")
+            if status == "FAIL" {
+                failures.append("\(r.sourceID)(\(r.error ?? "unknown"))")
+            }
+        }
+
+        // Measure prebuffer + loopback relay (/media & /playlist) speedup on top video
+        if let sampleSource = VideoSourceCatalog.allSources.first(where: { $0.id == "91porn" }),
+           let items = try? await VideoRepository.shared.fetchVideosForSource(sampleSource),
+           let first = items.first,
+           let playback = try? await VideoRepository.shared.resolvePlayback(video: first) {
+            await HLSLoopbackRelayServer.shared.prebuffer(result: playback)
+            let isHLS = playback.url.path.lowercased().hasSuffix(".m3u8") || playback.url.absoluteString.lowercased().contains(".m3u8")
+            if let relayURL = await HLSLoopbackRelayServer.shared.relayURL(
+                for: playback.url,
+                referer: playback.referer,
+                headers: playback.headers,
+                isHLS: isHLS
+            ) {
+                let outcome = await Self.probeWithAVPlayer(url: relayURL, referer: nil, headers: [:], timeoutSeconds: 12)
+                print("AVPLAYER_PREBUFFER_AUDIT source=91porn ready=\(outcome.ready) readyMs=\(outcome.readyMs) cached=\(HLSLoopbackRelayServer.shared.hasPrebufferedData(for: playback.url))")
+                XCTAssertTrue(outcome.ready, "Prebuffered relay playback for 91porn should reach readyToPlay quickly")
+            }
+        }
+
+        XCTAssertTrue(failures.isEmpty, "AVPlayer failed for sources: \(failures.joined(separator: ", "))")
+    }
+
+    @MainActor
+    private static func probeWithAVPlayer(
+        url: URL,
+        referer: String?,
+        headers: [String: String],
+        timeoutSeconds: TimeInterval
+    ) async -> (ready: Bool, readyMs: Int, trackCount: Int, presentationSize: CGSize, error: String?) {
+        var httpHeaders: [String: String] = [
+            "User-Agent": PlaybackSourceResult.defaultUserAgent
+        ]
+        if let ref = referer, let refURL = URL(string: ref) {
+            httpHeaders["Referer"] = refURL.absoluteString
+            if refURL.host?.lowercased() == url.host?.lowercased() {
+                let origin = (refURL.scheme.map { "\($0)://" } ?? "") + (refURL.host ?? "")
+                if !origin.isEmpty {
+                    httpHeaders["Origin"] = origin
+                }
+            }
+        }
+        for (k, v) in headers {
+            if k.caseInsensitiveCompare("Origin") == .orderedSame,
+               let originHost = URL(string: v)?.host?.lowercased(),
+               let targetHost = url.host?.lowercased(),
+               originHost != targetHost {
+                continue
+            }
+            httpHeaders[k] = v
+        }
+
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": httpHeaders])
+        let item = AVPlayerItem(asset: asset)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        let start = Date()
+        defer {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+        }
+
+        let deadline = start.addingTimeInterval(timeoutSeconds)
+        while Date() < deadline {
+            if item.status == .readyToPlay {
+                // Give presentationSize/tracks a brief moment to populate if still zero
+                if item.presentationSize.width <= 1 && item.tracks.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                let readyMs = Int(Date().timeIntervalSince(start) * 1000)
+                let hasValidMedia = !item.tracks.isEmpty || (item.presentationSize.width > 1 && item.presentationSize.height > 1)
+                if hasValidMedia {
+                    return (true, readyMs, item.tracks.count, item.presentationSize, nil)
+                }
+                return (false, readyMs, item.tracks.count, item.presentationSize, "readyToPlay but 0 tracks/0x0 size")
+            }
+            if item.status == .failed {
+                let nsErr = item.error as NSError?
+                let desc = nsErr.map { "\($0.domain)#\($0.code): \($0.localizedDescription)" } ?? "AVPlayerItem failed"
+                return (false, Int(Date().timeIntervalSince(start) * 1000), item.tracks.count, item.presentationSize, desc)
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return (false, Int(Date().timeIntervalSince(start) * 1000), item.tracks.count, item.presentationSize, "timeout_after_\(Int(timeoutSeconds))s")
     }
 }

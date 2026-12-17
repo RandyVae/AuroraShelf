@@ -3,6 +3,7 @@ package com.aurorashelf.app.data
 import androidx.media3.common.PlaybackException
 import com.aurorashelf.app.data.playback.ResilientLoadErrorHandlingPolicy
 import com.aurorashelf.app.data.playback.ResilientOkHttpDataSource
+import com.aurorashelf.app.data.playback.StreamPreloadCache
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -542,5 +543,111 @@ class PlaybackResolverTest {
                 storedReferer = "",
             ),
         )
+    }
+
+    @Test fun missAvPackedScriptUnpacksCSurritEmptyDictSlot() {
+        val resolver = PlaybackResolver()
+        // Dictionary slot 12 ('c') is empty string so Dean Edwards leaves literal 'c' -> c-surrit.mrstcdn.store
+        val page = Jsoup.parse(
+            """
+            <script>
+            eval(function(p,a,c,k,e,d){e=function(c){return c};if(!''.replace(/^/,String)){while(c--){d[c]=k[c]||c}k=[function(e){return d[e]}];e=function(){return'\\w+'};c=1};while(c--){if(k[c]){p=p.replace(new RegExp('\\b'+e(c)+'\\b','g'),k[c])}}return p}('f=\'8://c-7.6/5-4-3-2-1/e.0\';',16,16,'m3u8|d20308920041|9c38|411c|45a1|0c73d32d|mrstcdn.store|surrit|https|video|720|source1280||source842|playlist|source'.split('|'),0,{}))
+            </script>
+            """.trimIndent(),
+            "https://missav.media/cn/ssis-002",
+        )
+        assertEquals(
+            "https://c-surrit.mrstcdn.store/0c73d32d-45a1-411c-9c38-d20308920041/playlist.m3u8",
+            resolver.parse(page)?.url,
+        )
+    }
+
+    @Test fun normalizeMediaStreamUrlCollapsesDoubleSlashesAfterHost() {
+        val resolver = PlaybackResolver()
+        assertEquals(
+            "https://la.btc620.com/mp43/613655.mp4?st=abc&e=123",
+            resolver.normalizeMediaStreamUrl("https://la.btc620.com//mp43/613655.mp4?st=abc&e=123"),
+        )
+    }
+
+    @Test fun huavodTokenSingleUseConsumeAndRemainingWaitCalculation() {
+        PlaybackResolver.clearHuavodTokensForTest()
+        val ep = "777666-1-1"
+        PlaybackResolver.cacheHuavodTokenForTest(
+            ep,
+            HuavodTokenEntry(
+                token = "mt_once",
+                adDurationMs = 8_000L,
+                issuedAtMs = 10_000L,
+                channelKey = null,
+            ),
+        )
+        val first = PlaybackResolver.consumeHuavodTokenForTest(ep)
+        assertNotNull(first)
+        assertEquals("mt_once", first?.token)
+        assertNull(PlaybackResolver.consumeHuavodTokenForTest(ep))
+
+        assertEquals(
+            4_200L,
+            PlaybackResolver.huavodRemainingWaitMs(
+                adDurationMs = 8_000L,
+                issuedAtMs = 10_000L,
+                nowMs = 15_000L,
+            ),
+        )
+        assertEquals(
+            0L,
+            PlaybackResolver.huavodRemainingWaitMs(
+                adDurationMs = 8_000L,
+                issuedAtMs = 10_000L,
+                nowMs = 20_000L,
+            ),
+        )
+        PlaybackResolver.clearHuavodTokensForTest()
+    }
+
+    @Test fun streamPreloadCacheParsesVariantsInitAndByteRangeSafely() {
+        assertTrue(StreamPreloadCache.isLikelyHlsUrl("https://cdn.example.com/v/master.m3u8?t=1"))
+        assertFalse(StreamPreloadCache.isLikelyHlsUrl("https://cdn.example.com/v/video.mp4"))
+
+        val master = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=1200000
+            720p/index.m3u8
+        """.trimIndent()
+        assertEquals(
+            "https://cdn.example.com/v/720p/index.m3u8",
+            StreamPreloadCache.parseFirstVariantPlaylistUrl(master, "https://cdn.example.com/v/master.m3u8"),
+        )
+
+        val media = """
+            #EXTM3U
+            #EXT-X-MAP:URI="init.mp4"
+            #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
+            #EXTINF:4.0,
+            seg0.ts
+            #EXTINF:4.0,
+            seg1.ts
+            #EXTINF:4.0,
+            seg2.ts
+        """.trimIndent()
+        val res = StreamPreloadCache.parseInitialHlsResources(media, "https://cdn.example.com/v/720p/index.m3u8", maxSegments = 2)
+        assertEquals(
+            listOf("https://cdn.example.com/v/720p/init.mp4", "https://cdn.example.com/v/720p/key.bin"),
+            res.initAndKeyUrls,
+        )
+        assertEquals(
+            listOf("https://cdn.example.com/v/720p/seg0.ts", "https://cdn.example.com/v/720p/seg1.ts"),
+            res.segmentUrls,
+        )
+
+        val byteRangeMedia = """
+            #EXTM3U
+            #EXTINF:4.0,
+            #EXT-X-BYTERANGE:1000@0
+            full.mp4
+        """.trimIndent()
+        val byteRangeRes = StreamPreloadCache.parseInitialHlsResources(byteRangeMedia, "https://cdn.example.com/v/index.m3u8")
+        assertTrue(byteRangeRes.segmentUrls.isEmpty())
     }
 }

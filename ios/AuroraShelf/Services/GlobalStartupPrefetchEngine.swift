@@ -17,33 +17,66 @@ public final class GlobalStartupPrefetchEngine: ObservableObject {
 
     private init() {}
 
-    /// 启动期轻量级非阻塞预热：同步远端自愈配置、刷新登录态、等待首页首个视频源就绪后预热首屏封面与排头流
+    /// 启动期非阻塞全源预热：热启中继端口、全量域名预连接、等待首页首源稳定后错峰水合全部源首屏快照
     public func startGlobalWarmup() {
         guard !hasStarted else { return }
         hasStarted = true
         isWarmingUp = true
 
-        // 1. 远端自愈配置清单异步同步（3 秒短超时）与核心首页源 TCP/TLS 预连接
-        RemoteSourceManifest.shared.syncInBackground()
-        let warmURLs = [
-            "https://huavod.com/",
-            "https://huangguoai.com/"
-        ].compactMap(URL.init(string:))
-        AuroraNetworkEngine.shared.prewarmOrigins(warmURLs)
-
-        // 2. 若本地已持有登录令牌，启动时静默刷新会话
-        if AccountService.shared.hasToken {
-            Task(priority: .utility) {
-                await AccountService.shared.refresh()
-            }
+        // 1. 热启本地 HLS/MP4 预缓冲中继监听端口，同步远端自愈配置
+        Task(priority: .userInitiated) {
+            await HLSLoopbackRelayServer.shared.warmUp()
         }
+        RemoteSourceManifest.shared.syncInBackground()
 
-        // 3. 等待首页 VideoRepository 首屏数据稳定后再预热首屏封面与前 2 部播放流（不主动请求未打开的论坛/漫画 Tab）
+        // 2. 全平台域名 DNS/TLS 并行预连接（有界并发 = 4）
         warmupTask = Task(priority: .utility) { [weak self] in
             guard let self else { return }
+            await self.prewarmAllOriginsBounded()
+
+            // 3. 若本地已持有登录令牌，启动时静默刷新会话
+            if AccountService.shared.hasToken {
+                await AccountService.shared.refresh()
+            }
+
+            // 4. 等待首页首个视频源就绪后预热首屏封面与流，随后有节制水合全部其余源首屏
             await self.warmupVideoModuleAfterInitialFeed()
             self.warmupCachedSnapshotsOnly()
+            await self.hydrateAllSourcesInBackground()
             self.isWarmingUp = false
+        }
+    }
+
+    private func prewarmAllOriginsBounded() async {
+        var origins: [URL] = []
+        var seenHosts = Set<String>()
+
+        func appendOrigin(_ raw: String) {
+            guard let url = URL(string: raw),
+                  let scheme = url.scheme,
+                  let host = url.host?.lowercased(),
+                  let root = URL(string: "\(scheme)://\(host)/"),
+                  seenHosts.insert(host).inserted else { return }
+            origins.append(root)
+        }
+
+        for src in VideoSourceCatalog.allSources {
+            appendOrigin(src.baseUrl)
+        }
+        for src in ComicSourceCatalog.allSources where src.id != "picacg" {
+            appendOrigin(src.baseUrl)
+        }
+        appendOrigin("https://stripchat.com/")
+        appendOrigin("https://mmp.doppiocdn.com/")
+        appendOrigin("https://hornystudents.com/")
+        appendOrigin("https://t66y.com/")
+
+        var idx = 0
+        while idx < origins.count && !Task.isCancelled {
+            let chunk = Array(origins[idx..<min(idx + 4, origins.count)])
+            idx += 4
+            AuroraNetworkEngine.shared.prewarmOrigins(chunk)
+            try? await Task.sleep(for: .milliseconds(120))
         }
     }
 
@@ -64,12 +97,122 @@ public final class GlobalStartupPrefetchEngine: ObservableObject {
             )
         }
 
-        let maxStreamPrewarm = repo.currentSource.id == VideoSourceCatalog.huavod.id ? 1 : 2
-        for video in feed.prefix(maxStreamPrewarm) {
-            VideoPreloadManager.shared.prewarm(video: video)
+        VideoPreloadManager.shared.prewarmBatch(videos: feed, maxCount: 6)
+        self.warmedVideoCount = feed.count
+    }
+
+    private enum WarmWorkItem: Sendable {
+        case video(VideoSourceDefinition)
+        case comic(ComicSourceDefinition)
+        case live
+        case forum
+    }
+
+    /// 对未打开的其余视频源、免登录漫画源、直播源与论坛板块做有界并发（=3）错峰首屏快照水合；
+    /// 命中 <10 分钟新鲜快照直接跳过网络，正在播片期间主动让出带宽。
+    private func hydrateAllSourcesInBackground() async {
+        let currentVideoID = VideoRepository.shared.currentSource.id
+        var queue: [WarmWorkItem] = []
+        for src in VideoSourceCatalog.allSources where src.id != currentVideoID {
+            queue.append(.video(src))
+        }
+        for src in ComicSourceCatalog.allSources where src.id != "picacg" {
+            queue.append(.comic(src))
+        }
+        queue.append(.live)
+        queue.append(.forum)
+
+        var idx = 0
+        while idx < queue.count && !Task.isCancelled {
+            while VideoPreloadManager.shared.isPlaybackActive && !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            guard !Task.isCancelled else { return }
+
+            let end = min(idx + 3, queue.count)
+            let batch = Array(queue[idx..<end])
+            idx = end
+
+            let engine = self
+            await withTaskGroup(of: Void.self) { group in
+                for item in batch {
+                    group.addTask {
+                        await engine.hydrateWorkItem(item)
+                    }
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
+    private func hydrateWorkItem(_ item: WarmWorkItem) async {
+        switch item {
+        case .video(let src):
+            await hydrateTypedWorkItem(video: src)
+        case .comic(let src):
+            await hydrateTypedWorkItem(comic: src)
+        case .live:
+            await hydrateTypedWorkItem(isLive: true)
+        case .forum:
+            await hydrateTypedWorkItem(isForum: true)
+        }
+    }
+
+    private func hydrateTypedWorkItem(
+        video: VideoSourceDefinition? = nil,
+        comic: ComicSourceDefinition? = nil,
+        isLive: Bool = false,
+        isForum: Bool = false
+    ) async {
+        let now = Date().timeIntervalSince1970
+        if let src = video {
+            let category = src.categories.first ?? "全部"
+            if let snap = SourceSnapshotStore.shared.getVideoFeed(sourceId: src.id, category: category),
+               !snap.items.isEmpty,
+               (now - snap.savedAtEpoch) < 600 {
+                for v in snap.items.prefix(4) where !v.coverUrl.isEmpty {
+                    CoverImageLoader.shared.preload(url: v.coverUrl, baseURL: v.coverBaseURL)
+                }
+                return
+            }
+            if let fetched = try? await VideoRepository.shared.fetchVideosForSource(src, category: category, page: 1),
+               !fetched.isEmpty {
+                SourceSnapshotStore.shared.putVideoFeed(sourceId: src.id, category: category, items: fetched)
+                for v in fetched.prefix(4) where !v.coverUrl.isEmpty {
+                    CoverImageLoader.shared.preload(url: v.coverUrl, baseURL: v.coverBaseURL)
+                }
+            }
+            return
         }
 
-        self.warmedVideoCount = feed.count
+        if let src = comic {
+            let category = src.categories.first ?? "全部"
+            if let snap = SourceSnapshotStore.shared.getComicFeed(sourceId: src.id, category: category),
+               !snap.items.isEmpty,
+               (now - snap.savedAtEpoch) < 600 {
+                for c in snap.items.prefix(4) where !c.coverUrl.isEmpty {
+                    CoverImageLoader.shared.preload(url: c.coverUrl, baseURL: c.coverBaseURL)
+                }
+                return
+            }
+            if let fetched = try? await ComicRepository.shared.fetchRealComics(source: src, category: category, page: 1),
+               !fetched.isEmpty {
+                SourceSnapshotStore.shared.putComicFeed(sourceId: src.id, category: category, items: fetched)
+                for c in fetched.prefix(4) where !c.coverUrl.isEmpty {
+                    CoverImageLoader.shared.preload(url: c.coverUrl, baseURL: c.coverBaseURL)
+                }
+            }
+            return
+        }
+
+        if isLive {
+            await LiveRepository.shared.prewarmSnapshotIfStale()
+            return
+        }
+
+        if isForum {
+            await ForumRepository.shared.prewarmSnapshotIfStale()
+        }
     }
 
     /// 仅针对本地已落盘的 SWR 缓存快照预热少量封面（零额外列表网络请求）

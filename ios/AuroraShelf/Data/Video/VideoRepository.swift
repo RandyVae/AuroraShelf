@@ -131,6 +131,10 @@ public final class VideoRepository: ObservableObject {
             applyFeedItems(snapshot.items, source: source, category: initialCategory)
             self.isLoading = false
             print("[AuroraPerf] video_switch_swr_hit source=\(source.id) count=\(snapshot.items.count) fresh=\(snapshot.isFresh)")
+            for video in self.feedVideos.prefix(6) where !video.coverUrl.isEmpty {
+                CoverImageLoader.shared.preload(url: video.coverUrl, baseURL: video.coverBaseURL)
+            }
+            VideoPreloadManager.shared.prewarmBatch(videos: self.feedVideos)
         } else {
             self.feedVideos = []
             self.billboardVideo = nil
@@ -196,6 +200,7 @@ public final class VideoRepository: ObservableObject {
            !snapshot.items.isEmpty {
             applyFeedItems(snapshot.items, source: source, category: category)
             print("[AuroraPerf] video_swr_hit source=\(source.id) category=\(category) count=\(snapshot.items.count) fresh=\(snapshot.isFresh)")
+            VideoPreloadManager.shared.prewarmBatch(videos: self.feedVideos)
         }
         self.isLoading = self.feedVideos.isEmpty
         self.feedError = nil
@@ -218,11 +223,7 @@ public final class VideoRepository: ObservableObject {
                 self.isLoading = false
                 self.feedError = nil
 
-                if targetSource.id == VideoSourceCatalog.huavod.id {
-                    for video in self.feedVideos.prefix(2) {
-                        VideoPreloadManager.shared.prewarm(video: video)
-                    }
-                }
+                VideoPreloadManager.shared.prewarmBatch(videos: self.feedVideos)
                 let defaultCategory = targetSource.categories.first ?? "全部"
                 if category == "全部" || category == defaultCategory {
                     self.hydrateOverviewShelves(for: targetSource, activeCategory: category, generation: generation)
@@ -249,11 +250,13 @@ public final class VideoRepository: ObservableObject {
         shelfHydrationTask?.cancel()
         shelfHydrationTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            try? await Task.sleep(for: .milliseconds(350))
             for cat in shelfCategories {
                 guard !Task.isCancelled,
                       self.feedGeneration == generation,
                       self.currentSource.id == source.id,
-                      self.currentCategory == activeCategory else { return }
+                      self.currentCategory == activeCategory,
+                      !VideoPreloadManager.shared.isPlaybackActive else { return }
                 if cat == activeCategory { continue }
                 let resolvedItems: [VideoItem]?
                 if let freshSnap = SourceSnapshotStore.shared.getVideoFeed(sourceId: source.id, category: cat),
@@ -1649,10 +1652,11 @@ public final class VideoRepository: ObservableObject {
                let srcMatch = srcRegex.firstMatch(in: decodedSnippet, options: [], range: NSRange(location: 0, length: (decodedSnippet as NSString).length)),
                srcMatch.numberOfRanges > 1 {
                 let streamCandidate = (decodedSnippet as NSString).substring(with: srcMatch.range(at: 1))
-                if let streamURL = URL(string: cleanHlsUrl(streamCandidate)),
+                let normalizedStream = Self.normalizeMediaStreamPath(cleanHlsUrl(streamCandidate))
+                if let streamURL = URL(string: normalizedStream),
                    ["http", "https"].contains(streamURL.scheme?.lowercased() ?? ""),
                    let host = streamURL.host?.lowercased(), !host.contains("91p52.com") {
-                    return PlaybackSourceResult(url: streamURL, headers: headers, referer: "https://h1014.sol148.com/", title: title)
+                    return PlaybackSourceResult(url: streamURL, headers: headers, referer: "\(winningOrigin)/", title: title)
                 }
             }
         }
@@ -1663,11 +1667,11 @@ public final class VideoRepository: ObservableObject {
             let matches = regex.matches(in: html, options: [], range: fullRange)
             for match in matches where match.numberOfRanges > 1 {
                 let rawStream = nsHtml.substring(with: match.range(at: 1))
-                let cleanStream = cleanHlsUrl(rawStream)
+                let cleanStream = Self.normalizeMediaStreamPath(cleanHlsUrl(rawStream))
                 if let streamUrl = URL(string: cleanStream),
                    let host = streamUrl.host?.lowercased(),
                    !host.contains("91p52.com") {
-                    return PlaybackSourceResult(url: streamUrl, headers: headers, referer: "https://h1014.sol148.com/", title: title)
+                    return PlaybackSourceResult(url: streamUrl, headers: headers, referer: "\(winningOrigin)/", title: title)
                 }
             }
         }
@@ -2325,6 +2329,16 @@ public final class VideoRepository: ObservableObject {
         throw VideoFeedError.malformedResponse(source: source.name)
     }
 
+    nonisolated static func normalizeMediaStreamPath(_ rawUrl: String) -> String {
+        guard let schemeRange = rawUrl.range(of: "://") else { return rawUrl }
+        let prefix = String(rawUrl[..<schemeRange.upperBound])
+        let rest = String(rawUrl[schemeRange.upperBound...])
+        let splitIdx = rest.firstIndex(where: { $0 == "?" || $0 == "#" }) ?? rest.endIndex
+        let authorityAndPath = String(rest[..<splitIdx]).replacingOccurrences(of: #"/{2,}"#, with: "/", options: .regularExpression)
+        let suffix = String(rest[splitIdx...])
+        return prefix + authorityAndPath + suffix
+    }
+
     private nonisolated func decodeHTML(_ data: Data) -> String? {
         String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: .shiftJIS)
@@ -2396,6 +2410,53 @@ public final class VideoRepository: ObservableObject {
         return try await resolveHuavodEpisode(episode: targetEpisode, title: title)
     }
 
+    static func huavodRemainingWaitMs(
+        adDurationMs: Int,
+        issuedAt: Date,
+        now: Date = Date(),
+        safetyBufferMs: Int = 1_200
+    ) -> Int {
+        let elapsedMs = max(0, Int(now.timeIntervalSince(issuedAt) * 1000.0))
+        let requiredMs = max(0, adDurationMs) + max(0, safetyBufferMs)
+        return max(0, requiredMs - elapsedMs)
+    }
+
+    func prefetchHuavodNextToken(episode: String) async {
+        guard !episode.isEmpty,
+              !VideoPreloadManager.shared.hasValidHuavodToken(episode: episode),
+              let nextURL = URL(string: "https://huavod.com/Player/next?episode=\(episode)") else {
+            return
+        }
+        let playerURL = "https://huavod.com/Player/ec?episode=\(episode)"
+        var nextRequest = URLRequest(url: nextURL)
+        nextRequest.setValue(playerURL, forHTTPHeaderField: "Referer")
+        nextRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let nextData = try? await requestFeedData(for: nextRequest, source: "华视影院"),
+              let token = try? Self.huavodResolveToken(from: nextData) else {
+            return
+        }
+        var adDurationMs = 0
+        var directChannelURL: URL?
+        if let root = try? JSONSerialization.jsonObject(with: nextData) as? [String: Any],
+           let payload = root["data"] as? [String: Any] {
+            if let channelKey = payload["channel_key"] as? String,
+               !channelKey.contains("b-cdn.net"),
+               channelKey.contains(".m3u8"),
+               let parsed = URL(string: channelKey.replacingOccurrences(of: "\\/", with: "/")) {
+                directChannelURL = parsed
+            }
+            if let rawAd = (payload["ad_duration_ms"] as? NSNumber)?.intValue {
+                adDurationMs = max(0, rawAd)
+            }
+        }
+        VideoPreloadManager.shared.cacheHuavodToken(
+            episode: episode,
+            token: token,
+            adDurationMs: adDurationMs,
+            directChannelURL: directChannelURL
+        )
+    }
+
     private func resolveHuavodEpisode(episode: String, title: String) async throws -> PlaybackSourceResult {
         guard let nextURL = URL(string: "https://huavod.com/Player/next?episode=\(episode)"),
               let resolveURL = URL(string: "https://huavod.com/Player/resolveUrl") else {
@@ -2407,26 +2468,41 @@ public final class VideoRepository: ObservableObject {
 
         for attempt in 1...2 {
             do {
-                var nextRequest = URLRequest(url: nextURL)
-                nextRequest.setValue(playerURL, forHTTPHeaderField: "Referer")
-                nextRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-                let nextData = try await requestFeedData(for: nextRequest, source: "华视影院")
-                let token = try Self.huavodResolveToken(from: nextData)
-                if let root = try? JSONSerialization.jsonObject(with: nextData) as? [String: Any],
-                   let payload = root["data"] as? [String: Any] {
-                    // Fast path: 若是非 BunnyCDN 的直接 m3u8，直接秒开
-                    if let channelKey = payload["channel_key"] as? String,
-                       !channelKey.contains("b-cdn.net"),
-                       channelKey.contains(".m3u8"),
-                       let channelURL = URL(string: channelKey.replacingOccurrences(of: "\\/", with: "/")) {
-                        return PlaybackSourceResult(url: channelURL, referer: playerURL, title: title)
+                let token: String
+                if attempt == 1, let preissued = VideoPreloadManager.shared.consumeHuavodToken(episode: episode) {
+                    if let directURL = preissued.directChannelURL {
+                        return PlaybackSourceResult(url: directURL, referer: playerURL, title: title)
                     }
-                    if let adDuration = (payload["ad_duration_ms"] as? NSNumber)?.intValue {
-                        // 关键修复：严禁提前发起请求！华视服务端以 Redis 签发时间为准，提前哪怕 1 毫秒就会判定 too early 并不恢复地销毁 token。
-                        // 必须增加 1200ms 的安全网络与时钟误差缓冲，保证服务端绝对已过广告时长。
-                        let safeWait = max(0, adDuration) + 1_200
-                        if safeWait > 0 {
-                            try await Task.sleep(for: .milliseconds(safeWait))
+                    let remainingWait = Self.huavodRemainingWaitMs(
+                        adDurationMs: preissued.adDurationMs,
+                        issuedAt: preissued.issuedAt
+                    )
+                    if remainingWait > 0 {
+                        try await Task.sleep(for: .milliseconds(remainingWait))
+                    }
+                    token = preissued.token
+                } else {
+                    var nextRequest = URLRequest(url: nextURL)
+                    nextRequest.setValue(playerURL, forHTTPHeaderField: "Referer")
+                    nextRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+                    let nextData = try await requestFeedData(for: nextRequest, source: "华视影院")
+                    token = try Self.huavodResolveToken(from: nextData)
+                    if let root = try? JSONSerialization.jsonObject(with: nextData) as? [String: Any],
+                       let payload = root["data"] as? [String: Any] {
+                        // Fast path: 若是非 BunnyCDN 的直接 m3u8，直接秒开
+                        if let channelKey = payload["channel_key"] as? String,
+                           !channelKey.contains("b-cdn.net"),
+                           channelKey.contains(".m3u8"),
+                           let channelURL = URL(string: channelKey.replacingOccurrences(of: "\\/", with: "/")) {
+                            return PlaybackSourceResult(url: channelURL, referer: playerURL, title: title)
+                        }
+                        if let adDuration = (payload["ad_duration_ms"] as? NSNumber)?.intValue {
+                            // 关键修复：严禁提前发起请求！华视服务端以 Redis 签发时间为准，提前哪怕 1 毫秒就会判定 too early 并不恢复地销毁 token。
+                            // 必须增加 1200ms 的安全网络与时钟误差缓冲，保证服务端绝对已过广告时长。
+                            let safeWait = max(0, adDuration) + 1_200
+                            if safeWait > 0 {
+                                try await Task.sleep(for: .milliseconds(safeWait))
+                            }
                         }
                     }
                 }

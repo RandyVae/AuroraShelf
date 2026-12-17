@@ -36,6 +36,12 @@ internal class SourceSnapshotStoreInstance(
         val savedAtMs: Long,
     )
 
+    private data class DecodedSlot(
+        val items: List<*>,
+        val savedAtMs: Long,
+    )
+
+    private val decodedCache = ConcurrentHashMap<String, DecodedSlot>()
     private val memoryCache = ConcurrentHashMap<String, MemorySlot>()
 
     fun getVideoFeed(sourceUrl: String, categoryKey: String): SnapshotResult<VideoItem>? {
@@ -47,7 +53,7 @@ internal class SourceSnapshotStoreInstance(
         if (videos.isEmpty()) return
         val key = "video|${sourceUrl.trimEnd('/')}|$categoryKey"
         val retained = videos.distinctBy(VideoItem::id).take(MAX_ITEMS_PER_SLOT)
-        writeSlot(key, encodeVideos(retained))
+        writeSlot(key, encodeVideos(retained), retained)
     }
 
     fun getComicFeed(sourceId: String, categoryId: String): SnapshotResult<ComicSummary>? {
@@ -59,7 +65,7 @@ internal class SourceSnapshotStoreInstance(
         if (comics.isEmpty()) return
         val key = "comic|$sourceId|$categoryId"
         val retained = comics.distinctBy { it.sourceId to it.id }.take(MAX_ITEMS_PER_SLOT)
-        writeSlot(key, encodeComics(retained))
+        writeSlot(key, encodeComics(retained), retained)
     }
 
     fun getLiveFeed(sourceId: String, categoryKey: String): SnapshotResult<LiveItem>? {
@@ -71,7 +77,7 @@ internal class SourceSnapshotStoreInstance(
         if (items.isEmpty()) return
         val key = "live|$sourceId|$categoryKey"
         val retained = items.distinctBy(LiveItem::id).take(MAX_ITEMS_PER_SLOT)
-        writeSlot(key, encodeLives(retained))
+        writeSlot(key, encodeLives(retained), retained)
     }
 
     fun getForumFeed(boardKey: String = "all"): SnapshotResult<ForumPost>? {
@@ -83,10 +89,11 @@ internal class SourceSnapshotStoreInstance(
         if (posts.isEmpty()) return
         val key = "forum|$boardKey"
         val retained = posts.distinctBy { it.sourceId to it.id }.take(MAX_ITEMS_PER_SLOT)
-        writeSlot(key, encodeForumPosts(retained))
+        writeSlot(key, encodeForumPosts(retained), retained)
     }
 
     fun clearAll() {
+        decodedCache.clear()
         memoryCache.clear()
         runCatching {
             cacheDirProvider()?.listFiles()?.forEach { it.delete() }
@@ -95,6 +102,22 @@ internal class SourceSnapshotStoreInstance(
 
     private fun <T> readSlot(key: String, decoder: (JSONArray) -> List<T>): SnapshotResult<T>? {
         val now = clock()
+        decodedCache[key]?.let { decoded ->
+            if (decoded.savedAtMs <= 0L || now - decoded.savedAtMs > MAX_STALE_MS) {
+                decodedCache.remove(key)
+                memoryCache.remove(key)
+                runCatching { fileForKey(key)?.delete() }
+                return null
+            }
+            @Suppress("UNCHECKED_CAST")
+            val typedItems = runCatching { decoded.items as List<T> }.getOrNull()
+            if (!typedItems.isNullOrEmpty()) {
+                val isFresh = now - decoded.savedAtMs in 0..FRESH_TTL_MS
+                return SnapshotResult(items = typedItems, savedAtMs = decoded.savedAtMs, isFresh = isFresh)
+            }
+            decodedCache.remove(key)
+        }
+
         val mem = memoryCache[key]
         val rawPayload = if (mem != null) {
             mem.json
@@ -109,6 +132,7 @@ internal class SourceSnapshotStoreInstance(
         val obj = runCatching { JSONObject(rawPayload) }.getOrNull() ?: return null
         val savedAtMs = obj.optLong("savedAtMs", 0L)
         if (savedAtMs <= 0L || now - savedAtMs > MAX_STALE_MS) {
+            decodedCache.remove(key)
             memoryCache.remove(key)
             runCatching { fileForKey(key)?.delete() }
             return null
@@ -116,16 +140,19 @@ internal class SourceSnapshotStoreInstance(
         val arr = obj.optJSONArray("items") ?: return null
         val items = runCatching { decoder(arr) }.getOrDefault(emptyList())
         if (items.isEmpty()) return null
+        decodedCache[key] = DecodedSlot(items = items, savedAtMs = savedAtMs)
+        trimMemoryIfNeeded()
         val isFresh = now - savedAtMs in 0..FRESH_TTL_MS
         return SnapshotResult(items = items, savedAtMs = savedAtMs, isFresh = isFresh)
     }
 
-    private fun writeSlot(key: String, itemsArray: JSONArray) {
+    private fun writeSlot(key: String, itemsArray: JSONArray, decodedItems: List<*>) {
         val now = clock()
         val envelope = JSONObject().apply {
             put("savedAtMs", now)
             put("items", itemsArray)
         }.toString()
+        decodedCache[key] = DecodedSlot(items = decodedItems, savedAtMs = now)
         memoryCache[key] = MemorySlot(envelope, now)
         trimMemoryIfNeeded()
 
@@ -143,6 +170,10 @@ internal class SourceSnapshotStoreInstance(
     }
 
     private fun trimMemoryIfNeeded() {
+        if (decodedCache.size > MAX_SLOTS) {
+            val decodedVictims = decodedCache.entries.sortedBy { it.value.savedAtMs }.take(decodedCache.size - MAX_SLOTS)
+            decodedVictims.forEach { decodedCache.remove(it.key) }
+        }
         if (memoryCache.size <= MAX_SLOTS) return
         val victims = memoryCache.entries.sortedBy { it.value.savedAtMs }.take(memoryCache.size - MAX_SLOTS)
         victims.forEach { memoryCache.remove(it.key) }
@@ -328,9 +359,9 @@ internal class SourceSnapshotStoreInstance(
     }
 
     companion object {
-        internal const val FRESH_TTL_MS = 90_000L
-        internal const val MAX_STALE_MS = 72L * 3_600_000L
-        private const val MAX_SLOTS = 32
+        internal const val FRESH_TTL_MS = 180_000L
+        internal const val MAX_STALE_MS = 7L * 24L * 3_600_000L
+        private const val MAX_SLOTS = 256
         private const val MAX_ITEMS_PER_SLOT = 36
     }
 }

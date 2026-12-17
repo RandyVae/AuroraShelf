@@ -82,6 +82,7 @@ public struct VideoDetailPlaybackScreen: View {
     @State private var didPlayToEndObserverToken: NSObjectProtocol?
     @State private var failedToPlayObserverToken: NSObjectProtocol?
     @State private var recoveryStage: Int = 0
+    @State private var currentPlayUsedRelay: Bool = false
     @State private var isSwitchingNextEpisode: Bool = false
     @State private var activeResolveID = UUID()
     @State private var isViewDismissed: Bool = false
@@ -346,6 +347,7 @@ public struct VideoDetailPlaybackScreen: View {
         }
         .onAppear {
             isViewDismissed = false
+            VideoPreloadManager.shared.setPlaybackActive(true)
             setupDeviceOrientationTrackingIfNeeded()
             let args = CommandLine.arguments
             if args.contains("--detail-landscape") {
@@ -359,6 +361,7 @@ public struct VideoDetailPlaybackScreen: View {
         }
         .onDisappear {
             isViewDismissed = true
+            VideoPreloadManager.shared.setPlaybackActive(false)
             tearDownDeviceOrientationTracking()
             restoreBrightnessAndOrientationIfNeeded()
             cleanupPlayer(forceStopPlayer: !PictureInPictureManager.shared.isPiPActiveOrStarting)
@@ -2016,8 +2019,10 @@ public struct VideoDetailPlaybackScreen: View {
                !isViewDismissed,
                !Task.isCancelled,
                activeResolveID == resolveID {
-                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
-                try? AVAudioSession.sharedInstance().setActive(true)
+                Task.detached(priority: .userInitiated) {
+                    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                }
                 let wasPlayingInPiP = retainedPlayer.timeControlStatus == .playing || retainedPlayer.rate > 0
                 if wasPlayingInPiP, retainedPlayer.rate > 0 {
                     self.playbackRate = retainedPlayer.rate
@@ -2052,12 +2057,22 @@ public struct VideoDetailPlaybackScreen: View {
             }
             guard activeResolveID == resolveID, !isViewDismissed, !Task.isCancelled else { return }
             let isHLS = result.url.path.lowercased().hasSuffix(".m3u8") || result.url.absoluteString.lowercased().contains(".m3u8")
-            if useRelay, isHLS,
-               let relayURL = await HLSLoopbackRelayServer.shared.relayURL(for: result.url, referer: result.referer, headers: result.headers) {
+            let hasPrebuffered = HLSLoopbackRelayServer.shared.hasPrebufferedData(for: result.url)
+            let isTwimg = result.url.host?.lowercased().hasSuffix("twimg.com") == true
+            let shouldUseRelay = useRelay || hasPrebuffered || isHLS || isTwimg
+            if shouldUseRelay,
+               let relayURL = await HLSLoopbackRelayServer.shared.relayURL(
+                   for: result.url,
+                   referer: result.referer,
+                   headers: result.headers,
+                   isHLS: isHLS
+               ) {
                 guard activeResolveID == resolveID, !isViewDismissed, !Task.isCancelled else { return }
-                initPlayer(url: relayURL, referer: nil, headers: [:])
+                currentPlayUsedRelay = true
+                initPlayer(url: relayURL, referer: nil, headers: [:], hasPrebuffered: hasPrebuffered)
             } else {
-                initPlayer(url: result.url, referer: result.referer, headers: result.headers)
+                currentPlayUsedRelay = false
+                initPlayer(url: result.url, referer: result.referer, headers: result.headers, hasPrebuffered: false)
             }
             isResolving = false
         } catch {
@@ -2067,16 +2082,19 @@ public struct VideoDetailPlaybackScreen: View {
         }
     }
 
-    private func initPlayer(url: URL, referer: String?, headers: [String: String] = [:]) {
+    private func initPlayer(url: URL, referer: String?, headers: [String: String] = [:], hasPrebuffered: Bool = false) {
         guard !isViewDismissed else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        Task.detached(priority: .userInitiated) {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
 
         var assetOptions: [String: Any] = [:]
         var httpHeaders: [String: String] = [
             "User-Agent": PlaybackSourceResult.defaultUserAgent
         ]
-        if let ref = referer, let refURL = URL(string: ref) {
+        if let cleanRef = HLSLoopbackRelayServer.sanitizeRefererHeader(referer, for: url),
+           let refURL = URL(string: cleanRef) {
             httpHeaders["Referer"] = refURL.absoluteString
             if refURL.host?.lowercased() == url.host?.lowercased() {
                 let origin = (refURL.scheme.map { "\($0)://" } ?? "") + (refURL.host ?? "")
@@ -2092,13 +2110,22 @@ public struct VideoDetailPlaybackScreen: View {
                originHost != targetHost {
                 continue
             }
+            if k.caseInsensitiveCompare("Referer") == .orderedSame,
+               HLSLoopbackRelayServer.sanitizeRefererHeader(v, for: url) == nil {
+                continue
+            }
             httpHeaders[k] = v
         }
         assetOptions["AVURLAssetHTTPHeaderFieldsKey"] = httpHeaders
         let asset = AVURLAsset(url: url, options: assetOptions)
         let playerItem = AVPlayerItem(asset: asset)
+        playerItem.preferredForwardBufferDuration = 1.5
+        playerItem.canUseNetworkResourcesForLiveStreamingWhilePaused = true
 
         let p = AVPlayer(playerItem: playerItem)
+        if hasPrebuffered {
+            p.automaticallyWaitsToMinimizeStalling = false
+        }
         self.isBuffering = true
         self.player = p
         self.isMuted = false
@@ -2180,10 +2207,7 @@ public struct VideoDetailPlaybackScreen: View {
                         self.isPlaying = wasPlaying
                         if wasPlaying {
                             if p.rate == 0 {
-                                p.play()
-                                if self.playbackRate != 1.0 {
-                                    p.rate = self.playbackRate
-                                }
+                                p.playImmediately(atRate: self.playbackRate > 0 ? self.playbackRate : 1.0)
                             }
                             UIApplication.shared.isIdleTimerDisabled = true
                         } else {
@@ -2206,10 +2230,7 @@ public struct VideoDetailPlaybackScreen: View {
                         let cmTime = CMTime(seconds: resumeSec, preferredTimescale: 600)
                         p.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
                     }
-                    p.play()
-                    if self.playbackRate != 1.0 {
-                        p.rate = self.playbackRate
-                    }
+                    p.playImmediately(atRate: self.playbackRate > 0 ? self.playbackRate : 1.0)
                     UIApplication.shared.isIdleTimerDisabled = true
                     self.scheduleHideControls()
                 } else if status == .failed {
@@ -2599,6 +2620,7 @@ public struct VideoDetailPlaybackScreen: View {
 
     private func dismissView() {
         isViewDismissed = true
+        VideoPreloadManager.shared.setPlaybackActive(false)
         tearDownDeviceOrientationTracking()
         restoreBrightnessAndOrientationIfNeeded()
         cleanupPlayer(forceStopPlayer: !PictureInPictureManager.shared.isPiPActiveOrStarting)

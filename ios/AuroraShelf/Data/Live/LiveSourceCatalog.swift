@@ -253,6 +253,32 @@ public final class LiveRepository: ObservableObject {
         }
     }
 
+    /// 静默后台预热默认直播广场快照（不覆盖当前筛选栏状态）
+    public func prewarmSnapshotIfStale() async {
+        let now = Date().timeIntervalSince1970
+        if let existing = SourceSnapshotStore.shared.getLiveFeed(sourceId: LiveSourceCatalog.allSourcesID, gender: "全部"),
+           !existing.items.isEmpty,
+           (now - existing.savedAtEpoch) < 600 {
+            for item in existing.items.prefix(4) {
+                let thumb = item.snapshotUrl.isEmpty ? item.avatarUrl : item.snapshotUrl
+                if !thumb.isEmpty {
+                    CoverImageLoader.shared.preload(url: thumb, baseURL: nil)
+                }
+            }
+            return
+        }
+        let outcome = await fetchSelectedSources(selectedSourceID: LiveSourceCatalog.allSourcesID, selectedGender: "全部")
+        if case .loaded(let streams, _) = outcome, !streams.isEmpty {
+            SourceSnapshotStore.shared.putLiveFeed(sourceId: LiveSourceCatalog.allSourcesID, gender: "全部", items: streams)
+            for item in streams.prefix(4) {
+                let thumb = item.snapshotUrl.isEmpty ? item.avatarUrl : item.snapshotUrl
+                if !thumb.isEmpty {
+                    CoverImageLoader.shared.preload(url: thumb, baseURL: nil)
+                }
+            }
+        }
+    }
+
     private nonisolated func fetchSelectedSources(selectedSourceID: String, selectedGender: String) async -> LiveFeedOutcome {
         if selectedSourceID == LiveSourceCatalog.allSourcesID {
             async let hsFeed = runCatchingStreams { try await self.fetchRealHornyStudentsFeed(gender: selectedGender) }

@@ -12,6 +12,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import com.aurorashelf.app.data.resilience.ResilientDns
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
@@ -347,10 +348,11 @@ internal class ResilientOkHttpDataSource(
             "doubanio.com",
         )
 
-        private val sharedPool = ConnectionPool(8, 2, TimeUnit.MINUTES)
+        private val sharedPool = ConnectionPool(20, 3, TimeUnit.MINUTES)
 
         private val strictClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
+                .dns(ResilientDns)
                 .connectionPool(sharedPool)
                 .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT))
                 .connectTimeout(DEFAULT_CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
@@ -403,6 +405,17 @@ internal class ResilientOkHttpDataSource(
             }
             val normalizedHost = requestHost?.lowercase().orEmpty()
             if (normalizedHost == "twimg.com" || normalizedHost.endsWith(".twimg.com")) {
+                val originKey = headers.keys.firstOrNull { it.equals("Origin", ignoreCase = true) }
+                if (originKey != null) {
+                    val originHost = runCatching { java.net.URI(headers[originKey].orEmpty()).host?.lowercase() }.getOrNull()
+                    if (originHost == null ||
+                        (originHost != "x.com" && !originHost.endsWith(".x.com") &&
+                            originHost != "twitter.com" && !originHost.endsWith(".twitter.com") &&
+                            originHost != "twimg.com" && !originHost.endsWith(".twimg.com"))
+                    ) {
+                        headers.remove(originKey)
+                    }
+                }
                 val refererHost = runCatching { java.net.URI(refererHeader).host?.lowercase() }.getOrNull()
                 if (refererHost == null ||
                     (refererHost != "x.com" && !refererHost.endsWith(".x.com") &&
@@ -412,6 +425,87 @@ internal class ResilientOkHttpDataSource(
                     headers.remove(refererKey)
                 }
             }
+        }
+
+        internal data class MediaProbeResult(
+            val statusCode: Int,
+            val contentType: String,
+            val finalUrl: String,
+            val prefixBytes: ByteArray,
+        )
+
+        /**
+         * Exercises the exact OkHttp strict/permissive TLS clients and header sanitization used by
+         * ExoPlayer playback, using java.net.URI so JVM unit tests can probe real media streams.
+         */
+        internal fun executeMediaProbe(
+            url: String,
+            referer: String,
+            extraHeaders: Map<String, String>,
+            userAgent: String,
+            rangeHeader: String? = "bytes=0-4095",
+        ): MediaProbeResult {
+            val parsedUri = java.net.URI(url)
+            val requestHost = parsedUri.host?.lowercase()
+            val headers = LinkedHashMap<String, String>()
+            if (referer.isNotBlank()) {
+                headers["Referer"] = referer
+                val refUri = runCatching { java.net.URI(referer) }.getOrNull()
+                if (refUri?.scheme != null && refUri.host != null && refUri.host.lowercase() == requestHost) {
+                    val portPart = if (refUri.port > 0) ":${refUri.port}" else ""
+                    headers["Origin"] = "${refUri.scheme}://${refUri.host}$portPart"
+                }
+            }
+            headers["Accept"] = "*/*"
+            headers.putAll(extraHeaders)
+            val originVal = headers["Origin"]
+            if (originVal != null && requestHost != null) {
+                val originHost = runCatching { java.net.URI(originVal).host?.lowercase() }.getOrNull()
+                if (originHost != null && originHost != requestHost) {
+                    headers.remove("Origin")
+                }
+            }
+            sanitizeRefererHeader(headers, requestHost)
+            headers.putIfAbsent("User-Agent", userAgent)
+            if (!rangeHeader.isNullOrBlank()) {
+                headers["Range"] = rangeHeader
+            }
+            val req = Request.Builder().url(url).apply {
+                headers.forEach { (k, v) -> header(k, v) }
+            }.get().build()
+
+            var usePermissive = false
+            var lastErr: IOException? = null
+            for (attempt in 0 until MAX_HTTP_ATTEMPTS) {
+                val client = if (usePermissive) permissiveClient else strictClient
+                try {
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful || !isInlineRetryableHttpStatus(resp.code) || attempt == MAX_HTTP_ATTEMPTS - 1) {
+                            val bytes = readUpToBytes(resp.body?.byteStream(), 65_536)
+                            return MediaProbeResult(
+                                statusCode = resp.code,
+                                contentType = resp.header("Content-Type").orEmpty(),
+                                finalUrl = resp.request.url.toString(),
+                                prefixBytes = bytes,
+                            )
+                        }
+                        val retryMs = parseRetryAfterMs(resp.header("Retry-After")) ?: inlineBackoffMs(attempt)
+                        Thread.sleep(retryMs)
+                    }
+                } catch (e: SSLException) {
+                    lastErr = e
+                    if (!usePermissive && isPermissiveTlsFallbackAllowed(requestHost)) {
+                        usePermissive = true
+                        continue
+                    }
+                    throw e
+                } catch (e: IOException) {
+                    lastErr = e
+                    if (attempt == MAX_HTTP_ATTEMPTS - 1) throw e
+                    Thread.sleep(inlineBackoffMs(attempt))
+                }
+            }
+            throw (lastErr ?: IOException("Media probe failed for $url"))
         }
 
         internal fun isExactRangeEnd416(requestedPosition: Long, contentRangeHeader: String?): Boolean {

@@ -3,6 +3,7 @@ package com.aurorashelf.app.data
 import java.io.IOException
 import java.net.URI
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -418,7 +419,7 @@ class PlaybackResolver {
             references.firstNotNullOfOrNull { ref ->
                 SourceAddress.resolve(page.baseUri(), ref)?.takeUnless(::isAdOrPreviewUrl)
             }?.let {
-                return PlaybackSource(it, pageLocation)
+                return PlaybackSource(normalizeMediaStreamUrl(it), pageLocation)
             }
         }
         val dataAttributes = page.select("[data-play-src], [data-video-src], [data-video-url]")
@@ -431,7 +432,7 @@ class PlaybackResolver {
         dataAttributes.firstNotNullOfOrNull { ref ->
             SourceAddress.resolve(page.baseUri(), ref)?.takeUnless(::isAdOrPreviewUrl)
         }?.let {
-            return PlaybackSource(it, pageLocation)
+            return PlaybackSource(normalizeMediaStreamUrl(it), pageLocation)
         }
 
         page.select("script#videoInitialData[type=application/json], script[type=application/json]")
@@ -474,6 +475,14 @@ class PlaybackResolver {
                 ?.let { return it }
         }
 
+        val unpacked = unpackPackedScripts(html)
+        if (unpacked.isNotEmpty()) {
+            DIRECT_HLS.findAll(cleanHlsUrl(unpacked))
+                .map { it.value }
+                .firstOrNull(::isValidHlsUrl)
+                ?.let { return it }
+        }
+
         val packed = PACKED_HLS.find(html)?.groupValues?.getOrNull(1) ?: return null
         val parts = packed.split('|').asReversed()
         for (index in 0..parts.size - 8) {
@@ -491,6 +500,60 @@ class PlaybackResolver {
         }
         return null
     }
+
+    internal fun normalizeMediaStreamUrl(rawUrl: String): String {
+        val schemeIdx = rawUrl.indexOf("://")
+        if (schemeIdx <= 0) return rawUrl
+        val prefix = rawUrl.substring(0, schemeIdx + 3)
+        val rest = rawUrl.substring(schemeIdx + 3)
+        val queryIdx = rest.indexOfAny(charArrayOf('?', '#'))
+        val authorityAndPath = if (queryIdx >= 0) rest.substring(0, queryIdx) else rest
+        val suffix = if (queryIdx >= 0) rest.substring(queryIdx) else ""
+        val collapsed = authorityAndPath.replace(Regex("/{2,}"), "/")
+        return prefix + collapsed + suffix
+    }
+
+    private fun unpackPackedScripts(html: String): String {
+        val matches = PACKED_EVAL.findAll(html)
+        val sb = StringBuilder()
+        for (match in matches) {
+            val radix = match.groupValues.getOrNull(2)?.toIntOrNull() ?: continue
+            val tokenCount = match.groupValues.getOrNull(3)?.toIntOrNull() ?: continue
+            if (radix !in 2..62 || tokenCount <= 0 || tokenCount > 2_000) continue
+            val payload = unescapeJsLiteral(match.groupValues[1])
+            val dict = unescapeJsLiteral(match.groupValues[4]).split('|')
+            val tokenMap = HashMap<String, String>(dict.size)
+            val limit = minOf(tokenCount, dict.size)
+            for (idx in 0 until limit) {
+                val value = dict[idx]
+                if (value.isNotEmpty()) {
+                    tokenMap[encodeRadix(idx, radix)] = value
+                }
+            }
+            if (tokenMap.isEmpty()) continue
+            val decoded = WORD_TOKEN.replace(payload) { wordMatch ->
+                tokenMap[wordMatch.value] ?: wordMatch.value
+            }
+            sb.append(decoded).append('\n')
+        }
+        return sb.toString()
+    }
+
+    private fun encodeRadix(value: Int, radix: Int): String {
+        if (radix <= 36) return value.toString(radix)
+        val prefix = if (value < radix) "" else encodeRadix(value / radix, radix)
+        val rem = value % radix
+        val digit = if (rem > 35) (rem + 29).toChar() else Character.forDigit(rem, 36)
+        return prefix + digit
+    }
+
+    private fun unescapeJsLiteral(value: String): String = value
+        .replace("\\'", "'")
+        .replace("\\\"", "\"")
+        .replace("\\/", "/")
+        .replace("\\\\", "\\")
+        .replace("\\n", "\n")
+        .replace("\\r", "\r")
 
     private fun cleanHlsUrl(value: String): String = value
         .replace("\\/", "/")
@@ -815,12 +878,14 @@ class PlaybackResolver {
     internal suspend fun resolveXVideos(pageUrl: String, startedAtMs: Long): PlaybackSource = withContext(Dispatchers.IO) {
         val cleanUrl = pageUrl.replace("/THUMBNUM/", "/0/")
         val html = try {
-            Jsoup.connect(cleanUrl)
-                .userAgent(VideoRepository.USER_AGENT)
-                .referrer("https://www.xvideos.com/")
-                .timeout(15_000)
-                .execute()
-                .body()
+            AuroraHttpClient.fetchText(
+                url = cleanUrl,
+                headers = mapOf(
+                    "User-Agent" to VideoRepository.USER_AGENT,
+                    "Referer" to "https://www.xvideos.com/",
+                ),
+                timeoutMs = 15_000L,
+            ).body
         } catch (e: Exception) {
             throw IOException("無法加載 XVideos 播放頁: ${e.message}", e)
         }
@@ -854,18 +919,16 @@ class PlaybackResolver {
 
     internal suspend fun resolvePornhub(pageUrl: String, startedAtMs: Long): PlaybackSource = withContext(Dispatchers.IO) {
         val html = try {
-            Jsoup.connect(pageUrl)
-                .userAgent(VideoRepository.USER_AGENT)
-                .referrer("https://jp.pornhub.com/")
-                .cookie("age_verified", "1")
-                .cookie("has_access", "1")
-                .cookie("accessAgeDisclaimerPH", "1")
-                .cookie("platform", "mobile")
-                .cookie("cookieConsent", "3")
-                .header("Accept-Language", "ja,en-US;q=0.8,en;q=0.6")
-                .timeout(15_000)
-                .execute()
-                .body()
+            AuroraHttpClient.fetchText(
+                url = pageUrl,
+                headers = mapOf(
+                    "User-Agent" to VideoRepository.USER_AGENT,
+                    "Referer" to "https://jp.pornhub.com/",
+                    "Accept-Language" to "ja,en-US;q=0.8,en;q=0.6",
+                    "Cookie" to "age_verified=1; has_access=1; accessAgeDisclaimerPH=1; platform=mobile; cookieConsent=3",
+                ),
+                timeoutMs = 15_000L,
+            ).body
         } catch (e: Exception) {
             throw IOException("無法加載 Pornhub 播放頁: ${e.message}", e)
         }
@@ -902,13 +965,11 @@ class PlaybackResolver {
 
         val endpoint = "https://store.externulls.com/video/play_url/$fileId"
         val playPath = try {
-            Jsoup.connect(endpoint)
-                .ignoreContentType(true)
-                .userAgent(VideoRepository.USER_AGENT)
-                .timeout(15_000)
-                .execute()
-                .body()
-                .trim()
+            AuroraHttpClient.fetchText(
+                url = endpoint,
+                headers = mapOf("User-Agent" to VideoRepository.USER_AGENT),
+                timeoutMs = 15_000L,
+            ).body.trim()
         } catch (e: Exception) {
             throw IOException("請求 Beeg 播放地址失敗: ${e.message}", e)
         }
@@ -1010,22 +1071,7 @@ class PlaybackResolver {
     ): PlaybackSource {
         // Atomically check out any prewarmed token (`mt` is single-use and must not remain in cache while waiting).
         val cachedToken = huavodTokenCache.removeAndGet(episodeParam)
-        val (token, adDurationMs, issuedAtMs, channelKey) = cachedToken ?: run {
-            val nextUrl = "https://huavod.com/Player/next?episode=$episodeParam"
-            val responseText = Jsoup.connect(nextUrl)
-                .userAgent(VideoRepository.USER_AGENT)
-                .header("Referer", "https://huavod.com/Player/ec?episode=$episodeParam")
-                .header("Accept", "application/json")
-                .ignoreContentType(true)
-                .timeout(15_000)
-                .execute()
-                .body()
-            val mt = Regex(""""mt"\s*:\s*"([^"]+)"""").find(responseText)?.groupValues?.get(1)
-                ?: throw IOException("未能获取播放令牌")
-            val adMs = Regex(""""ad_duration_ms"\s*:\s*(\d+)""").find(responseText)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-            val ck = Regex(""""channel_key"\s*:\s*"([^"]+)"""").find(responseText)?.groupValues?.get(1)?.replace("\\/", "/")
-            HuavodTokenEntry(mt, adMs, System.currentTimeMillis(), ck)
-        }
+        val (token, adDurationMs, issuedAtMs, channelKey) = cachedToken ?: fetchHuavodNextEntry(episodeParam)
 
         // Direct fast path: if channelKey is not BunnyCDN, play immediately without waiting!
         if (!channelKey.isNullOrBlank() && !channelKey.contains("b-cdn.net") && (channelKey.endsWith(".m3u8") || channelKey.contains(".m3u8"))) {
@@ -1033,11 +1079,7 @@ class PlaybackResolver {
             return PlaybackSource(channelKey, "https://huavod.com/")
         }
 
-        val elapsedMs = System.currentTimeMillis() - issuedAtMs
-        // 关键修复：严禁提前发起请求！华视服务端以 Redis 签发时间为准，提前哪怕 1 毫秒就会判定 too early 并销毁 token。
-        // 必须增加 1200ms 的安全网络与时钟误差缓冲，保证服务端绝对已过广告时长。
-        val targetWaitMs = (adDurationMs + 1200L).coerceAtLeast(0L)
-        val remainingWaitMs = (targetWaitMs - elapsedMs).coerceAtLeast(0L)
+        val remainingWaitMs = huavodRemainingWaitMs(adDurationMs, issuedAtMs)
         if (remainingWaitMs > 0L) {
             Log.i(TAG, "huavod waiting countdown: ${remainingWaitMs}ms (total ${adDurationMs}ms)")
             delay(remainingWaitMs)
@@ -1045,16 +1087,19 @@ class PlaybackResolver {
 
         val resolveUrl = "https://huavod.com/Player/resolveUrl"
         val resolveResp = try {
-            Jsoup.connect(resolveUrl)
-                .userAgent(VideoRepository.USER_AGENT)
-                .header("Referer", "https://huavod.com/Player/ec?episode=$episodeParam")
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .data("token", token)
-                .ignoreContentType(true)
-                .timeout(15_000)
-                .method(org.jsoup.Connection.Method.POST)
-                .execute()
-                .body()
+            AuroraHttpClient.fetchText(
+                url = resolveUrl,
+                method = "POST",
+                bodyText = "token=${URLEncoder.encode(token, StandardCharsets.UTF_8.name())}",
+                headers = mapOf(
+                    "User-Agent" to VideoRepository.USER_AGENT,
+                    "Referer" to "https://huavod.com/Player/ec?episode=$episodeParam",
+                    "Origin" to "https://huavod.com",
+                    "X-Requested-With" to "XMLHttpRequest",
+                    "Content-Type" to "application/x-www-form-urlencoded",
+                ),
+                timeoutMs = 15_000L,
+            ).body
         } finally {
             // `mt` is single-use on the server (fresh -> consumed); never keep a consumed token in cache.
             huavodTokenCache.remove(episodeParam)
@@ -1081,6 +1126,45 @@ class PlaybackResolver {
             playbackCache.put(detailUrl, it, ttlOverride)
         }
         Log.i(TAG, "huavod resolved & cached for $pageUrl ($canonicalPlayUrl) in ${System.currentTimeMillis() - startedAtMs}ms")
+    }
+
+    private fun fetchHuavodNextEntry(episodeParam: String): HuavodTokenEntry {
+        val nextUrl = "https://huavod.com/Player/next?episode=$episodeParam"
+        val responseText = AuroraHttpClient.fetchText(
+            url = nextUrl,
+            headers = mapOf(
+                "User-Agent" to VideoRepository.USER_AGENT,
+                "Referer" to "https://huavod.com/Player/ec?episode=$episodeParam",
+                "Accept" to "application/json",
+            ),
+            timeoutMs = 15_000L,
+        ).body
+        val mt = Regex(""""mt"\s*:\s*"([^"]+)"""").find(responseText)?.groupValues?.get(1)
+            ?: throw IOException("未能获取播放令牌")
+        val adMs = Regex(""""ad_duration_ms"\s*:\s*(\d+)""").find(responseText)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val ck = Regex(""""channel_key"\s*:\s*"([^"]+)"""").find(responseText)?.groupValues?.get(1)?.replace("\\/", "/")
+        return HuavodTokenEntry(mt, adMs, System.currentTimeMillis(), ck)
+    }
+
+    fun prewarmHuavodTokens(pageUrls: List<String>, limit: Int = 6) {
+        val episodes = pageUrls.asSequence()
+            .filter { ContentSourceCatalog.isHuavod(it) }
+            .mapNotNull(::extractHuavodEpisodeParam)
+            .distinct()
+            .take(limit)
+            .toList()
+        if (episodes.isEmpty()) return
+        huavodTokenWarmJob?.cancel()
+        huavodTokenWarmJob = huavodScope.launch {
+            episodes.forEachIndexed { idx, ep ->
+                if (idx > 0) delay(350L)
+                if (huavodTokenCache.get(ep) != null) return@forEachIndexed
+                runCatching {
+                    val entry = fetchHuavodNextEntry(ep)
+                    huavodTokenCache.put(ep, entry, HUAVOD_TOKEN_CACHE_TTL_MS)
+                }
+            }
+        }
     }
 
     fun prewarmHuavod(pageUrl: String) {
@@ -1138,6 +1222,7 @@ class PlaybackResolver {
         private const val PLAYBACK_CACHE_TTL_MS = 2 * 60 * 1000L
         internal const val HUAVOD_PLAYBACK_CACHE_TTL_MS = 2 * 60 * 60 * 1000L // 2 hours for reusable fast-path channel URLs
         private const val HUAVOD_PENNY_CACHE_TTL_MS = 90 * 1000L // 90s for disposable/IP-bound /link/penny- URLs
+        private const val HUAVOD_TOKEN_CACHE_TTL_MS = 150 * 1000L // 150s for pre-issued /Player/next mt tokens
         // Detail-page documents are shared by resolve() and resolveEpisodes() across resolver
         // instances, so one video open fetches the HTML at most once instead of twice.
         private val pageCache = PageFetchCache(PAGE_CACHE_TTL_MS, PAGE_CACHE_MAX_ENTRIES)
@@ -1145,9 +1230,33 @@ class PlaybackResolver {
         private val huavodPlaybackCache = CachedValue<PlaybackSource>(HUAVOD_PLAYBACK_CACHE_TTL_MS, CACHE_MAX_ENTRIES)
         private val episodeCache = CachedValue<List<PlaybackEpisode>>(CACHE_TTL_MS, CACHE_MAX_ENTRIES)
         private val detailMetadataCache = CachedValue<VideoDetailMetadata>(CACHE_TTL_MS, CACHE_MAX_ENTRIES)
-        private val huavodTokenCache = CachedValue<HuavodTokenEntry>(CACHE_TTL_MS, CACHE_MAX_ENTRIES)
+        private val huavodTokenCache = CachedValue<HuavodTokenEntry>(HUAVOD_TOKEN_CACHE_TTL_MS, CACHE_MAX_ENTRIES)
         private val huavodInFlight = ConcurrentHashMap<String, Deferred<PlaybackSource>>()
         private val huavodScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        @Volatile
+        private var huavodTokenWarmJob: kotlinx.coroutines.Job? = null
+
+        internal fun huavodRemainingWaitMs(
+            adDurationMs: Long,
+            issuedAtMs: Long,
+            nowMs: Long = System.currentTimeMillis(),
+            safetyBufferMs: Long = 1_200L,
+        ): Long {
+            val elapsedMs = (nowMs - issuedAtMs).coerceAtLeast(0L)
+            val targetWaitMs = (adDurationMs.coerceAtLeast(0L) + safetyBufferMs.coerceAtLeast(0L))
+            return (targetWaitMs - elapsedMs).coerceAtLeast(0L)
+        }
+
+        internal fun cacheHuavodTokenForTest(episodeParam: String, entry: HuavodTokenEntry) {
+            huavodTokenCache.put(episodeParam, entry, HUAVOD_TOKEN_CACHE_TTL_MS)
+        }
+
+        internal fun consumeHuavodTokenForTest(episodeParam: String): HuavodTokenEntry? =
+            huavodTokenCache.removeAndGet(episodeParam)
+
+        internal fun clearHuavodTokensForTest() {
+            huavodTokenCache.clear()
+        }
         private val ENCODED_SOURCE = Regex("""strencode2\(\s*["']([^"']+)["']\s*\)""")
         private val ESCAPE = Regex("%u([0-9a-fA-F]{4})|%([0-9a-fA-F]{2})")
         internal val JSON_STRING = Regex(""""([^"\\]+)"\s*:\s*"([^"\\]*+(?:\\.[^"\\]*+)*+)"""")
@@ -1163,6 +1272,11 @@ class PlaybackResolver {
         private val DIRECT_HLS = Regex("""https?://[^\"'\s<>]+?\.m3u8[^\"'\s<>]*""", RegexOption.IGNORE_CASE)
         private val ENCODED_HLS = Regex("""https?%3A(?:%2F){2}[^\"'\s<>]+?\.m3u8[^\"'\s<>]*""", RegexOption.IGNORE_CASE)
         private val PACKED_HLS = Regex("""'m3u8(.*?)video""", RegexOption.DOT_MATCHES_ALL)
+        private val PACKED_EVAL = Regex(
+            """eval\(function\(p,a,c,k,e,d\)\{.*?\}\('((?:\\.|[^'])*)',\s*(\d+),\s*(\d+),\s*'((?:\\.|[^'])*)'\.split\(['"]\|['"]\)(?:,[^)]*)?\)\)""",
+            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+        )
+        private val WORD_TOKEN = Regex("""\b([0-9A-Za-z]+)\b""")
         private fun unescape(value: String): String = ESCAPE.replace(value) {
             it.groupValues[1].ifBlank { it.groupValues[2] }.toInt(16).toChar().toString()
         }

@@ -691,6 +691,28 @@ public final class ForumRepository: ObservableObject {
         }
     }
 
+    /// 静默后台预热社区全版块与独立版块首屏快照（<10 分钟新鲜快照跳过网络）
+    public func prewarmSnapshotIfStale() async {
+        let now = Date().timeIntervalSince1970
+        let needsAll: Bool = {
+            guard let snap = SourceSnapshotStore.shared.getForumFeed(boardKey: "all"), !snap.items.isEmpty else {
+                return true
+            }
+            return (now - snap.savedAtEpoch) >= 600
+        }()
+        if needsAll {
+            let (loaded, _) = await fetchSelectedBoards(nil, page: 1)
+            if !loaded.isEmpty {
+                SourceSnapshotStore.shared.putForumFeed(boardKey: "all", items: loaded)
+                for post in loaded.prefix(4) {
+                    if let cover = post.previewImageUrl, !cover.isEmpty {
+                        CoverImageLoader.shared.preload(url: cover, baseURL: nil)
+                    }
+                }
+            }
+        }
+    }
+
     private func fetchSelectedBoards(_ selectedFid: Int?, page: Int) async -> ([ForumPostItem], [String]) {
         let boardIds = ForumBoardSelection.fids(for: selectedFid)
         let postFetcher = self.postFetcher
