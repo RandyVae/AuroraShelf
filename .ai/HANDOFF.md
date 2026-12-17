@@ -1,4 +1,21 @@
-## 最新交接：2026-12-15 — 双端新增 `fanvide` 视频源、`JComic` & `漫蛙漫画` 漫画源，修复 `GEDE Comix` / `TOKYO Motion` / `91视频` 回归并发布 · v2.19.5 (Build 280)
+## 最新交接：2026-12-17 — 异常源全面修复、全源极速预热与秒播 Prebuffer 架构上线 · v2.19.6 (Build 281)
+
+### 本次完成
+1. **双端异常视频源修复与全源连通核验**：
+   - `MissAV`：[MissAvParsingHelper.java](file:///Users/itou/Documents/ChatGPT/91pron/third_party/pipepipe-extractor/extractor/src/main/java/org/schabi/newpipe/extractor/services/missav/MissAvParsingHelper.java) 与 [PlaybackResolver.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/PlaybackResolver.kt) 补齐 Dean Edwards Packer 全量解包器（Android `24` 条 / `12/12` 封面 / `HLS OK`，iOS `AVPlayer` `206ms` 就绪）。
+   - `xHamster`：[XHamsterService.java](file:///Users/itou/Documents/ChatGPT/91pron/third_party/pipepipe-extractor/extractor/src/main/java/org/schabi/newpipe/extractor/services/xhamster/XHamsterService.java) 与 [HTMLVideoSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/HTMLVideoSourceAdapter.swift) 新增 `window.initials.layoutPage.videoListProps.videoThumbProps` 提取兜底（Android `46` 条/页、P1->P3 `46->92->138`；iOS `46` 条 / `readyMs=616`）。
+   - 媒体直链路径规范化：`PlaybackResolver.kt` 与 [VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) 清理 `//mp43/` 等异常双斜杠。
+   - 如实记录边界：iOS `spankbang` 直接 `URLSession` 受上游 Cloudflare Turnstile `HTTP 403` 拦截（`VideoFeedError.cloudflareChallenge`；Android OkHttp/PipePipe 正常返回 67 条，不绕过反爬门禁）。
+2. **双端「百倍极速开屏 + 即点即放」预热与缓冲流水线**：
+   - **iOS / iPadOS**：升级 [SourceSnapshotStore.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/Resilience/SourceSnapshotStore.swift)（L1 内存缓存 / `180s` 新鲜 / `7d` SWR / `256` 槽）；[GlobalStartupPrefetchEngine.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/GlobalStartupPrefetchEngine.swift) 负责回环代理预热、并发-4 全源建连与并发-3 首屏快照+前 4 封面水合；[VideoPreloadManager.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/VideoPreloadManager.swift) 落地 350ms 错峰华视 `mt` 令牌预取、前 6 解析/前 3 RAM 预缓冲与 180ms 防抖 `prewarmVisible`；[HLSLoopbackRelayServer.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/HLSLoopbackRelayServer.swift) 新增 `/media` 流式代理、`32 MB` LRU `MediaPrebufferCache`（HLS `<= 2.5 MB` / MP4 `768 KB`）及 `*.twimg.com` 去 Referer；[VideoDetailPlaybackScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/VideoDetailPlaybackScreen.swift) 异步激活 `AVAudioSession`、走本地回环并调用 `playImmediately(atRate:)`。
+   - **Android**：升级 [SourceSnapshotStore.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/resilience/SourceSnapshotStore.kt)（L1 内存 / `180s` / `7d` / `256` 槽）；新增 [AllSourcePrewarmEngine.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/resilience/AllSourcePrewarmEngine.kt)（`39` 域预热与全源首屏水合）与 [StreamPreloadCache.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/playback/StreamPreloadCache.kt)（`64 MB` `SimpleCache`）；[NativeSitePlayer.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/NativeSitePlayer.kt) 新增 1 槽温 `ExoPlayer` 池、`DefaultLoadControl(15_000, 35_000, 250, 750)` 与 `setAllowChunklessPreparation(true)`；`PlaybackResolver.kt`、`ResilientHttpDataSource.kt`、`CoverImageLoader.kt` 全量接入 `ResilientDns` 与 OkHttp 连接池。
+3. **测试、三端 Release 实机验收与全通道上线（`v2.19.6 Build 281`）**：
+   - 版本一致性（`./scripts/publish_ota.sh --check-versions`）、Web 游戏逻辑脚本、12 语种 `plutil -lint`、Android 16 KB `zipalign` + V2/V3 `apksigner verify` 均 PASS。
+   - 实网审计：Android `FullSystemSourceProbeTest` (3/3 PASS：19/19 视频+多页、10/10 免登漫画、2/2 直播)、`ForumSourcesTest` (10/10 PASS)；iOS `LiveVideoSourceAuditTests`（18/19 就绪，`spankbang` 上游 403）、`VideoPreloadManagerTests` & `SourceResilienceEngineTests` PASS。
+   - 串行 Release 模拟器：`iPhone 18 Pro`（11/11 PASS + 实时语言切换 + 全板块）、临时 `iPad Pro 13-inch (M5)`（已测完销毁）与 `netgrey_phone` AVD（`video_swr_init ms=1`、切黄果 `624ms`、起播 `prepared ms=17` / `first frame ms=2816`，冷启与黄果封面复核截图全绿、0 崩溃）。
+   - 三通道发布：`./scripts/publish_ota.sh Release`（`Netgrey.ipa` 135M / `Netgrey.apk` 138M / 服务器 `/` 剩 `7.5G`）、`./scripts/publish_testflight.sh`（`Upload succeeded`）、`main` 提交 `1c1afa6` 与 tag/GitHub Release `v2.19.6` 全数上线。
+
+## 历史交接：2026-12-15 — 双端新增 `fanvide` 视频源、`JComic` & `漫蛙漫画` 漫画源，修复 `GEDE Comix` / `TOKYO Motion` / `91视频` 回归并发布 · v2.19.5 (Build 280)
 
 ### 本次完成
 1. **双端新增视频源 `fanvide`（`https://fans-video.com`，全部视频源 19 个）**：

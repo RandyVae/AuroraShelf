@@ -1,5 +1,16 @@
 # Existing Architectural Decisions
 
+## Full-Source Prewarm, Stream Prebuffer Cache & Extractor Repairs (v2.19.6 Build 281)
+
+Date: 2026-12-17
+
+Status: Implemented, unit-tested, verified across live probes + strict serial iPhone/iPad/Android Release simulators, and shipped via OTA, TestFlight Build 281, and GitHub Release `v2.19.6` (`1c1afa6`).
+
+Decisions:
+1. **Dean Edwards Packer & `window.initials` Extractor Fallbacks (`MissAV`, `xHamster`, `//mp43/`)**: Implement pure Java/Kotlin Dean Edwards Packer decoding (`MissAvParsingHelper.java`, `PlaybackResolver.kt`) alongside `window.initials.layoutPage.videoListProps.videoThumbProps` parsing (`XHamsterService.java`, `HTMLVideoSourceAdapter.swift`) and `normalizeMediaStreamUrl`/`Path` (`//mp43/` collapse) so affected sources load cleanly on both platforms. Respect upstream anti-bot boundaries: report iOS `spankbang` `VideoFeedError.cloudflareChallenge` (`HTTP 403`) honestly without attempting Turnstile bypasses.
+2. **256-Slot L1 + 7-Day SWR & Startup Origin Hydration (`SourceSnapshotStore`, `GlobalStartupPrefetchEngine`, `AllSourcePrewarmEngine`)**: Expand snapshot persistence on both platforms to `256` slots with `180s` fresh TTL, `7d` max stale TTL, and synchronous L1 typed RAM lookup (`memoryObjectCache` / `decodedCache`) for instant source switches, backed by bounded-concurrency startup origin prewarming (`39` Android origins; bounded-4 iOS) and page-1 + top-4 cover hydration that pauses automatically while video playback is active.
+3. **Bounded RAM/Disk Stream Prebuffering & Warm Player Instances**: Add `/media` loopback streaming and a `32 MB` LRU RAM `MediaPrebufferCache` (`<= 2.5 MB` HLS manifest+variant+2 segments, `768 KB` MP4 prefix, `*.twimg.com` header hygiene, staggered `350ms` Huavod `mt` token cache) on iOS (`HLSLoopbackRelayServer.swift`, `VideoPreloadManager.swift`), mirrored on Android by a dedicated `64 MB` `SimpleCache` (`StreamPreloadCache.kt` separated from `offline_media`), 1-slot warm `ExoPlayer` instance pool (`NativeSitePlayer.kt`), `setAllowChunklessPreparation(true)`, pooled `OkHttpClient` resolvers (`ResilientDns`, `ConnectionPool`), and `CoverImageLoader` HTTP/2 pool (`ConnectionPool(24, 5m)`, `Dispatcher(96, 16)`).
+
 ## Multi-Source Expansion (`fanvide`, `JComic`, `Manwa`) & Live Audit Regressions (v2.19.5 Build 280)
 
 Date: 2026-12-15

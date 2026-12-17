@@ -1,6 +1,22 @@
 # Project State
 
-## 最新工作状态（2026年12月15日 · 双端新增 `fanvide`、`JComic`、`漫蛙漫画`＋修复 `GEDE Comix`/`TOKYO Motion`/`91视频`＋三端 Release 全规模验收与发布 · v2.19.5 Build 280）
+## 最新工作状态（2026年12月17日 · 双端异常视频源全面修复＋全源预热与秒播预缓冲引擎上线＋三端 Release 全规模验收与三通道同步发布 · v2.19.6 Build 281）
+
+- **版本号全链路同步至 `v2.19.6 (Build 281)`**：同步更新 `AGENTS.md`、`app/build.gradle.kts`、`ios/project.yml`、`ios/AuroraShelf.xcodeproj/project.pbxproj`、`app/src/main/assets/www/index.html`、`ios/AuroraShelf/Resources/www/index.html`、`scripts/ota_web/manifest.plist`、`scripts/ota_web/index.html` 与 `scripts/ota_web/source-manifest.json`（`./scripts/publish_ota.sh --check-versions` 校验通过）。
+- **异常视频源双端排查与根治**：
+  - `MissAV`（[MissAvParsingHelper.java](file:///Users/itou/Documents/ChatGPT/91pron/third_party/pipepipe-extractor/extractor/src/main/java/org/schabi/newpipe/extractor/services/missav/MissAvParsingHelper.java) & [PlaybackResolver.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/PlaybackResolver.kt)）：落地完整 Dean Edwards Packer 解包器，Android 实网探针 `24` 条 / `12/12` 封面 / `HLS OK`，iOS `AVPlayer` `206ms` 就绪。
+  - `xHamster`（[XHamsterService.java](file:///Users/itou/Documents/ChatGPT/91pron/third_party/pipepipe-extractor/extractor/src/main/java/org/schabi/newpipe/extractor/services/xhamster/XHamsterService.java) & [HTMLVideoSourceAdapter.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Services/HTMLVideoSourceAdapter.swift)）：新增 `window.initials.layoutPage.videoListProps.videoThumbProps` 提取，Android `46` 条/页、P1-P3 `46->92->138` 递增，iOS `46` 条 / `readyMs=616`。
+  - 流路径清理：`PlaybackResolver.kt` 与 [VideoRepository.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Data/Video/VideoRepository.swift) 新增 `//mp43/` 双斜杠路径规范化。
+  - 上游限制说明：iOS `spankbang` 直接 `URLSession` 触发上游 Cloudflare Turnstile `HTTP 403`（不绕过验证码；Android OkHttp/PipePipe 正常返回 67 条）。
+- **全源极速切换与秒级起播引擎**：
+  - **iOS / iPadOS**：`SourceSnapshotStore` 扩充至 L1 内存解码缓存 + `256` 槽 / `180s` 新鲜 / `7d` SWR；`GlobalStartupPrefetchEngine` 预热 `HLSLoopbackRelayServer` 并发起全源建连预热与第 1 页快照+前 4 封面水合；`VideoPreloadManager` 实现 350ms 错峰华视 `mt` 令牌与前 6 解析 / 前 3 RAM 预缓冲；`HLSLoopbackRelayServer` 落地 `/media` 流式代理、`32 MB` LRU `MediaPrebufferCache` 与 `*.twimg.com` 去 Referer 清洗；`VideoDetailPlaybackScreen` 异步音频会话配合 `playImmediately(atRate:)`，实测预缓冲直出 `beeg 206ms`、`missav 206ms`、`134x 205ms`、`91porn 3563ms`（对比冷播 `5660ms`）。
+  - **Android**：`SourceSnapshotStore` 升级 L1 内存 + `256` 槽 / `180s` / `7d`；新增 `AllSourcePrewarmEngine`（`39` 域建连预热与首屏水合）与 `StreamPreloadCache`（`64 MB` 独立 `SimpleCache`）；`NativeSitePlayer` 落地 1 槽温 `ExoPlayer` 池、`DefaultLoadControl(15_000, 35_000, 250, 750)` 与 `setAllowChunklessPreparation(true)`；`PlaybackResolver` / `ResilientHttpDataSource` / `CoverImageLoader` 全链路接入 `ResilientDns` 与 HTTP/2 复用池，Release APK 实测首屏 SWR `1ms`、切源 `黄果短剧` `624ms`、`timing resolve ms=0 cache=hit` -> `prepared ms=17` -> `first frame ms=2816`。
+- **全量验证与三通道同步发布**：
+  - Android 离线单测/Lint/`lintVitalRelease`/16KB 对齐 R8 `assembleRelease` + `apksigner` V2/V3、`FullSystemSourceProbeTest`（19/19 视频源+多页、10/10 免登漫画、2/2 直播）、`ForumSourcesTest` (10/10)、Web 游戏 JS 校验通过；iOS Release 零警告编译、`VideoPreloadManagerTests`、`SourceResilienceEngineTests`、`LiveVideoSourceAuditTests`（18/19 就绪、`spankbang` 上游 403）及 12 语种 `.lproj` `plutil -lint` 通过。
+  - `iPhone 18 Pro`（11/11 PASS + 切源 + 直播/漫画/论坛/游戏/语言实时切换）、临时 `iPad Pro 13-inch (M5)`（侧栏 + 分片播放 + 全屏 16:9 + 资料库/游戏）与 Android `netgrey_phone` 签名 R8 Release APK（含冷启后首页 `qa_android_home_v2.png` 与黄果 `qa_android_switched_v2.png` 视觉复核全绿、0 `FATAL EXCEPTION`）串行验收通过。
+  - `./scripts/publish_ota.sh Release`（`Netgrey.ipa 135M`、`Netgrey.apk 138M`、远端剩余 `7.5G`）、`./scripts/publish_testflight.sh`（Build 281 `Upload succeeded`）、`main` 提交（`1c1afa6`）与 tag/GitHub Release `v2.19.6` 同步上线。
+
+## 历史工作状态（2026年12月15日 · 双端新增 `fanvide`、`JComic`、`漫蛙漫画`＋修复 `GEDE Comix`/`TOKYO Motion`/`91视频`＋三端 Release 全规模验收与发布 · v2.19.5 Build 280）
 
 - **版本号全链路同步至 `v2.19.5 (Build 280)`**：同步更新 `AGENTS.md`、`app/build.gradle.kts`、`ios/project.yml`、`ios/AuroraShelf.xcodeproj/project.pbxproj`、`app/src/main/assets/www/index.html`、`scripts/ota_web/manifest.plist`、`scripts/ota_web/index.html` 与 `scripts/ota_web/source-manifest.json`（`./scripts/publish_ota.sh --check-versions` 校验通过）。
 - **新增视频源 `fanvide`（`https://fans-video.com`，全量 19 视频源）**：
