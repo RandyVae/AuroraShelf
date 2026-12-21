@@ -1,0 +1,24 @@
+{
+  "name": "Netgrey reverse-search",
+  "apiVersion": 1,
+  "channel": "reverse-search",
+  "sources": [
+    {
+      "key": "trace_moe",
+      "name": "trace.moe",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "minAppVersion": "2.19.0",
+      "maxAppVersion": null,
+      "file": "trace_moe.js",
+      "url": "https://raw.githubusercontent.com/RandyVae/AuroraShelf/plugins-reverse-search/trace_moe.js",
+      "mirrorUrl": "https://bananarey.us/plugins/reverse-search/trace_moe.js",
+      "sha256": "f0b4f320159e52475ee5c63b1667c0adca3d835d4cb6cdd6c13b796159691c42",
+      "type": "comic",
+      "category": "other",
+      "description": "动画截图定位作品、集数与时间点",
+      "metadataOnly": false,
+      "reverseSearchOnly": true
+    }
+  ]
+}
