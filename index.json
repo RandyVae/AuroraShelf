@@ -1,0 +1,24 @@
+{
+  "name": "Netgrey metadata",
+  "apiVersion": 1,
+  "channel": "metadata",
+  "sources": [
+    {
+      "key": "metadata-javdb",
+      "name": "JavDB 资料",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "minAppVersion": "2.19.0",
+      "maxAppVersion": null,
+      "file": "javdb_meta.js",
+      "url": "https://raw.githubusercontent.com/RandyVae/AuroraShelf/plugins-metadata/javdb_meta.js",
+      "mirrorUrl": "https://bananarey.us/plugins/metadata/javdb_meta.js",
+      "sha256": "6800173ede314731228ec8d07820d3f9409b7ae865602027978f62511c939e62",
+      "type": "video",
+      "category": "jav",
+      "description": "作品资料、评分与番号检索（资料频道示例）",
+      "metadataOnly": true,
+      "reverseSearchOnly": false
+    }
+  ]
+}
