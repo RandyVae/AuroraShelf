@@ -1,4 +1,23 @@
-## 最新交接：2026-12-17 — 异常源全面修复、全源极速预热与秒播 Prebuffer 架构上线 · v2.19.6 (Build 281)
+## 最新交接：2026-12-21 — 自研 Rust `AuroraCore`、双活 4 通道插件中心、聚合搜索与内容屏蔽上线 · v2.20.0 (Build 282)
+
+### 本次完成
+1. **跨平台干净室内核 `AuroraCore`（`core/` 6 crates + UniFFI + QuickJS）**：
+   - 采用 Rust + UniFFI 0.32.2 + `rquickjs 0.14` 融合既有五层网络容灾能力（SWR、DoH、Fake-IP 透传、对冲竞速、EWMA 熔断）；[uniffi.toml](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-ffi/uniffi.toml) 启用 `android_cleaner = true` 兼容 `minSdk 26`；[db.rs](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-storage/src/db.rs) 采用单调递增时间戳消除 `search_history` 同毫秒排序抖动；[aurora_runtime.js](file:///Users/itou/Documents/ChatGPT/91pron/plugins/runtime/aurora_runtime.js) 补齐 ES2020 `URL` / `URLSearchParams` polyfill（修复 `wnacg.js` 种子加载失败）。
+   - `cargo test --manifest-path core/Cargo.toml --workspace` 26/26 PASS（实测 5 个 starter 插件全部通过 QuickJS 校验）；`node tools/plugin-runner/run.mjs --validate-all` 5/5 PASS；`python3 scripts/publish_plugins.py --check --build` 4 通道全部 OK。
+2. **双活 4 通道插件生态上线**：
+   - 部署 Nginx `location ^~ /plugins/`（[netgrey-auth-location.conf](file:///Users/itou/Documents/ChatGPT/91pron/server/pocketbase/netgrey-auth-location.conf)）并原子上传 `dist/plugins/` 至 `bananarey.us:/var/www/netgrey/plugins`（远端剩余 `7.5G`）；同步创建并推送 4 条 GitHub 孤儿分支（`plugins-sources`、`plugins-reverse-search`、`plugins-metadata`、`plugins-tag-translations`）。
+   - 全部 8 个 HTTPS `index.json` URL 实测 `HTTP 200`，且双端 `jable.js` SHA-256 均为 `17068036b81f987d2ff915c2a4ea4a2fd2d482bb14a246a31965bd43db3b6321`。
+3. **Android 与 iOS / iPadOS 全量集成及视觉验收微调**：
+   - 双端上线插件中心（内置 `jable`/`nhentai`/`wnacg` 3 插件、第三方仓库、站内 Cookie 隔离、默认关闭的 18+ 声明式确认）、内容屏蔽中心（6 组内置预设、通配符与正则）、并发聚合搜索（直达作品引用如 `nhentai #177013`、标签翻译提示、屏蔽结果展开与排除源管理）。
+   - 修复 Android [ResilientHttpDataSource.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/data/playback/ResilientHttpDataSource.kt) 非 ASCII `Referer` 编码（恢复 `KissJAV`/`MRDOUGA`）。
+   - 完成 7+2 项 UI/对齐修复：Android 详情子页面隐藏底部导航栏并改用不透明 `surfaceContainer`、`SettingsSubpageScaffold` 适配 `navigationBars` 边距、`ContentFilterScreen` 语法说明换用 `Icons.Outlined.Info`；iOS [PluginManagerView.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PluginManagerView.swift) 补齐通栏来源/能力徽章与 `.toolbar(.hidden, for: .tabBar)`、[ContentFilterView.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/ContentFilterView.swift) 隐藏 TabBar 并去除多余分隔线、[HomeScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/HomeScreen.swift) 移除 iPad 重复搜索图标、[PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 调整游戏卡为两行通栏排版并简化源行值、12 语种 `Localizable.strings` 同步更新并通过 `plutil -lint`（`en` 占位符精简为 `"Search videos, comics, or IDs"`，`zh-Hant` 使用香港繁体正字）。
+4. **全量验证与全通道同步发布（`v2.20.0 Build 282`）**：
+   - Android：320/320 单测通过、`lintDebug` 0 错误、`lintVitalRelease` 通过、APK `149M`（+12M）、16 KB 对齐、`apksigner` V2+V3；在线 `FullSystemSourceProbeTest` 19/19 视频、10/10 公开漫画、19/19 多页增长、2/2 直播通过。
+   - iOS/iPadOS：纯净 Release 构建零警告（`SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`）；定向 XCTest（10/10）与前期全量审计（19/19 `AVPLAYER_AUDIT` PASS、19/19 分页）通过；串行 Release 模拟器复检（`iPhone 18 Pro`、临时 `iPad Pro 13-inch (M5)`、`netgrey_phone`）全部通过。
+   - 全通道上线：`./scripts/publish_ota.sh Release`（`Netgrey.ipa` `138M` / `Netgrey.apk` `149M` / 远端 `7.5G`）、`./scripts/publish_testflight.sh`（Build 282 `Upload succeeded`）、`main` 提交 `c016ffb`、标签 `v2.20.0` 及 GitHub Release（双端安装包已挂载）。
+5. **待后续迭代的存量非回归项**：游戏启动页暗化背景（既有 CSS 风格）、Android 首页/漫画顶排胶囊压海报、iPhone 论坛无图占位红卡及直播主图顶部裁切、Android 搜索长 URL 光标滚动。
+
+## 历史交接：2026-12-17 — 异常源全面修复、全源极速预热与秒播 Prebuffer 架构上线 · v2.19.6 (Build 281)
 
 ### 本次完成
 1. **双端异常视频源修复与全源连通核验**：

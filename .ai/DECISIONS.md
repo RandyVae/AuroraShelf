@@ -1,5 +1,17 @@
 # Existing Architectural Decisions
 
+## Clean-Room Rust `AuroraCore`, Dual-Active 4-Channel Plugin Hub & Aggregate Search (v2.20.0 Build 282)
+
+Date: 2026-12-21
+
+Status: Implemented, tested (Rust 26/26, plugins 5/5, Android 320/320 + live probes, iOS Release 0 warnings + XCTest + live `AVPLAYER_AUDIT` 19/19, serial Release visual QA), and shipped across dual-active plugin hosts, Web OTA, TestFlight Build 282, Git tag `v2.20.0` (`c016ffb`), and GitHub Release.
+
+Decisions:
+1. **Clean-Room Shared Core (`core/`, Rust + UniFFI 0.32.2 + QuickJS `rquickjs 0.14`)**: Absorb Hentai-Park's subscription/plugin/aggregation design concepts without copying UI or AGPL-3.0 code. Compile ARM-only Android `.so` (`arm64-v8a` / `armeabi-v7a`, 16 KB ELF aligned) with `uniffi.toml` `android_cleaner = true` for `minSdk 26`, and arm64 `AuroraCore.xcframework` for iOS/iPadOS. Provide pure ES2020 `URL`/`URLSearchParams` polyfills inside `plugins/runtime/aurora_runtime.js` because bare QuickJS omits WHATWG globals. Use monotonic timestamps in `aurora-storage` (`search_history`) to avoid same-ms tie flakiness.
+2. **Dual-Active 4-Channel Plugin Repository**: Publish `sources`, `reverse-search`, `metadata`, and `tag-translations` simultaneously to orphan GitHub branches (`plugins-<channel>`) and `https://bananarey.us/plugins/<channel>/` (Nginx `location ^~ /plugins/`), verified with SHA-256 integrity hashes on both hosts.
+3. **Compliance & Declarative 18+ Policy**: `network.confirmation` is strictly opt-in (`adultConfirmed == false` by default), restricted to same-host HTTPS-443, and never bypasses CAPTCHA or Turnstile; challenges surface `CLOUDFLARE`/`CONFIRM_REQUIRED` and open a visible WebView sheet synced to isolated per-site cookies.
+4. **UI/Parity & Referer Hardening**: Percent-encode non-ASCII `Referer` headers via `URI.toASCIIString()` in `ResilientHttpDataSource` (fixing Android `KissJAV`/`MRDOUGA`); hide bottom navigation bars on pushed Plugin Hub / Content Filter sub-screens on both platforms; make Android `ShortNavigationBar` opaque (`surfaceContainer`); add full-width origin/capability badges on iOS Plugin Hub, two-row game card layout in `PersonalScreen.swift`, remove duplicate iPad trailing Search button in `HomeScreen.swift`, and shorten `en` `search.placeholder` to eliminate truncation.
+
 ## Full-Source Prewarm, Stream Prebuffer Cache & Extractor Repairs (v2.19.6 Build 281)
 
 Date: 2026-12-17

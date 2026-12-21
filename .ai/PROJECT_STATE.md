@@ -1,6 +1,16 @@
 # Project State
 
-## 最新工作状态（2026年12月17日 · 双端异常视频源全面修复＋全源预热与秒播预缓冲引擎上线＋三端 Release 全规模验收与三通道同步发布 · v2.19.6 Build 281）
+## 最新工作状态（2026年12月21日 · 自研 Rust `AuroraCore`＋双活 4 通道插件中心＋聚合搜索＋内容屏蔽＋三端 Release 验收与全通道上线 · v2.20.0 Build 282）
+
+- **版本号全链路同步至 `v2.20.0 (Build 282)`**：`./scripts/publish_ota.sh --check-versions` 校验 8 处清单全部一致。
+- **跨平台自研内核 `AuroraCore`（`core/` 6 crates）与插件工具链**：
+  - Rust + UniFFI 0.32.2 + `rquickjs 0.14` 融合五层容灾策略；`core/aurora-ffi/uniffi.toml` 启用 `android_cleaner = true` 兼容 `minSdk 26`；`plugins/runtime/aurora_runtime.js` 内置 ES2020 `URL` / `URLSearchParams` polyfill；`core/aurora-storage/src/db.rs` 使用单调时间戳确保 `search_history` 排序稳定。
+  - `cargo test --workspace` 26/26 PASS，`node tools/plugin-runner/run.mjs --validate-all` 5/5 PASS，`python3 scripts/publish_plugins.py --check --build` 4 通道就绪。
+- **双活 4 通道插件托管**：Nginx `location ^~ /plugins/` 与 `bananarey.us/plugins/` 原子发布完毕；GitHub 4 条孤儿分支（`plugins-sources`、`plugins-reverse-search`、`plugins-metadata`、`plugins-tag-translations`）已推送；8 个 HTTPS URL 均 `HTTP 200` 且 `jable.js` SHA-256 双端一致。
+- **双端功能与 UI 对齐**：插件中心（3 内置种子 `jable`/`nhentai`/`wnacg`、第三方仓库、Cookie 隔离、默认关闭 18+ 声明式确认）、内容屏蔽中心（6 预设+通配符/正则）、跨源并发聚合搜索（直达作品引用、标签翻译提示）；修复 Android 非 ASCII `Referer` 编码与 7+2 项 UI/对齐细节（详情页隐藏底部栏、Android 不透明 `ShortNavigationBar`、iOS 通栏插件徽章与游戏卡两行通栏、iPad 去重搜索图标、12 语种 `plutil -lint` 全通）。
+- **验证与发布**：Android 320/320 单测、lint 0 error、16 KB 对齐、V2/V3 签名、149M APK、实网探针 19/19 视频 + 10/10 公开漫画 + 19/19 翻页 + 2/2 直播；iOS 纯净 Release 零警告、定向 XCTest 10/10、前期 19/19 `AVPLAYER_AUDIT` PASS；三端串行 Release 走查与复检（含 `iPhone 18 Pro` 补拍 `ALL_PASS`）通过；OTA、TestFlight Build 282、Git `c016ffb` / tag `v2.20.0` / GitHub Release 全部上线。
+
+## 历史工作状态（2026年12月17日 · 双端异常视频源全面修复＋全源预热与秒播预缓冲引擎上线＋三端 Release 全规模验收与三通道同步发布 · v2.19.6 Build 281）
 
 - **版本号全链路同步至 `v2.19.6 (Build 281)`**：同步更新 `AGENTS.md`、`app/build.gradle.kts`、`ios/project.yml`、`ios/AuroraShelf.xcodeproj/project.pbxproj`、`app/src/main/assets/www/index.html`、`ios/AuroraShelf/Resources/www/index.html`、`scripts/ota_web/manifest.plist`、`scripts/ota_web/index.html` 与 `scripts/ota_web/source-manifest.json`（`./scripts/publish_ota.sh --check-versions` 校验通过）。
 - **异常视频源双端排查与根治**：
