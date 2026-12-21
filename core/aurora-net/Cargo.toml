@@ -1,0 +1,26 @@
+[package]
+name = "aurora-net"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+aurora-storage = { path = "../aurora-storage" }
+base64.workspace = true
+bytes.workspace = true
+cookie.workspace = true
+cookie_store.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+webpki-roots.workspace = true

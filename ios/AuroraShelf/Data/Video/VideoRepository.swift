@@ -2894,6 +2894,10 @@ public final class VideoRepository: ObservableObject {
         return merged
     }
 
+    public func searchSingleSource(for source: VideoSourceDefinition, query: String) async throws -> [VideoItem] {
+        try await searchVideos(for: source, query: query)
+    }
+
     private func searchVideos(for source: VideoSourceDefinition, query: String) async throws -> [VideoItem] {
         guard VideoSourceCatalog.isSupported(source),
               let url = HTMLVideoSourceAdapter.searchURL(for: source, query: query) else {

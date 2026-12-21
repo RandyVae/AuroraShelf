@@ -1,0 +1,74 @@
+{
+  "contractVersion": 1,
+  "pluginProtocol": {
+    "apiVersion": 1,
+    "types": [
+      "comic",
+      "video",
+      "voice",
+      "novel",
+      "article",
+      "tavern",
+      "game"
+    ],
+    "mediaKinds": [
+      "comic",
+      "video",
+      "voice",
+      "novel",
+      "article",
+      "tavern",
+      "game",
+      "mixed",
+      "unknown"
+    ],
+    "categories": [
+      "mainstream",
+      "forum",
+      "feed",
+      "gallery",
+      "illustration",
+      "doujin",
+      "anime",
+      "jav",
+      "adult",
+      "shortvideo",
+      "aiDrama",
+      "recording",
+      "live",
+      "asmr",
+      "novel",
+      "tavern",
+      "onlineGame",
+      "game",
+      "other"
+    ],
+    "reverseSearchCategories": [
+      "general",
+      "gallery",
+      "anime",
+      "jav"
+    ]
+  },
+  "channels": [
+    "sources",
+    "reverse-search",
+    "metadata",
+    "tag-translations"
+  ],
+  "repositories": {
+    "githubBase": "https://raw.githubusercontent.com/RandyVae/AuroraShelf",
+    "githubBranchPrefix": "plugins-",
+    "mirrorBase": "https://bananarey.us/plugins"
+  },
+  "languages": [
+    "zh-Hans",
+    "zh-Hant",
+    "en",
+    "ja",
+    "ko",
+    "es",
+    "ru",
+    "ar"
+  ]
+}

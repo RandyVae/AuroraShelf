@@ -9,6 +9,7 @@ public struct PersonalScreen: View {
     @ObservedObject private var downloadManager = OfflineDownloadManager.shared
     @ObservedObject private var comicDownloadManager = ComicDownloadManager.shared
     @ObservedObject private var account = AccountService.shared
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
     @AppStorage("aurora_theme_mode") private var themeModeRaw: String = AuroraThemeMode.system.rawValue
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     public let onPlayVideo: (VideoItem) -> Void
@@ -141,46 +142,49 @@ public struct PersonalScreen: View {
                         Button {
                             PlayerCoordinator.shared.openGame()
                         } label: {
-                            HStack(spacing: AuroraMetrics.spacingL) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: AuroraMetrics.controlRadius, style: .continuous)
-                                        .fill(AuroraColor.brand.opacity(0.16))
-                                        .frame(width: 44, height: 44)
-                                    Image(systemName: "gamecontroller.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(AuroraColor.brandLabel)
-                                }
+                            VStack(alignment: .leading, spacing: AuroraMetrics.spacingS) {
+                                HStack(spacing: AuroraMetrics.spacingM) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: AuroraMetrics.controlRadius, style: .continuous)
+                                            .fill(AuroraColor.brand.opacity(0.16))
+                                            .frame(width: 44, height: 44)
+                                        Image(systemName: "gamecontroller.fill")
+                                            .font(.title3)
+                                            .foregroundStyle(AuroraColor.brandLabel)
+                                    }
 
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("settings.game_title".localized)
-                                        .font(.headline)
-                                        .foregroundStyle(AuroraColor.textPrimary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    HStack(spacing: 6) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("settings.game_title".localized)
+                                            .font(.headline)
+                                            .foregroundStyle(AuroraColor.textPrimary)
+                                            .fixedSize(horizontal: false, vertical: true)
                                         Text(shortAppVersion)
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(AuroraColor.brandLabel)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(AuroraColor.brandLabel.opacity(0.14), in: Capsule())
-                                        Text("settings.game_desc".localized)
-                                            .font(.caption)
-                                            .foregroundStyle(AuroraColor.textSecondary)
-                                            .fixedSize(horizontal: false, vertical: true)
+                                            .fixedSize()
                                     }
+
+                                    Spacer(minLength: 4)
+
+                                    HStack(spacing: 4) {
+                                        Text("settings.launch".localized)
+                                            .font(.subheadline)
+                                            .fontWeight(.bold)
+                                            .foregroundStyle(AuroraColor.brandLabel)
+                                        Image(systemName: "play.circle.fill")
+                                            .font(.body)
+                                            .foregroundStyle(AuroraColor.brandLabel)
+                                    }
+                                    .fixedSize()
                                 }
 
-                                Spacer()
-
-                                HStack(spacing: 4) {
-                                    Text("settings.launch".localized)
-                                        .font(.subheadline)
-                                        .fontWeight(.bold)
-                                        .foregroundStyle(AuroraColor.brandLabel)
-                                    Image(systemName: "play.circle.fill")
-                                        .font(.body)
-                                        .foregroundStyle(AuroraColor.brandLabel)
-                                }
+                                Text("settings.game_desc".localized)
+                                    .font(.caption)
+                                    .foregroundStyle(AuroraColor.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(AuroraMetrics.spacingM)
                             .background(
@@ -220,7 +224,7 @@ public struct PersonalScreen: View {
                             settingRow(
                                 icon: "server.rack",
                                 title: "settings.video_source".localized,
-                                value: "\(videoRepo.currentSource.name) · \(VideoSourceCatalog.supportedSources.count)/\(VideoSourceCatalog.allSources.count)",
+                                value: videoRepo.currentSource.name,
                                 isNavigable: true
                             )
                         }
@@ -235,7 +239,39 @@ public struct PersonalScreen: View {
                             settingRow(
                                 icon: "books.vertical",
                                 title: "settings.comic_source".localized,
-                                value: "\(comicRepo.currentSource.name) · \(ComicSourceCatalog.supportedSources.count)/\(ComicSourceCatalog.allSources.count)",
+                                value: comicRepo.currentSource.name,
+                                isNavigable: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+
+                        Divider().overlay(AuroraColor.hairline)
+
+                        NavigationLink {
+                            PluginManagerView()
+                        } label: {
+                            settingRow(
+                                icon: "puzzlepiece.extension",
+                                title: "plugins.title".localized,
+                                value: auroraCore.updateCount > 0
+                                    ? "plugins.updates_badge".localized(auroraCore.updateCount)
+                                    : "\(auroraCore.plugins.count)",
+                                isNavigable: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+
+                        Divider().overlay(AuroraColor.hairline)
+
+                        NavigationLink {
+                            ContentFilterView()
+                        } label: {
+                            settingRow(
+                                icon: "eye.slash",
+                                title: "filter.title".localized,
+                                value: "",
                                 isNavigable: true
                             )
                         }
@@ -296,7 +332,7 @@ public struct PersonalScreen: View {
                             settingRow(
                                 icon: "antenna.radiowaves.left.and.right",
                                 title: "settings.live_source".localized,
-                                value: "\(LiveSourceCatalog.name(for: liveRepo.selectedSourceID)) · \(LiveSourceCatalog.allSources.count)",
+                                value: LiveSourceCatalog.name(for: liveRepo.selectedSourceID),
                                 isNavigable: true,
                                 trailingSymbol: "chevron.up.chevron.down"
                             )

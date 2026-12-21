@@ -25,3 +25,11 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# Keep JNA & UniFFI AuroraCore native bindings for Release R8 builds
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.Structure { *; }
+-keep class uniffi.aurora_core.** { *; }
+-keep interface uniffi.aurora_core.** { *; }
+-dontwarn com.sun.jna.**
+-keep class com.aurorashelf.app.core.** { *; }

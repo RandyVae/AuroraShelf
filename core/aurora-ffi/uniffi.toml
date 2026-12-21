@@ -1,0 +1,3 @@
+[crates.aurora_core.bindings.kotlin]
+android = true
+android_cleaner = true

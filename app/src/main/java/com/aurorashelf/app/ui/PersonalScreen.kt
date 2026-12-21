@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,10 +41,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
@@ -87,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -103,6 +107,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aurorashelf.app.BuildConfig
 import com.aurorashelf.app.R
+import com.aurorashelf.app.core.AuroraCoreManager
 import com.aurorashelf.app.data.AccountRepository
 import com.aurorashelf.app.data.AccountState
 import com.aurorashelf.app.data.AppPreferences
@@ -123,7 +128,15 @@ import com.aurorashelf.app.ui.theme.AuroraHaptics
 import com.aurorashelf.app.ui.theme.AuroraMotion
 import com.aurorashelf.app.ui.theme.LocalAuroraSemanticColors
 
-private enum class SettingsRoute { OVERVIEW, VIDEO_SOURCES, COMIC_SOURCES, LIVE_SOURCES, OFFLINE_CACHE }
+private enum class SettingsRoute {
+    OVERVIEW,
+    VIDEO_SOURCES,
+    COMIC_SOURCES,
+    LIVE_SOURCES,
+    PLUGIN_MANAGER,
+    CONTENT_FILTER,
+    OFFLINE_CACHE,
+}
 
 private enum class OfflineMediaTab(val label: String) {
     VIDEO("视频"),
@@ -576,6 +589,14 @@ private fun SettingsScreen(
                 onBack = effectiveBack,
                 showBackButton = showBack,
             )
+            SettingsRoute.PLUGIN_MANAGER -> PluginManagerPage(
+                onBack = effectiveBack,
+                showBackButton = showBack,
+            )
+            SettingsRoute.CONTENT_FILTER -> ContentFilterPage(
+                onBack = effectiveBack,
+                showBackButton = showBack,
+            )
             SettingsRoute.OFFLINE_CACHE -> OfflineCachePage(
                 cachedVideos = cachedVideos,
                 comicChapters = comicDownloadedChapters,
@@ -642,6 +663,8 @@ private fun SettingsScreen(
                             onVideoSources = { route = SettingsRoute.VIDEO_SOURCES },
                             onComicSources = { route = SettingsRoute.COMIC_SOURCES },
                             onLiveSources = { route = SettingsRoute.LIVE_SOURCES },
+                            onPluginManager = { route = SettingsRoute.PLUGIN_MANAGER },
+                            onContentFilter = { route = SettingsRoute.CONTENT_FILTER },
                             onOfflineCache = { route = SettingsRoute.OFFLINE_CACHE },
                         )
                     }
@@ -705,6 +728,8 @@ private fun SettingsScreen(
                                 onVideoSources = { route = SettingsRoute.VIDEO_SOURCES },
                                 onComicSources = { route = SettingsRoute.COMIC_SOURCES },
                                 onLiveSources = { route = SettingsRoute.LIVE_SOURCES },
+                                onPluginManager = { route = SettingsRoute.PLUGIN_MANAGER },
+                                onContentFilter = { route = SettingsRoute.CONTENT_FILTER },
                                 onOfflineCache = { route = SettingsRoute.OFFLINE_CACHE },
                             )
                         } else {
@@ -740,8 +765,12 @@ private fun SettingsOverview(
     onVideoSources: () -> Unit,
     onComicSources: () -> Unit,
     onLiveSources: () -> Unit,
+    onPluginManager: () -> Unit,
+    onContentFilter: () -> Unit,
     onOfflineCache: () -> Unit,
 ) {
+    val installedPlugins by AuroraCoreManager.plugins.collectAsStateWithLifecycle()
+    val pluginUpdates by AuroraCoreManager.updateCount.collectAsStateWithLifecycle()
     LazyColumn(
         contentPadding = PaddingValues(
             start = 24.dp,
@@ -784,6 +813,23 @@ private fun SettingsOverview(
                     value = selectedLiveSource?.name ?: "Stripchat",
                     onClick = onLiveSources,
                     modifier = Modifier.testTag("settings-live-sources"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Extension, contentDescription = null) },
+                    title = "插件中心",
+                    supporting = "双活 4 通道扩展 · 站点会话与更新",
+                    value = if (pluginUpdates > 0) "有 $pluginUpdates 项更新" else "${installedPlugins.size} 个",
+                    onClick = onPluginManager,
+                    modifier = Modifier.testTag("settings-plugin-manager"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Block, contentDescription = null) },
+                    title = "内容屏蔽",
+                    supporting = "管理预设词库与自定义屏蔽规则",
+                    onClick = onContentFilter,
+                    modifier = Modifier.testTag("settings-content-filter"),
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 val totalOfflineBytes = downloadedBytes + comicDownloadedBytes
@@ -983,7 +1029,7 @@ private fun AboutAndOpenSourceCard() {
 }
 
 @Composable
-private fun SettingsSwitchRow(
+internal fun SettingsSwitchRow(
     icon: @Composable () -> Unit,
     title: String,
     supporting: String,
@@ -1050,7 +1096,7 @@ private fun IntroPreferenceRow(
 }
 
 @Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
+internal fun SettingsCard(content: @Composable () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1063,7 +1109,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SettingsSectionLabel(label: String) {
+internal fun SettingsSectionLabel(label: String) {
     Text(
         text = label,
         style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
@@ -1176,7 +1222,7 @@ private fun SettingsPageHeader(
 
 /** Pins [SettingsPageHeader] above a scrollable settings subpage so back navigation stays accessible during scroll or IME focus. */
 @Composable
-private fun SettingsSubpageScaffold(
+internal fun SettingsSubpageScaffold(
     title: String,
     subtitle: String,
     onBack: () -> Unit,
@@ -1197,8 +1243,9 @@ private fun SettingsSubpageScaffold(
                 showBackButton = showBackButton,
             )
         }
+        val navBarBottom = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
         LazyColumn(
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = LocalDockHeight.current + 24.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = maxOf(LocalDockHeight.current, navBarBottom) + 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()

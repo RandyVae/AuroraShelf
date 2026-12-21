@@ -1,0 +1,21 @@
+[package]
+name = "aurora-hub"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+aurora-domain = { path = "../aurora-domain" }
+aurora-net = { path = "../aurora-net" }
+aurora-runtime = { path = "../aurora-runtime" }
+aurora-storage = { path = "../aurora-storage" }
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

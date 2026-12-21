@@ -4,9 +4,13 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aurorashelf.app.core.AuroraCoreManager
+import com.aurorashelf.app.core.UnifiedSourceRegistry
+import com.aurorashelf.app.data.AggregateSearchEngine
 import com.aurorashelf.app.data.AppPreferences
 import com.aurorashelf.app.data.PREFETCH_LOG_TAG
 import com.aurorashelf.app.data.PlaybackResolver
+import com.aurorashelf.app.data.SiteSearchSectionState
 import com.aurorashelf.app.data.isPrefetchEnabled
 import com.aurorashelf.app.data.playback.StreamPreloadCache
 import com.aurorashelf.app.data.VideoRepository
@@ -32,6 +36,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.json.JSONArray
+import org.json.JSONObject
+import uniffi.aurora_core.FfiTagSuggestion
+import uniffi.aurora_core.FfiWorkReference
 import java.util.concurrent.ConcurrentHashMap
 
 data class AuroraUiState(
@@ -61,6 +69,7 @@ data class AuroraUiState(
 class AuroraViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = AppPreferences.get(application)
     private val repository = VideoRepository()
+    private val aggregateEngine = AggregateSearchEngine(scope = viewModelScope, maxConcurrency = 4)
     private var refreshJob: Job? = null
     private var loadMoreJob: Job? = null
     private var feedGeneration: Long = 0L
@@ -97,9 +106,54 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
     )
     val uiState: StateFlow<AuroraUiState> = _uiState.asStateFlow()
 
+    val aggregateSections: StateFlow<List<SiteSearchSectionState>> = aggregateEngine.sections
+    val excludedSourceKeys: StateFlow<Set<String>> = AuroraCoreManager.aggregateExcluded
+
+    private val _workReferences = MutableStateFlow<List<FfiWorkReference>>(emptyList())
+    val workReferences: StateFlow<List<FfiWorkReference>> = _workReferences.asStateFlow()
+
+    private val _tagSuggestions = MutableStateFlow<List<FfiTagSuggestion>>(emptyList())
+    val tagSuggestions: StateFlow<List<FfiTagSuggestion>> = _tagSuggestions.asStateFlow()
+
+    private val _revealBlocked = MutableStateFlow(false)
+    val revealBlocked: StateFlow<Boolean> = _revealBlocked.asStateFlow()
+
+    private val _searchHistory = MutableStateFlow<List<String>>(emptyList())
+    val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
+
     init {
         if (initialSnapshotVideos.isNotEmpty()) {
             Log.i("AuroraPerf", "video_swr_init ms=1 count=${initialSnapshotVideos.size}")
+        }
+        viewModelScope.launch {
+            aggregateEngine.sections.collect { sections ->
+                val flattened = sections.flatMap { it.items }.distinctBy(VideoItem::id)
+                val searching = sections.any { it.isLoading }
+                val totalFailed = sections.count { it.error != null }
+                val message = when {
+                    !searching && sections.isNotEmpty() && flattened.isEmpty() && totalFailed == sections.size ->
+                        "全网来源暂不可达，请检查网络或逐源重试"
+                    !searching && sections.isNotEmpty() && flattened.isEmpty() ->
+                        "全网来源未找到相关内容"
+                    else -> null
+                }
+                _uiState.update { state ->
+                    if (!state.isRemoteSearch && !state.isSearching && sections.isEmpty()) {
+                        state
+                    } else {
+                        state.copy(
+                            searchResults = flattened,
+                            isSearching = searching,
+                            isRemoteSearch = sections.isNotEmpty(),
+                            allKnownVideos = capKnownVideos(flattened, state.allKnownVideos, preferences.savedVideos()),
+                            searchMessage = message,
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _searchHistory.value = AuroraCoreManager.getSearchHistory("all", 15)
         }
         // Warm the covers & playback streams of the cached first page before Compose lays them out.
         prefetchCovers(initialSnapshotVideos)
@@ -287,6 +341,9 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
             searchJob?.cancel()
             searchJob = null
             searchGeneration++
+            aggregateEngine.cancel()
+            _workReferences.value = emptyList()
+            _tagSuggestions.value = emptyList()
             _uiState.update {
                 it.copy(
                     query = query,
@@ -297,6 +354,10 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         } else {
+            val trimmed = query.trim()
+            val catalogJson = UnifiedSourceRegistry.catalogJsonForWorkRefs()
+            _workReferences.value = AuroraCoreManager.matchWorkReferences(catalogJson, trimmed, "all", false)
+            _tagSuggestions.value = AuroraCoreManager.suggestTags(trimmed, 10)
             _uiState.update { it.copy(query = query, searchMessage = null) }
         }
     }
@@ -306,6 +367,13 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
             searchJob?.cancel()
             searchJob = null
             searchGeneration++
+            aggregateEngine.cancel()
+            _workReferences.value = emptyList()
+            _tagSuggestions.value = emptyList()
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                _searchHistory.value = AuroraCoreManager.getSearchHistory("all", 15)
+            }
         }
         _uiState.update {
             it.copy(
@@ -323,43 +391,89 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
         val targetQuery = _uiState.value.query.trim()
         if (targetQuery.isBlank()) return
         searchJob?.cancel()
-        val gen = ++searchGeneration
-        searchJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isSearching = true,
-                    searchResults = emptyList(),
-                    isRemoteSearch = false,
-                    searchMessage = null,
-                )
+        searchGeneration++
+        _uiState.update {
+            it.copy(
+                isSearching = true,
+                searchResults = emptyList(),
+                isRemoteSearch = true,
+                searchMessage = null,
+            )
+        }
+        aggregateEngine.start(
+            query = targetQuery,
+            excludedKeys = excludedSourceKeys.value,
+            revealBlocked = _revealBlocked.value,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            _searchHistory.value = AuroraCoreManager.getSearchHistory("all", 15)
+        }
+    }
+
+    fun loadMoreSearchSection(sourceKey: String) {
+        aggregateEngine.loadMore(sourceKey, revealBlocked = _revealBlocked.value)
+    }
+
+    fun retrySearchSection(sourceKey: String) {
+        aggregateEngine.retry(sourceKey, revealBlocked = _revealBlocked.value)
+    }
+
+    fun toggleRevealBlocked() {
+        val next = !_revealBlocked.value
+        _revealBlocked.value = next
+        if (_uiState.value.query.isNotBlank() && _uiState.value.isRemoteSearch) {
+            search()
+        }
+    }
+
+    fun toggleExcludedSource(sourceKey: String) {
+        val current = excludedSourceKeys.value
+        val next = if (sourceKey in current) current - sourceKey else current + sourceKey
+        AuroraCoreManager.setAggregateExcluded(next)
+        if (_uiState.value.query.isNotBlank() && _uiState.value.isRemoteSearch) {
+            search()
+        }
+    }
+
+    fun clearSearchHistory() {
+        AuroraCoreManager.clearSearchHistory("all")
+        _searchHistory.value = emptyList()
+    }
+
+    fun openWorkReference(ref: FfiWorkReference) {
+        val rawKey = ref.sourceKey.removePrefix("plugin:")
+        if (ref.sourceKey.startsWith("plugin:")) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val args = JSONArray().put(JSONObject().put("id", ref.workId)).toString()
+                val res = AuroraCoreManager.browsePlugin(rawKey, "detail", args)
+                res.onSuccess { wrapper ->
+                    val valObj = wrapper.optJSONObject("value")
+                    val title = valObj?.optString("title").orEmpty().ifBlank { ref.workId }
+                    val url = valObj?.optString("url").orEmpty()
+                    val cover = valObj?.optString("cover")
+                    val item = VideoItem(
+                        id = "plugin:$rawKey:${ref.workId}",
+                        title = title,
+                        author = rawKey,
+                        duration = valObj?.optString("duration").orEmpty(),
+                        views = rawKey,
+                        pageUrl = url,
+                        thumbnailUrl = cover,
+                    )
+                    if (url.isNotBlank()) {
+                        openVideo(item)
+                    } else {
+                        updateQuery(title)
+                        search()
+                    }
+                }.onFailure {
+                    updateQuery(ref.workId)
+                    search()
+                }
             }
-            runCatching { repository.searchAll(targetQuery) }
-                .onSuccess { results ->
-                    if (searchGeneration != gen || _uiState.value.query.trim() != targetQuery) return@onSuccess
-                    // Site search can return the same item twice; LazyColumn keys must stay unique.
-                    val distinctResults = results.distinctBy(VideoItem::id)
-                    _uiState.update {
-                        it.copy(
-                            searchResults = distinctResults,
-                            isRemoteSearch = true,
-                            allKnownVideos = capKnownVideos(distinctResults, it.allKnownVideos, preferences.savedVideos()),
-                            isSearching = false,
-                            searchMessage = if (distinctResults.isEmpty()) "全网视频源未找到相关视频" else null,
-                        )
-                    }
-                }
-                .onFailure { error ->
-                    if (error is CancellationException) throw error
-                    if (searchGeneration != gen) return@onFailure
-                    _uiState.update {
-                        it.copy(
-                            searchResults = emptyList(),
-                            isRemoteSearch = false,
-                            isSearching = false,
-                            searchMessage = "搜索失败：${VideoRepository.friendlyLoadErrorMessage(error, "网络异常")}",
-                        )
-                    }
-                }
+        } else {
+            updateQuery(ref.workId)
+            search()
         }
     }
 

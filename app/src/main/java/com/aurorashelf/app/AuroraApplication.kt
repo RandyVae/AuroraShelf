@@ -7,6 +7,7 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.aurorashelf.app.core.AuroraCoreManager
 import com.aurorashelf.app.data.OfflineCacheManager
 import com.aurorashelf.app.data.TelemetryManager
 import com.aurorashelf.app.data.playback.StreamPreloadCache
@@ -34,6 +35,8 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         // 初始化全链路端侧自愈与网络预热基础设施（SWR 多槽位快照 / TUN-Safe DNS / 镜像健康度注册中心）
         SourceResilienceBootstrap.initialize(this)
+        // 初始化 AuroraCore Rust 共享核心（QuickJS 沙盒 / 4 通道插件仓 / 内容屏蔽 / 离线路由）
+        AuroraCoreManager.initialize(this)
         // 初始化匿名/实名使用遥测与各板块停留采集器（非阻塞后台上报）
         TelemetryManager.initialize(this)
         // Install the process-wide cover memory/disk cache before any cover request can start.

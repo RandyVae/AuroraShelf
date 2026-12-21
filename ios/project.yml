@@ -16,18 +16,38 @@ targets:
       - path: AuroraShelf/Resources/www
         type: folder
         buildPhase: resources
+      - path: AuroraShelf/Resources/plugins
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: Frameworks/AuroraCore.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
     preBuildScripts:
       - name: Generate Source Secrets
         script: |
           python3 "${SRCROOT}/../scripts/generate_ios_source_secrets.py"
+        basedOnDependencyAnalysis: false
+      - name: Sync Bundled Plugins
+        script: |
+          mkdir -p "${SRCROOT}/AuroraShelf/Resources/plugins"
+          rsync -a --delete \
+            --include='contract.json' \
+            --include='sources/***' \
+            --include='metadata/***' \
+            --include='reverse-search/***' \
+            --include='tag-translations/***' \
+            --exclude='*' \
+            "${SRCROOT}/../plugins/" "${SRCROOT}/AuroraShelf/Resources/plugins/"
         basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.aurorashelf.app
         INFOPLIST_FILE: AuroraShelf/Resources/Info.plist
         SWIFT_VERSION: "6.0"
-        CURRENT_PROJECT_VERSION: "281"
-        MARKETING_VERSION: "2.19.6"
+        CURRENT_PROJECT_VERSION: "282"
+        MARKETING_VERSION: "2.20.0"
         DEVELOPMENT_TEAM: "U4MXHLA3GF"
         CODE_SIGN_STYLE: "Automatic"
         CODE_SIGNING_REQUIRED: "YES"
@@ -36,6 +56,7 @@ targets:
         GENERATE_INFOPLIST_FILE: "NO"
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
         ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": "x86_64"
   AuroraShelfTests:
     type: bundle.unit-test
     platform: iOS
@@ -49,3 +70,4 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.aurorashelf.tests
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: "YES"
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": "x86_64"

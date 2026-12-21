@@ -34,6 +34,8 @@ public struct SearchSheetView: View {
     @ObservedObject private var liveRepo = LiveRepository.shared
     @ObservedObject private var forumRepo = ForumRepository.shared
     @ObservedObject private var watchlist = WatchlistStore.shared
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
+    @StateObject private var aggregateEngine = AggregateSearchEngine(maxConcurrency: 6)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query: String = ""
     @State private var activeScope: SearchScope = .video
@@ -46,6 +48,8 @@ public struct SearchSheetView: View {
     @State private var selectedSourceFilter: String = SearchSheetView.allSourceToken
     @State private var isGridView: Bool = false
     @State private var selectedDetailVideo: VideoItem? = nil
+    @State private var showSourceExclusionSheet: Bool = false
+    @State private var verifyTargetSection: SiteSearchSectionState? = nil
 
     private var trendingKeywords: [String] {
         [
@@ -77,23 +81,11 @@ public struct SearchSheetView: View {
         return 2
     }
 
-    private var availableSources: [String] {
-        var sources = [Self.allSourceToken]
-        let uniqueSources = Set(repo.searchResults.map { $0.sourceName }).sorted { lhs, rhs in
-            let lRank = sourceDisplayRank(lhs)
-            let rRank = sourceDisplayRank(rhs)
-            if lRank != rRank { return lRank < rRank }
-            return lhs < rhs
-        }
-        sources.append(contentsOf: uniqueSources)
-        return sources
-    }
-
-    private var filteredResults: [VideoItem] {
+    private var visibleSections: [SiteSearchSectionState] {
         if selectedSourceFilter == Self.allSourceToken {
-            return repo.searchResults
+            return aggregateEngine.sections
         }
-        return repo.searchResults.filter { $0.sourceName == selectedSourceFilter }
+        return aggregateEngine.sections.filter { $0.sourceName == selectedSourceFilter }
     }
 
     private var filteredLiveStreams: [LiveStreamItem] {
@@ -116,43 +108,11 @@ public struct SearchSheetView: View {
         }
     }
 
-    private var resultShelves: [(title: String, items: [VideoItem])] {
-        let items = filteredResults
-        guard !items.isEmpty else { return [] }
-
-        var shelves: [(title: String, items: [VideoItem])] = []
-
-        let topCount = min(4, items.count)
-        let topResults = Array(items.prefix(topCount))
-        shelves.append((title: "search.hot_matches".localized, items: topResults))
-
-        let sourceGroups = Dictionary(grouping: items) { $0.sourceName }
-        if sourceGroups.count > 1 {
-            let sortedSources = sourceGroups.sorted { lhs, rhs in
-                let lRank = sourceDisplayRank(lhs.key)
-                let rRank = sourceDisplayRank(rhs.key)
-                if lRank != rRank { return lRank < rRank }
-                if lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
-                return lhs.key < rhs.key
-            }
-            for (source, groupItems) in sortedSources {
-                shelves.append((title: "search.source_results".localized(source), items: groupItems))
-            }
-        } else {
-            let categoryGroups = Dictionary(grouping: items) { item -> String in
-                let cat = item.category.trimmingCharacters(in: .whitespacesAndNewlines)
-                return cat.isEmpty ? "comics.featured".localized : cat
-            }
-            if categoryGroups.count > 1 {
-                for (cat, groupItems) in categoryGroups.sorted(by: { $0.value.count > $1.value.count }) {
-                    shelves.append((title: cat, items: groupItems))
-                }
-            } else {
-                shelves.append((title: "search.all_featured".localized, items: items))
-            }
-        }
-
-        return shelves
+    private var availableSectionNames: [String] {
+        let names = aggregateEngine.sections.map(\.sourceName)
+        var unique: [String] = []
+        for n in names where !unique.contains(n) { unique.append(n) }
+        return [Self.allSourceToken] + unique
     }
 
     public init(
@@ -218,9 +178,43 @@ public struct SearchSheetView: View {
                 submitSearch()
             }
             .onChange(of: query) { _, newValue in
+                aggregateEngine.updateLiveHints(for: newValue)
                 if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     searchTask?.cancel()
+                    aggregateEngine.cancel()
                 }
+            }
+            .sheet(isPresented: $showSourceExclusionSheet) {
+                SearchSourceExclusionSheet(
+                    excludedKeys: auroraCore.aggregateExcluded,
+                    onToggle: { key in
+                        var next = auroraCore.aggregateExcluded
+                        if next.contains(key) {
+                            next.remove(key)
+                        } else {
+                            next.insert(key)
+                        }
+                        auroraCore.setAggregateExcluded(next)
+                        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && activeScope == .video {
+                            submitSearch()
+                        }
+                    }
+                )
+            }
+            .sheet(item: $verifyTargetSection) { section in
+                let url = section.baseUrl.isEmpty
+                    ? (section.declaredDomains.first.map { "https://\($0)" } ?? "https://example.com")
+                    : section.baseUrl
+                SiteSessionWebSheet(
+                    sourceKey: section.sourceKey,
+                    sourceName: section.sourceName,
+                    initialUrl: url,
+                    declaredDomains: section.declaredDomains,
+                    confirmationRuleJson: section.confirmationRuleJson,
+                    onSessionSynced: { _ in
+                        aggregateEngine.retry(sourceKey: section.sourceKey)
+                    }
+                )
             }
             .toolbar {
                 if !isEmbeddedInTab {
@@ -251,6 +245,7 @@ public struct SearchSheetView: View {
                 )
             }
             .onAppear {
+                aggregateEngine.refreshHistory()
                 if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     submitSearch()
                 } else if !isEmbeddedInTab {
@@ -261,172 +256,238 @@ public struct SearchSheetView: View {
             }
             .onDisappear {
                 searchTask?.cancel()
+                aggregateEngine.cancel()
             }
         }
     }
 
     @ViewBuilder
     private var videoSearchContent: some View {
-        if repo.isSearching && repo.searchResults.isEmpty {
-            VStack(spacing: AuroraMetrics.spacingL) {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: AuroraColor.brandLabel))
-                    .scaleEffect(1.3)
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: AuroraMetrics.spacingM) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: AuroraMetrics.spacingS) {
+                        Button {
+                            showSourceExclusionSheet = true
+                        } label: {
+                            Label(
+                                auroraCore.aggregateExcluded.isEmpty
+                                    ? "search.manage_sources".localized
+                                    : "search.excluded_count".localized(auroraCore.aggregateExcluded.count),
+                                systemImage: "line.3.horizontal.decrease.circle"
+                            )
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: AuroraMetrics.minTouchTarget - 8)
+                            .background(AuroraColor.surfaceCard, in: Capsule())
+                            .foregroundStyle(AuroraColor.textPrimary)
+                        }
+                        .buttonStyle(.plain)
 
-                Text("search.concurrent_hint".localized(searchableSourceCount))
-                    .font(.subheadline)
-                    .foregroundStyle(AuroraColor.textSecondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !repo.searchResults.isEmpty {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: AuroraMetrics.spacingXL) {
-                    if repo.isSearching {
+                        if aggregateEngine.totalBlockedCount > 0 || aggregateEngine.revealBlocked {
+                            Button {
+                                aggregateEngine.revealBlocked.toggle()
+                                if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    submitSearch()
+                                }
+                            } label: {
+                                Label(
+                                    aggregateEngine.revealBlocked
+                                        ? "search.hide_blocked".localized
+                                        : "search.show_blocked".localized(aggregateEngine.totalBlockedCount),
+                                    systemImage: "eye.slash"
+                                )
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: AuroraMetrics.minTouchTarget - 8)
+                                .background(AuroraColor.surfaceCard, in: Capsule())
+                                .foregroundStyle(AuroraColor.brandLabel)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, AuroraMetrics.contentInset)
+                }
+                .padding(.top, AuroraMetrics.spacingS)
+
+                if !aggregateEngine.workReferences.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("search.direct_ref".localized)
+                            .font(.caption.bold())
+                            .foregroundStyle(AuroraColor.brandLabel)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(aggregateEngine.workReferences, id: \.workId) { ref in
+                                    Button {
+                                        query = ref.workId
+                                        submitSearch()
+                                    } label: {
+                                        Label(
+                                            "\(ref.sourceKey.replacingOccurrences(of: "plugin:", with: "")) #\(ref.workId)",
+                                            systemImage: "arrow.up.right.square"
+                                        )
+                                        .font(.caption.bold())
+                                        .padding(.horizontal, 12)
+                                        .frame(minHeight: AuroraMetrics.minTouchTarget - 8)
+                                        .background(AuroraColor.brandSolid, in: Capsule())
+                                        .foregroundStyle(.white)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, AuroraMetrics.contentInset)
+                }
+
+                if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !aggregateEngine.tagSuggestions.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(AuroraColor.brandLabel)
-                            Text("search.streaming_partial_hint".localized)
-                                .font(.caption)
-                                .foregroundStyle(AuroraColor.textSecondary)
+                            ForEach(aggregateEngine.tagSuggestions, id: \.name) { tag in
+                                Button {
+                                    let token = tag.namespace.isEmpty ? tag.name : "\(tag.namespace):\(tag.name)"
+                                    query = token
+                                    submitSearch()
+                                } label: {
+                                    let suffix = tag.translation.isEmpty ? "" : " · \(tag.translation)"
+                                    Label("\(tag.name)\(suffix)", systemImage: "number")
+                                        .font(.caption)
+                                        .padding(.horizontal, 10)
+                                        .frame(minHeight: AuroraMetrics.minTouchTarget - 8)
+                                        .background(AuroraColor.surfaceCard, in: Capsule())
+                                        .foregroundStyle(AuroraColor.textPrimary)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                         .padding(.horizontal, AuroraMetrics.contentInset)
-                        .padding(.top, AuroraMetrics.spacingS)
                     }
-                    HStack {
+                }
+
+                if aggregateEngine.isSearching && aggregateEngine.flattenedItems.isEmpty {
+                    VStack(spacing: AuroraMetrics.spacingL) {
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: AuroraColor.brandLabel))
+                            .scaleEffect(1.2)
+                        Text("search.concurrent_hint".localized(searchableSourceCount))
+                            .font(.subheadline)
+                            .foregroundStyle(AuroraColor.textSecondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 48)
+                } else if !aggregateEngine.sections.isEmpty {
+                    if availableSectionNames.count > 2 {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: AuroraMetrics.spacingS) {
-                                ForEach(availableSources, id: \.self) { src in
+                                ForEach(availableSectionNames, id: \.self) { src in
                                     let isSelected = (selectedSourceFilter == src)
                                     let displayTitle = src == Self.allSourceToken ? "home.all".localized : src
+                                    let count = src == Self.allSourceToken
+                                        ? aggregateEngine.flattenedItems.count
+                                        : aggregateEngine.sections.filter { $0.sourceName == src }.reduce(0) { $0 + $1.items.count }
                                     Button {
                                         AuroraMotion.perform(AuroraMotion.quick, reduceMotion: reduceMotion) {
                                             selectedSourceFilter = src
                                         }
                                     } label: {
-                                        HStack(spacing: 4) {
-                                            Text(displayTitle)
-                                                .font(.caption.bold())
-                                            let count = src == Self.allSourceToken
-                                                ? repo.searchResults.count
-                                                : repo.searchResults.filter { $0.sourceName == src }.count
-                                            Text("\(count)")
-                                                .font(.caption2.bold())
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1)
-                                                .background(
-                                                    isSelected ? Color.white.opacity(0.24) : Color.primary.opacity(0.10),
-                                                    in: Capsule()
-                                                )
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .frame(minHeight: AuroraMetrics.minTouchTarget - 8)
-                                        .background(
-                                            isSelected ? AuroraColor.brandSolid : AuroraColor.surfaceCard,
-                                            in: Capsule()
-                                        )
-                                        .foregroundStyle(isSelected ? .white : AuroraColor.textPrimary)
+                                        Text("\(displayTitle) (\(count))")
+                                            .font(.caption.bold())
+                                            .padding(.horizontal, 12)
+                                            .frame(minHeight: AuroraMetrics.minTouchTarget - 8)
+                                            .background(isSelected ? AuroraColor.brandSolid : AuroraColor.surfaceCard, in: Capsule())
+                                            .foregroundStyle(isSelected ? .white : AuroraColor.textPrimary)
                                     }
                                     .buttonStyle(.plain)
-                                    .frame(minHeight: AuroraMetrics.minTouchTarget)
-                                    .contentShape(Rectangle())
-                                    .hoverEffect(.highlight)
                                 }
                             }
+                            .padding(.horizontal, AuroraMetrics.contentInset)
                         }
-
-                        Spacer()
-
-                        Button {
-                            AuroraMotion.perform(AuroraMotion.quick, reduceMotion: reduceMotion) {
-                                isGridView.toggle()
-                            }
-                        } label: {
-                            Image(systemName: isGridView ? "rectangle.grid.2x2" : "rectangle.stack")
-                                .font(.caption.bold())
-                                .foregroundStyle(AuroraColor.textPrimary)
-                                .frame(width: 36, height: 36)
-                                .background(AuroraColor.surfaceCard, in: Circle())
-                                .frame(minWidth: AuroraMetrics.minTouchTarget, minHeight: AuroraMetrics.minTouchTarget)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .hoverEffect(.highlight)
-                        .accessibilityLabel(isGridView ? "search.shelf_toggle_a11y".localized : "search.grid_toggle_a11y".localized)
-                    }
-                    .padding(.horizontal, AuroraMetrics.contentInset)
-                    .padding(.top, AuroraMetrics.spacingS)
-
-                    if let searchWarning = repo.searchError {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.caption)
-                                .foregroundStyle(AuroraColor.warning)
-                            Text(searchWarning)
-                                .font(.caption)
-                                .foregroundStyle(AuroraColor.textSecondary)
-                        }
-                        .padding(.horizontal, AuroraMetrics.contentInset)
                     }
 
-                    if isGridView {
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 110, maximum: 160), spacing: AuroraMetrics.spacingM)],
-                            spacing: AuroraMetrics.spacingL
-                        ) {
-                            ForEach(filteredResults) { item in
-                                searchCard(item: item, width: nil)
-                            }
-                        }
-                        .padding(.horizontal, AuroraMetrics.contentInset)
-                    } else {
-                        ForEach(resultShelves, id: \.title) { shelf in
-                            VStack(alignment: .leading, spacing: AuroraMetrics.spacingM) {
-                                HStack {
-                                    Text(shelf.title)
-                                        .font(.title3)
-                                        .fontWeight(.bold)
+                    ForEach(visibleSections) { section in
+                        VStack(alignment: .leading, spacing: AuroraMetrics.spacingS) {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(section.sourceName)
+                                        .font(.title3.weight(.bold))
                                         .foregroundStyle(AuroraColor.textPrimary)
                                         .accessibilityAddTraits(.isHeader)
-
-                                    Spacer()
-
-                                    Text("search.items_count".localized(shelf.items.count))
-                                        .font(.caption.bold())
-                                        .foregroundStyle(AuroraColor.brandLabel)
+                                    if section.needsConfirmation {
+                                        Text("search.needs_confirmation".localized)
+                                            .font(.caption)
+                                            .foregroundStyle(AuroraColor.warning)
+                                    } else if let err = section.error {
+                                        Text(err)
+                                            .font(.caption)
+                                            .foregroundStyle(AuroraColor.warning)
+                                    } else {
+                                        Text("search.items_count".localized(section.items.count))
+                                            .font(.caption)
+                                            .foregroundStyle(AuroraColor.textSecondary)
+                                    }
                                 }
-                                .padding(.horizontal, AuroraMetrics.contentInset)
+                                Spacer()
+                                if section.isLoading {
+                                    ProgressView().controlSize(.small).tint(AuroraColor.brandLabel)
+                                }
+                                if section.needsConfirmation && !section.declaredDomains.isEmpty {
+                                    Button("plugins.verify_login".localized) {
+                                        verifyTargetSection = section
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(AuroraColor.brandSolid)
+                                    .controlSize(.small)
+                                }
+                                if section.error != nil || section.needsConfirmation {
+                                    Button("common.retry".localized) {
+                                        aggregateEngine.retry(sourceKey: section.sourceKey)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                            .padding(.horizontal, AuroraMetrics.contentInset)
 
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: AuroraMetrics.spacingM) {
-                                        ForEach(shelf.items) { item in
-                                            searchCard(item: item, width: 130)
+                            if !section.items.isEmpty {
+                                if isGridView {
+                                    LazyVGrid(
+                                        columns: [GridItem(.adaptive(minimum: 110, maximum: 160), spacing: AuroraMetrics.spacingM)],
+                                        spacing: AuroraMetrics.spacingL
+                                    ) {
+                                        ForEach(section.items) { item in
+                                            searchCard(item: item, width: nil)
                                         }
                                     }
                                     .padding(.horizontal, AuroraMetrics.contentInset)
+                                } else {
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: AuroraMetrics.spacingM) {
+                                            ForEach(section.items) { item in
+                                                searchCard(item: item, width: 130)
+                                            }
+                                        }
+                                        .padding(.horizontal, AuroraMetrics.contentInset)
+                                    }
                                 }
                             }
-                        }
-                    }
 
+                            if section.hasNext && !section.isLoading {
+                                Button("search.load_more_section".localized(section.sourceName)) {
+                                    aggregateEngine.loadMore(sourceKey: section.sourceKey)
+                                }
+                                .buttonStyle(.bordered)
+                                .padding(.horizontal, AuroraMetrics.contentInset)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
                     Spacer().frame(height: 60)
+                } else if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ContentUnavailableView.search(text: query)
+                } else {
+                    landingExploreContent
                 }
             }
-        } else if !query.isEmpty, let searchError = repo.searchError {
-            ContentUnavailableView {
-                Label("search.failed".localized, systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(searchError)
-            } actions: {
-                Button("common.retry".localized, systemImage: "arrow.clockwise") {
-                    submitSearch()
-                }
-                .buttonStyle(.borderedProminent)
-            }
-        } else if !query.isEmpty {
-            ContentUnavailableView.search(text: query)
-        } else {
-            landingExploreContent
         }
     }
 
@@ -800,9 +861,10 @@ public struct SearchSheetView: View {
         addRecentSearch(submittedQuery)
         switch activeScope {
         case .video:
-            searchTask = Task {
-                await repo.searchAllSources(query: submittedQuery)
-            }
+            aggregateEngine.start(
+                query: submittedQuery,
+                excludedKeys: auroraCore.aggregateExcluded
+            )
         case .comic:
             isSearchingComics = true
             comicSearchError = nil
@@ -829,6 +891,36 @@ public struct SearchSheetView: View {
         case .forum:
             if forumRepo.posts.isEmpty {
                 forumRepo.loadPosts()
+            }
+        }
+    }
+}
+
+private struct SearchSourceExclusionSheet: View {
+    let excludedKeys: Set<String>
+    let onToggle: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(UnifiedSourceRegistry.allSources().filter { $0.domain == .video || $0.isJsPlugin }) { src in
+                    Toggle(
+                        "\(src.name) (\(src.domain.rawValue))",
+                        isOn: Binding(
+                            get: { !excludedKeys.contains(src.key) },
+                            set: { _ in onToggle(src.key) }
+                        )
+                    )
+                    .tint(AuroraColor.brandSolid)
+                }
+            }
+            .navigationTitle("search.manage_sources".localized)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("common.done".localized) { dismiss() }
+                }
             }
         }
     }

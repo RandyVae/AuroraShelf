@@ -54,6 +54,12 @@ public final class RemoteSourceManifest: @unchecked Sendable {
         }
         if let mirrors = decoded.mirrors, !mirrors.isEmpty {
             SourceHealthRegistry.shared.applyManifestMirrors(mirrors)
+            if let rawData = try? JSONSerialization.data(withJSONObject: mirrors),
+               let rawJson = String(data: rawData, encoding: .utf8) {
+                Task { @MainActor in
+                    AuroraCoreManager.shared.applyRemoteMirrors(rawJson)
+                }
+            }
         }
         if let selectors = decoded.cardSelectors {
             lock.lock()

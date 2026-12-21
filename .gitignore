@@ -33,3 +33,12 @@ docs/design-audit/**/*.mp4
 .env.local
 .playwright-cli/
 output/
+
+# AuroraCore (Rust + UniFFI + QuickJS) generated artifacts
+core/target/
+app/src/main/jniLibs/*/libaurora_core.so
+app/src/main/java/com/aurorashelf/core/generated/
+app/src/main/assets/plugins/
+ios/Frameworks/AuroraCore.xcframework/
+ios/AuroraShelf/Core/Generated/
+ios/AuroraShelf/Resources/plugins/

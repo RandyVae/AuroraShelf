@@ -1,0 +1,25 @@
+[package]
+name = "aurora-ffi"
+edition.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+name = "aurora_core"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+aurora-domain = { path = "../aurora-domain" }
+aurora-hub = { path = "../aurora-hub" }
+aurora-net = { path = "../aurora-net" }
+aurora-runtime = { path = "../aurora-runtime" }
+aurora-storage = { path = "../aurora-storage" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio-util.workspace = true
+uniffi = { workspace = true, features = ["cli"] }
+url.workspace = true

@@ -282,17 +282,19 @@ public struct HomeScreen: View {
             }
             .sharedBackgroundVisibility(.hidden)
 
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: onOpenSearch) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.body)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.primary)
+            if horizontalSizeClass != .regular {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: onOpenSearch) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.body)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.primary)
+                    }
+                    .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
+                    .contentShape(Rectangle())
+                    .hoverEffect(.highlight)
+                    .accessibilityLabel("home.search_a11y".localized)
                 }
-                .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
-                .contentShape(Rectangle())
-                .hoverEffect(.highlight)
-                .accessibilityLabel("home.search_a11y".localized)
             }
         }
         .onAppear {

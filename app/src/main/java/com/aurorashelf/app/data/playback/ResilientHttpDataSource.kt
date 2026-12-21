@@ -403,6 +403,22 @@ internal class ResilientOkHttpDataSource(
                 headers.remove(refererKey)
                 return
             }
+            val asciiReferer = if (refererHeader.any { it.code < 0x20 || it.code > 0x7e }) {
+                runCatching { java.net.URI(refererHeader).toASCIIString() }
+                    .getOrElse {
+                        runCatching {
+                            val u = java.net.URL(refererHeader)
+                            java.net.URI(u.protocol, u.authority, u.path, u.query, null).toASCIIString()
+                        }.getOrNull().orEmpty()
+                    }
+            } else {
+                refererHeader
+            }
+            if (asciiReferer.isBlank()) {
+                headers.remove(refererKey)
+                return
+            }
+            headers[refererKey] = asciiReferer
             val normalizedHost = requestHost?.lowercase().orEmpty()
             if (normalizedHost == "twimg.com" || normalizedHost.endsWith(".twimg.com")) {
                 val originKey = headers.keys.firstOrNull { it.equals("Origin", ignoreCase = true) }
@@ -416,7 +432,7 @@ internal class ResilientOkHttpDataSource(
                         headers.remove(originKey)
                     }
                 }
-                val refererHost = runCatching { java.net.URI(refererHeader).host?.lowercase() }.getOrNull()
+                val refererHost = runCatching { java.net.URI(asciiReferer).host?.lowercase() }.getOrNull()
                 if (refererHost == null ||
                     (refererHost != "x.com" && !refererHost.endsWith(".x.com") &&
                         refererHost != "twitter.com" && !refererHost.endsWith(".twitter.com") &&

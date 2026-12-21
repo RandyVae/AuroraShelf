@@ -382,10 +382,12 @@ fun AuroraShelfApp(
                     liveState.selectedItem == null &&
                     !isLiveFullscreen &&
                     !(state.destination == AppDestination.ME && personalRoute == PersonalRoute.ACCOUNT)
+                val showBottomBar = showNavigation &&
+                    !(state.destination == AppDestination.ME && personalRoute != PersonalRoute.OVERVIEW)
 
                 CompositionLocalProvider(
                     LocalWindowLayout provides windowLayout,
-                    LocalDockHeight provides dockHeight,
+                    LocalDockHeight provides if (useNavigationRail || !showBottomBar) 0.dp else dockHeight,
                     LocalCastController provides castController,
                     LocalSharedTransitionScope provides sharedTransitionScope,
                 ) {
@@ -566,7 +568,7 @@ fun AuroraShelfApp(
 
                             if (!useNavigationRail) {
                                 androidx.compose.animation.AnimatedVisibility(
-                                    visible = showNavigation,
+                                    visible = showBottomBar,
                                     enter = AuroraMotion.expressiveBarEnter(),
                                     exit = AuroraMotion.expressiveBarExit(),
                                     modifier = Modifier
@@ -595,6 +597,12 @@ fun AuroraShelfApp(
                         enter = AuroraMotion.expressiveOverlayEnter(),
                         exit = AuroraMotion.expressiveOverlayExit(),
                     ) {
+                        val aggregateSections by viewModel.aggregateSections.collectAsStateWithLifecycle()
+                        val workRefs by viewModel.workReferences.collectAsStateWithLifecycle()
+                        val tagSuggestions by viewModel.tagSuggestions.collectAsStateWithLifecycle()
+                        val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
+                        val revealBlocked by viewModel.revealBlocked.collectAsStateWithLifecycle()
+                        val excludedSourceKeys by viewModel.excludedSourceKeys.collectAsStateWithLifecycle()
                         PredictiveBackContainer(
                             enabled = state.isSearchOpen && state.selectedVideo == null,
                             onBack = { viewModel.setSearchOpen(false) },
@@ -611,6 +619,18 @@ fun AuroraShelfApp(
                                 onClose = { viewModel.setSearchOpen(false) },
                                 onVideo = viewModel::openVideo,
                                 onFavorite = viewModel::toggleFavorite,
+                                sections = aggregateSections,
+                                workReferences = workRefs,
+                                tagSuggestions = tagSuggestions,
+                                searchHistory = searchHistory,
+                                revealBlocked = revealBlocked,
+                                excludedSourceKeys = excludedSourceKeys,
+                                onLoadMoreSection = viewModel::loadMoreSearchSection,
+                                onRetrySection = viewModel::retrySearchSection,
+                                onToggleRevealBlocked = viewModel::toggleRevealBlocked,
+                                onToggleExcludedSource = viewModel::toggleExcludedSource,
+                                onOpenWorkReference = viewModel::openWorkReference,
+                                onClearHistory = viewModel::clearSearchHistory,
                             )
                         }
                     }
@@ -688,7 +708,7 @@ private fun AuroraShortNavigationBar(
         // each item to maxWidth. Leaving minWidth unconstrained lets ShortNavigationBar fill
         // maxWidth while splitting all destinations into equal columns.
         ShortNavigationBar(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.onSurface,
             windowInsets = WindowInsets.navigationBars,
             arrangement = ShortNavigationBarDefaults.arrangement,

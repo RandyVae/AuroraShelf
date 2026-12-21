@@ -18,21 +18,40 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,10 +67,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aurorashelf.app.core.SiteSessionWebSheet
+import com.aurorashelf.app.core.UnifiedSourceDomain
+import com.aurorashelf.app.core.UnifiedSourceRegistry
+import com.aurorashelf.app.data.SiteSearchSectionState
 import com.aurorashelf.app.model.ContentSourceCatalog
 import com.aurorashelf.app.model.VideoItem
 import com.aurorashelf.app.ui.theme.AuroraHaptics
+import uniffi.aurora_core.FfiTagSuggestion
+import uniffi.aurora_core.FfiWorkReference
 
 @Composable
 internal fun SearchScreen(
@@ -66,6 +92,18 @@ internal fun SearchScreen(
     onClose: () -> Unit,
     onVideo: (VideoItem) -> Unit,
     onFavorite: (VideoItem) -> Unit,
+    sections: List<SiteSearchSectionState> = emptyList(),
+    workReferences: List<FfiWorkReference> = emptyList(),
+    tagSuggestions: List<FfiTagSuggestion> = emptyList(),
+    searchHistory: List<String> = emptyList(),
+    revealBlocked: Boolean = false,
+    excludedSourceKeys: Set<String> = emptySet(),
+    onLoadMoreSection: (String) -> Unit = {},
+    onRetrySection: (String) -> Unit = {},
+    onToggleRevealBlocked: () -> Unit = {},
+    onToggleExcludedSource: (String) -> Unit = {},
+    onOpenWorkReference: (FfiWorkReference) -> Unit = {},
+    onClearHistory: () -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     val matches = remember(query, videos, filterLocally) {
@@ -79,22 +117,25 @@ internal fun SearchScreen(
             }
         }
     }
-    var selectedSourceFilter by rememberSaveable { mutableStateOf("全部") }
-    val availableSources = remember(matches) {
-        if (matches.isEmpty()) listOf("全部")
-        else listOf("全部") + matches.map { ContentSourceCatalog.inferSourceName(it.pageUrl) }
-            .distinct()
-            .sortedWith(compareBy<String> { if (it.contains("华视")) 0 else 1 }.thenBy { it })
+    var selectedSectionFilter by rememberSaveable { mutableStateOf("全部") }
+    var showSourceExclusionDialog by remember { mutableStateOf(false) }
+    var verifyTargetSection by remember { mutableStateOf<SiteSearchSectionState?>(null) }
+
+    val availableSectionNames = remember(sections) {
+        if (sections.isEmpty()) listOf("全部")
+        else listOf("全部") + sections.map { it.sourceName }.distinct()
     }
-    LaunchedEffect(availableSources) {
-        if (selectedSourceFilter !in availableSources) {
-            selectedSourceFilter = "全部"
+    LaunchedEffect(availableSectionNames) {
+        if (selectedSectionFilter !in availableSectionNames) {
+            selectedSectionFilter = "全部"
         }
     }
-    val filteredMatches = remember(matches, selectedSourceFilter) {
-        if (selectedSourceFilter == "全部") matches
-        else matches.filter { ContentSourceCatalog.inferSourceName(it.pageUrl) == selectedSourceFilter }
+    val totalBlocked = remember(sections) { sections.sumOf { it.blockedCount } }
+    val visibleSections = remember(sections, selectedSectionFilter) {
+        if (selectedSectionFilter == "全部") sections
+        else sections.filter { it.sourceName == selectedSectionFilter }
     }
+
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val handleClose: () -> Unit = {
@@ -108,6 +149,7 @@ internal fun SearchScreen(
             CoverPrefetcher.prefetchVideos(prefetchContext, matches, limit = SEARCH_COVER_PREFETCH_LIMIT)
         }
     }
+
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
@@ -123,22 +165,256 @@ internal fun SearchScreen(
                     color = MaterialTheme.colorScheme.background,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Box(modifier = Modifier.padding(bottom = 8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
                         AuroraSearchBar(
                             query = query,
                             onQueryChange = onQuery,
-                            placeholder = "全局搜索所有视频源",
+                            placeholder = "聚合搜索全部站点与插件",
                             onSearch = onSearch,
                             onBack = handleClose,
                             onClear = { onQuery("") },
                             isSearching = isSearching,
                             testTag = "search-input-field",
                         )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                        ) {
+                            AssistChip(
+                                onClick = {
+                                    AuroraHaptics.tap(haptic)
+                                    showSourceExclusionDialog = true
+                                },
+                                label = {
+                                    val label = if (excludedSourceKeys.isEmpty()) "搜索源管理" else "已排除 ${excludedSourceKeys.size} 源"
+                                    Text(label)
+                                },
+                                leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                            if (totalBlocked > 0 || revealBlocked) {
+                                AssistChip(
+                                    onClick = {
+                                        AuroraHaptics.tap(haptic)
+                                        onToggleRevealBlocked()
+                                    },
+                                    label = {
+                                        Text(if (revealBlocked) "隐藏已屏蔽项" else "显示 $totalBlocked 条已屏蔽")
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
+
+            if (workReferences.isNotEmpty()) {
+                item(key = "work-ref-direct-open") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(14.dp),
+                        ) {
+                            Text(
+                                text = "直达作品引用",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                workReferences.forEach { ref ->
+                                    SuggestionChip(
+                                        onClick = {
+                                            AuroraHaptics.tap(haptic)
+                                            onOpenWorkReference(ref)
+                                        },
+                                        label = { Text("${ref.sourceKey.removePrefix("plugin:")} #${ref.workId}") },
+                                        icon = { Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        shape = CircleShape,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (query.isNotBlank() && tagSuggestions.isNotEmpty()) {
+                item(key = "tag-suggestions-row") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        tagSuggestions.forEach { tag ->
+                            SuggestionChip(
+                                onClick = {
+                                    AuroraHaptics.tap(haptic)
+                                    val token = if (tag.namespace.isNotBlank()) "${tag.namespace}:${tag.name}" else tag.name
+                                    onQuery(token)
+                                    onSearch()
+                                },
+                                label = {
+                                    val zh = tag.translation.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                                    Text("${tag.name}$zh")
+                                },
+                                icon = { Icon(Icons.Default.Tag, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                shape = CircleShape,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             message?.let { status -> item { StatusBanner(status, onSearch) } }
-            if (isSearching && matches.isEmpty()) {
+
+            if (sections.isNotEmpty()) {
+                if (availableSectionNames.size > 2) {
+                    item(key = "section-filter-bar") {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                        ) {
+                            availableSectionNames.forEach { name ->
+                                val count = if (name == "全部") {
+                                    sections.sumOf { it.items.size }
+                                } else {
+                                    sections.filter { it.sourceName == name }.sumOf { it.items.size }
+                                }
+                                AuroraFilterChip(
+                                    selected = selectedSectionFilter == name,
+                                    onClick = { selectedSectionFilter = name },
+                                    label = "$name ($count)",
+                                )
+                            }
+                        }
+                    }
+                }
+
+                visibleSections.forEach { section ->
+                    item(key = "section-header-${section.sourceKey}") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(14.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = section.sourceName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.semantics { heading() },
+                                        )
+                                        val statusText = when {
+                                            section.isLoading && section.items.isEmpty() -> "正在搜索…"
+                                            section.needsConfirmation -> "需要站内验证或登录"
+                                            section.error != null -> section.error
+                                            else -> "找到 ${section.items.size} 项" + if (section.blockedCount > 0) " · 已屏蔽 ${section.blockedCount}" else ""
+                                        }
+                                        Text(
+                                            text = statusText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (section.error != null || section.needsConfirmation) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    }
+                                    if (section.isLoading) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                if (section.needsConfirmation || section.error != null) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (section.needsConfirmation && section.declaredDomains.isNotEmpty()) {
+                                            Button(
+                                                onClick = {
+                                                    AuroraHaptics.tap(haptic)
+                                                    verifyTargetSection = section
+                                                },
+                                                modifier = Modifier.heightIn(min = 48.dp),
+                                            ) {
+                                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("去验证/登录")
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                AuroraHaptics.tap(haptic)
+                                                onRetrySection(section.sourceKey)
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("重试")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(
+                        items = section.items,
+                        key = { "${section.sourceKey}::${it.id}" },
+                    ) { video ->
+                        VideoListRow(
+                            video = video,
+                            isFavorite = video.id in favoriteIds,
+                            onClick = { onVideo(video) },
+                            onFavorite = { onFavorite(video) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+
+                    if (section.hasNext && !section.isLoading) {
+                        item(key = "section-more-${section.sourceKey}") {
+                            FilledTonalButton(
+                                onClick = {
+                                    AuroraHaptics.tap(haptic)
+                                    onLoadMoreSection(section.sourceKey)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Text("加载更多 · ${section.sourceName}")
+                            }
+                        }
+                    }
+                }
+            } else if (isSearching && matches.isEmpty()) {
                 item(key = "search-loading") {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -151,6 +427,47 @@ internal fun SearchScreen(
                 }
             } else if (matches.isEmpty() && !isSearching && message == null) {
                 if (query.isBlank()) {
+                    if (searchHistory.isNotEmpty()) {
+                        item(key = "search-history") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "最近搜索",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.semantics { heading() },
+                                    )
+                                    TextButton(onClick = onClearHistory, modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("清空")
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    searchHistory.forEach { keyword ->
+                                        SuggestionChip(
+                                            onClick = {
+                                                AuroraHaptics.tap(haptic)
+                                                onQuery(keyword)
+                                                onSearch()
+                                            },
+                                            label = { Text(keyword) },
+                                            shape = CircleShape,
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -182,12 +499,13 @@ internal fun SearchScreen(
                                         },
                                         label = { Text(keyword) },
                                         shape = CircleShape,
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                     )
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
                             EmptyState(
-                                message = "输入关键词全局搜索所有视频源",
+                                message = "输入关键词聚合搜索全部站点与已启用插件",
                                 icon = Icons.Outlined.Search,
                                 actionLabel = null,
                                 onAction = null,
@@ -197,7 +515,7 @@ internal fun SearchScreen(
                 } else {
                     item {
                         EmptyState(
-                            message = "点击搜索按钮开始查找",
+                            message = "点击搜索按钮开始聚合查找",
                             icon = Icons.Outlined.Search,
                             actionLabel = if (!isSearching) "开始搜索" else null,
                             onAction = onSearch,
@@ -205,81 +523,7 @@ internal fun SearchScreen(
                     }
                 }
             } else {
-                if (availableSources.size > 2) {
-                    item(key = "source-filter-bar") {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                        ) {
-                            availableSources.forEach { src ->
-                                val count = if (src == "全部") {
-                                    matches.size
-                                } else {
-                                    matches.count { ContentSourceCatalog.inferSourceName(it.pageUrl) == src }
-                                }
-                                AuroraFilterChip(
-                                    selected = selectedSourceFilter == src,
-                                    onClick = { selectedSourceFilter = src },
-                                    label = "$src ($count)",
-                                )
-                            }
-                        }
-                    }
-                }
-
-                val topMatches = filteredMatches.take(4)
-                if (topMatches.isNotEmpty()) {
-                    item(key = "top-matches-shelf") {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "热门匹配",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.semantics { heading() },
-                                )
-                                AuroraBadge(text = "精选 ${topMatches.size} 部")
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                            ) {
-                                topMatches.forEach { video ->
-                                    AuroraPosterCard(
-                                        video = video,
-                                        onClick = { onVideo(video) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item(key = "all-results-header") {
-                    Text(
-                        text = "全部检索结果 (${filteredMatches.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier
-                            .padding(top = 6.dp)
-                            .semantics { heading() },
-                    )
-                }
-
-                items(filteredMatches, key = VideoItem::id) { video ->
+                items(matches, key = VideoItem::id) { video ->
                     VideoListRow(
                         video = video,
                         isFavorite = video.id in favoriteIds,
@@ -290,6 +534,58 @@ internal fun SearchScreen(
                 }
             }
         }
+    }
+
+    if (showSourceExclusionDialog) {
+        val searchableSources = remember {
+            UnifiedSourceRegistry.allSources().filter { it.domain == UnifiedSourceDomain.VIDEO || it.isJsPlugin }
+        }
+        AlertDialog(
+            onDismissRequest = { showSourceExclusionDialog = false },
+            title = { Text("聚合搜索源开关") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    searchableSources.forEach { src ->
+                        val included = src.key !in excludedSourceKeys
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Checkbox(
+                                checked = included,
+                                onCheckedChange = { onToggleExcludedSource(src.key) },
+                            )
+                            Text(
+                                text = "${src.name}（${src.domain.label}）",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSourceExclusionDialog = false }) { Text("完成") }
+            },
+        )
+    }
+
+    verifyTargetSection?.let { section ->
+        val startUrl = section.baseUrl.ifBlank {
+            section.declaredDomains.firstOrNull()?.let { "https://$it" } ?: "https://example.com"
+        }
+        SiteSessionWebSheet(
+            sourceKey = section.sourceKey,
+            sourceName = section.sourceName,
+            initialUrl = startUrl,
+            declaredDomains = section.declaredDomains,
+            confirmationRuleJson = section.confirmationRuleJson,
+            onDismiss = { verifyTargetSection = null },
+            onSessionSynced = {
+                onRetrySection(section.sourceKey)
+            },
+        )
     }
 }
 

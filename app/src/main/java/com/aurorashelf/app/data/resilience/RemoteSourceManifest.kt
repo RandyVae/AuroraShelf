@@ -75,6 +75,7 @@ internal object RemoteSourceManifest {
             }
             if (map.isNotEmpty()) {
                 SourceHealthRegistry.applyManifestMirrors(map)
+                com.aurorashelf.app.core.AuroraCoreManager.applyRemoteMirrors(mirrorsObj.toString())
             }
         }
         val selectorsObj = root.optJSONObject("cardSelectors")

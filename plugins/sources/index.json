@@ -1,0 +1,57 @@
+{
+  "name": "Netgrey 官方源（内置种子）",
+  "apiVersion": 1,
+  "sources": [
+    {
+      "key": "jable",
+      "name": "JableTV",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "minAppVersion": "2.19.0",
+      "maxAppVersion": null,
+      "file": "jable.js",
+      "url": "https://raw.githubusercontent.com/RandyVae/AuroraShelf/plugins-sources/jable.js",
+      "mirrorUrl": "https://bananarey.us/plugins/sources/jable.js",
+      "sha256": "17068036b81f987d2ff915c2a4ea4a2fd2d482bb14a246a31965bd43db3b6321",
+      "type": "video",
+      "category": "jav",
+      "description": "JAV 高清影片，支持声明式 18+ 确认与 HLS 播放",
+      "metadataOnly": false,
+      "reverseSearchOnly": false
+    },
+    {
+      "key": "nhentai",
+      "name": "nhentai",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "minAppVersion": "2.19.0",
+      "maxAppVersion": null,
+      "file": "nhentai.js",
+      "url": "https://raw.githubusercontent.com/RandyVae/AuroraShelf/plugins-sources/nhentai.js",
+      "mirrorUrl": "https://bananarey.us/plugins/sources/nhentai.js",
+      "sha256": "f67b04ad2f4d66ac0e1a84a5fa29f26d0a4a94b3fe351cd7fa24a787f06faef6",
+      "type": "comic",
+      "category": "doujin",
+      "description": "海量同人志与漫画，官方 JSON API 驱动",
+      "metadataOnly": false,
+      "reverseSearchOnly": false
+    },
+    {
+      "key": "wnacg",
+      "name": "绅士漫画",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "minAppVersion": "2.19.0",
+      "maxAppVersion": null,
+      "file": "wnacg.js",
+      "url": "https://raw.githubusercontent.com/RandyVae/AuroraShelf/plugins-sources/wnacg.js",
+      "mirrorUrl": "https://bananarey.us/plugins/sources/wnacg.js",
+      "sha256": "2259e00cc1fb0cd669eaeeabb10ae0c161914b84d3280d3e9832e9939a381bfd",
+      "type": "comic",
+      "category": "doujin",
+      "description": "汉化漫画与同人图集，内置动态域名自愈",
+      "metadataOnly": false,
+      "reverseSearchOnly": false
+    }
+  ]
+}

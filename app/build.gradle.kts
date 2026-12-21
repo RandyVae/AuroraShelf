@@ -22,8 +22,11 @@ android {
         applicationId = "com.aurorashelf.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 281
-        versionName = "2.19.6"
+        versionCode = 282
+        versionName = "2.20.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
         buildConfigField("String", "AUTH_API_BASE_URL", "\"https://bananarey.us/auth-api\"")
 
         buildConfigField("String", "PICACG_API_KEY", sourceSecret("PICACG_API_KEY").asBuildConfigString())
@@ -107,6 +110,9 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        jniLibs {
+            useLegacyPackaging = false
+        }
     }
 
     testOptions {
@@ -125,6 +131,17 @@ java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(21))
     }
+}
+
+val syncBundledPlugins = tasks.register<Sync>("syncBundledPlugins") {
+    from(rootProject.file("plugins")) {
+        include("contract.json", "sources/**", "metadata/**", "reverse-search/**", "tag-translations/**")
+    }
+    into(layout.projectDirectory.dir("src/main/assets/plugins"))
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(syncBundledPlugins)
 }
 
 dependencies {
@@ -156,6 +173,7 @@ dependencies {
     implementation("androidx.media3:media3-database:1.11.1")
     implementation("androidx.media3:media3-datasource:1.11.1")
     implementation(group = "com.github.InfinityLoop1308.PipePipeExtractor", name = "extractor")
+    implementation("net.java.dev.jna:jna:5.16.0@aar")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
