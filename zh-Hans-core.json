@@ -1,0 +1,22 @@
+[
+  { "namespace": "female", "name": "stockings", "translation": "丝袜", "aliases": ["黑丝", "絲襪"] },
+  { "namespace": "female", "name": "big breasts", "translation": "巨乳", "aliases": ["爆乳", "大胸"] },
+  { "namespace": "female", "name": "schoolgirl uniform", "translation": "制服", "aliases": ["水手服", "校服"] },
+  { "namespace": "female", "name": "pantyhose", "translation": "连裤袜", "aliases": ["連褲襪", "黑絲襪"] },
+  { "namespace": "female", "name": "milf", "translation": "熟女", "aliases": ["人妻"] },
+  { "namespace": "female", "name": "glasses", "translation": "眼镜", "aliases": ["眼鏡"] },
+  { "namespace": "female", "name": "kimono", "translation": "和服", "aliases": ["浴衣"] },
+  { "namespace": "female", "name": "maid", "translation": "女仆", "aliases": ["女僕"] },
+  { "namespace": "female", "name": "netorare", "translation": "NTR", "aliases": ["绿帽", "綠帽", "牛头人"] },
+  { "namespace": "female", "name": "sole female", "translation": "单女主", "aliases": ["單女主", "纯爱"] },
+  { "namespace": "other", "name": "full color", "translation": "全彩", "aliases": ["彩色"] },
+  { "namespace": "other", "name": "chinese", "translation": "汉化", "aliases": ["漢化", "中文", "中文字幕"] },
+  { "namespace": "other", "name": "uncensored", "translation": "无码", "aliases": ["無碼", "无修正"] },
+  { "namespace": "other", "name": "mosaic censorship", "translation": "有码", "aliases": ["有碼", "马赛克"] },
+  { "namespace": "other", "name": "ai generated", "translation": "AI生成", "aliases": ["AI繪圖", "AI绘图"] },
+  { "namespace": "language", "name": "chinese", "translation": "中文", "aliases": ["漢語", "汉语"] },
+  { "namespace": "language", "name": "translated", "translation": "翻译", "aliases": ["翻譯", "汉化"] },
+  { "namespace": "other", "name": "cosplay", "translation": "角色扮演", "aliases": ["Cos"] },
+  { "namespace": "other", "name": "yuri", "translation": "百合", "aliases": ["GL"] },
+  { "namespace": "other", "name": "yaoi", "translation": "耽美", "aliases": ["BL"] }
+]
