@@ -1,4 +1,26 @@
-## 最新交接：2026-12-22 — Android 设置预测返回手势 UI 缩小偏移根治（iOS 已核验无此问题）与全通道上线 · v2.21.2 (Build 285)
+## 最新交接：2026-12-22 — 插件中心更新、全品类发现广场与订阅追更全链路根治及全通道上线 · v2.21.3 (Build 286)
+
+### 本次完成
+1. **Rust `AuroraCore` 网络、代理与主机放行修复**：
+   - `core/aurora-net/Cargo.toml` 加入 `flate2`；[transport.rs](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-net/src/transport.rs) 拆分 `manual_proxy`/`runtime_proxy`（`set_runtime_proxy`、`effective_proxy`），修复 HTTP/2 伪头与 H1 连接头泄露（此前更新检查与 H2 插件源报 HTTP 400）、补齐有界 `gzip`/`x-gzip`/`deflate` 解压、`400|421` H1 回退及失效 `runtime_proxy` 直连回退（新增 3 个单测）。
+   - [lib.rs](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-ffi/src/lib.rs) 暴露代理接口；[subscriptions.rs](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-hub/src/subscriptions.rs) 动态放行校验后的公网 HTTPS `settings["serverUrl"]`（供 `alist_voice`）。
+   - 双端 `AuroraCoreManager` 同步系统代理并补 IPv6 方括号；iOS [AuroraCoreManager.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/Core/AuroraCoreManager.swift) 改用 CFNetwork 字符串键（`"HTTPSEnable"`/`"HTTPSProxy"`/`"HTTPSPort"`）规避 macOS 专有常量缺失。
+2. **QuickJS 运行时 `this` 绑定缺陷与插件双活 4 通道更新**：
+   - [aurora_runtime.js](file:///Users/itou/Documents/ChatGPT/91pron/plugins/runtime/aurora_runtime.js) 补齐 `innerHTML` getter/序列化、`extractParagraphs` HTML 字符串解析与 `"站点返回 HTTP " + res.status`，并将 `Aurora.invoke()` 修正为 `target.apply(activeInstance, args)`（根治 iPhone 真机 Release 检出的 `updateSubscriptions.check` `runtime error: PARSE`）；[engine.rs](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-runtime/src/engine.rs) 新增回归单测；重编双端 `AuroraCore`（Android `libaurora_core.so` `4/4` 16 KB 对齐、iOS `AuroraCore.xcframework` 真机 `122.36 MiB` / 模拟器 `122.43 MiB`）。
+   - 修复 16 个非验证码插件（首轮 13 个 `1.1.0`，次轮实网探针后升至 `1.2.0` 的 `cam4_live`、`character_tavern`、`mangadex_org`），验证 `node tools/plugin-runner/run.mjs --validate-all` **52/52 PASS**；推送 `plugins-metadata` @ `328bd17`、`plugins-sources` @ `81e8329` 并原子更新 `bananarey.us/plugins/`，4/4 通道 SHA-256（`sources` `9ac349fd022e`、`metadata` `c113806737eb`、`reverse-search` `d11473f484d1`、`tag-translations` `e3bbf6932a91`）本地、GitHub Raw 与镜像完全一致。
+3. **双端 UI 契约、安全区与版本号修复**：
+   - 对齐 Android 与 iOS 第 2–4 期 UI 共 36 处 `camelCase`/`snake_case` 契约；修复 [SubscriptionCenterScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/SubscriptionCenterScreen.kt) `internal data class SubDimensionOption`、[PersonalScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/PersonalScreen.kt) 从「我的」直入插件中心返回路径与禁用嵌套缩放、[Phase3And4Viewers.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/Phase3And4Viewers.kt) 文章阅读器 `statusBars`/`navigationBars` `windowInsetsPadding`（返回按钮 `y=79 -> y=215`）及 [index.html](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/assets/www/index.html) 内置游戏版本文案 `Version 2.21.3`。
+4. **验证、视觉审计与全通道上线（`v2.21.3 Build 286`）**：
+   - Rust `36/36 PASS`；Android 单测/`lintVitalRelease`/16 KB 对齐 V2+V3 签名 Release APK（`150M`）与 `FullSystemSourceProbeTest` PASS（19/19 视频 + 19/19 `[GROW]` + 10/11 漫画 + 2/2 直播）；iOS Release PASS、定向 XCTest `14` 跑 `0` 失败 `1` 跳过、`LiveVideoSourceAuditTests` `4/4` PASS。
+   - 三端串行 Release 实测（同时最多 1 台在线，测完均关闭/删除）+ 视觉复核子代理终审 **`Overall App-Fix Verdict: PASS`**（含 iPhone 订阅 `Check Now` 24 条基线、iPad `MangaDex v1.2.0` 中文标题+10/10 封面、Android 插件检查更新/阅读器安全区/订阅 0 失败/设置手势返回零缩小/内置游戏 `Version 2.21.3`）。
+   - 全通道同步上线：Web OTA `https://bananarey.us/app/`（`Netgrey.apk` `156,873,423` B、`Netgrey.ipa` `144,632,693` B、`/api/backup/cloud` 未鉴权 `401`、远端 `/` 剩 `7.5G` / 49%）、TestFlight Build `286`（`Upload succeeded.`）、Git `d698f17` / tag `v2.21.3` 与 GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.21.3`（双端安装包 `uploaded`）。
+5. **如实记录的限制与后续待办**：
+   - **存量 iPad 测试失败（本次未改）**：`SwipeBackTests/testVideoDetailRotatesFromPortraitToLandscapePreservesSinglePlayerSurface` 存在 2 处 `PlayerUIView` 对象引用相等（`===`）断言失败（第 307/326 行；两处宽度断言第 311/327 行均通过），建议后续单独排查是否因重建视图导致。
+   - **环境限制**：Xcode 27 `DeviceHub` 返回异常无头旋转菜单坐标（`ORI_POS=0,982`、`LAND_POS=0,982`），本次未能产出有效的 iPad 横屏实拍图（仅完成竖屏验收）。
+   - **上游诚实边界（不绕过）**：`wnacg` HTTP 403 反爬拦截、`spankbang` Cloudflare Turnstile 拦截、`alist_voice`/`fanbox_creator` 需用户配置、`kungal_res` 需登录鉴权、`dlsite_rank`/`javbus_meta` 仅元数据（`UNSUPPORTED: feed`）。
+   - **轻微非阻塞打磨项**：iOS 代理/发现广场/订阅页少量中英混排文案、Android 漫画顶排胶囊紧凑间距与孤行折行；PocketBase 真实邮件验证与找回密码仍待配置 SMTP。
+
+## 历史交接：2026-12-22 — Android 设置预测返回手势 UI 缩小偏移根治（iOS 已核验无此问题）与全通道上线 · v2.21.2 (Build 285)
 
 ### 本次完成
 1. **iOS / iPadOS 排查结论（无此缺陷）**：

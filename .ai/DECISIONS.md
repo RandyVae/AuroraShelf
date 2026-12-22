@@ -1,5 +1,17 @@
 # Existing Architectural Decisions
 
+## HTTP/2 Framing, Runtime Proxy Separation, QuickJS `this`-Binding & Reader Safe Areas (v2.21.3 Build 286)
+
+Date: 2026-12-22
+
+Status: Implemented, verified (Rust 36/36, plugins 52/52, 4/4 channel SHA-256 match across local/GitHub/mirror, Android unit/`lintVitalRelease`/16 KB align/V2+V3 Release + live probes, iOS Release + XCTest 14/14 non-skipped + `LiveVideoSourceAuditTests` 4/4, serial Release simulator E2E & visual QA re-audit `Overall App-Fix Verdict: PASS`), and shipped via Web OTA, TestFlight Build 286, Git tag `v2.21.3` (`d698f17`), and GitHub Release.
+
+Decisions:
+1. **HTTP/2 Wire Framing, Bounded Compression & Proxy Split (`core/aurora-net`, `core/aurora-ffi`, `AuroraCoreManager`)**: Construct HTTP/2 requests with `Version::HTTP_2`, full URI (`:scheme`/`:authority`), and stripped HTTP/1.1 connection headers, retry HTTP/1.1 on `400|421`, add bounded `gzip`/`x-gzip`/`deflate` decoding via `flate2`, and split `manual_proxy` from OS-synced `runtime_proxy` with direct fallback on stale runtime proxy `Connection|Timeout`. Expose `set_runtime_proxy`/`get_network_proxy` through UniFFI; read CFNetwork string keys (`"HTTPSEnable"`/`"HTTPSProxy"`/`"HTTPSPort"`) on iOS and bracket IPv6 hosts on both platforms.
+2. **QuickJS Nested Method `this`-Binding & HTML Helpers (`plugins/runtime/aurora_runtime.js`)**: Bind invoked dotted methods (`updateSubscriptions.check`, `subscription.posts`, `subscription.media`, `account.status`) to `activeInstance` instead of the nested `owner` object (`target.apply(activeInstance, args)`), add `innerHTML` serialization and HTML-string `extractParagraphs` parsing, and lock the binding with Rust regression test `nested_update_subscriptions_check_binds_active_instance` (`core/aurora-runtime/src/engine.rs`).
+3. **Dynamic Public HTTPS Host Allowance & Dual-Active Plugin Repairs (`subscriptions.rs`, `plugins/`)**: Allow validated public HTTPS `settings["serverUrl"]` hosts dynamically for `alist_voice` rather than hardcoding a single domain. Keep 16 repaired non-CAPTCHA plugins published across both orphan branches (`plugins-sources` @ `81e8329`, `plugins-metadata` @ `328bd17`) and `bananarey.us/plugins/` while surfacing anti-bot/auth/config requirements honestly.
+4. **Android Reader Insets & Direct-Entry Back Path (`Phase3And4Viewers.kt`, `PersonalScreen.kt`)**: Apply `windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars)` on the article/novel reader so controls clear system bars (`y=79 -> y=215`), disable nested `PredictiveBackContainer` and wire direct Back navigation when opening Plugin Hub straight from `我的`, and keep embedded game `index.html` version string synchronized with `MARKETING_VERSION` / `versionName`.
+
 ## Android Predictive Back Hierarchy Isolation & Non-Cancelled Settle Hardening (v2.21.2 Build 285)
 
 Date: 2026-12-22
