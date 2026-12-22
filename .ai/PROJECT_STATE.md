@@ -1,6 +1,22 @@
 # Project State
 
-## 最新工作状态（2026年12月21日 · 自研 Rust `AuroraCore`＋双活 4 通道插件中心＋聚合搜索＋内容屏蔽＋三端 Release 验收与全通道上线 · v2.20.0 Build 282）
+## 最新工作状态（2026年12月22日 · 第 2–4 期全品类聚合生态＋52 插件双活＋零知识云端备份＋三端视觉复审与全通道上线 · v2.21.0 Build 283）
+
+- **版本号全链路同步至 `v2.21.0 (Build 283)`**：`./scripts/publish_ota.sh --check-versions` 校验 8 处清单全部一致。
+- **核心与插件生态（`core/` + `plugins/`）**：
+  - Rust `AuroraCore` v2 工作区测试 **32/32 PASS**；`arm64-v8a`（16 KB 对齐）/ `armeabi-v7a` `.so` 与 `AuroraCore.xcframework` 已交叉编译更新。
+  - **52** 个干净室 JS 插件（`sources` 40 / `metadata` 6 / `reverse-search` 6）+ `tag-translations`（250+ 条目 / 10 命名空间）：`node tools/plugin-runner/run.mjs --validate-all` **52/52 PASS**，`python3 scripts/publish_plugins.py --check --build` 全通。
+  - 双活 4 通道托管上线：GitHub 4 孤儿分支（`plugins-sources` @ `6eccd56`、`plugins-metadata` @ `5dcd2b8`、`plugins-reverse-search` @ `3d7a1dd`、`plugins-tag-translations` @ `9b165de`）+ `bananarey.us/plugins/` 镜像站原子更新；**8/8** HTTPS URL 实测 `HTTP 200`（`40`/`6`/`6`/`1`）且样本 SHA-256 一致。
+- **第 2–4 期双端功能全量落地**：
+  - 第 2 期：60 分钟周期订阅追更（Android `JobScheduler` / iOS `BGAppRefreshTask`）、6 引擎并发以图搜图（上传去 EXIF）、6 站跨站榜单与元数据、CBZ/PDF 离线导出。
+  - 第 3 期：40 源全品类发现广场、直播 250 MB 滚动 `.ts` 分卷 HLS 录制、LRC/VTT/SRT 同步字幕与睡眠定时、4 主题轻小说/资讯阅读器与书签朗读。
+  - 第 4 期：游戏资源清单与受限 HTML5 沙盒 WebView、AI 酒馆（V1/V2/PNG 角色卡、世界书、OpenAI 兼容 HTTPS 对话）、PBKDF2-SHA256 600,000 次 + AES-256-GCM `.ngbak` 零知识云端备份（`location = /api/backup/cloud`，`12m` 上限，未鉴权返回 `401`）与三级下载并发控制。
+- **视觉复审缺陷修复与全量验证**：
+  - 修复 Android `optNonNullString`（消除 `DiscoveryPlazaScreen` 等页面 `null` 字面量）、iOS `SubscriptionCenterView` `+ Add` 图标高对比、iOS `PersonalScreen` `sparkles` 图标与 `AirPlayRoutePicker(tint: .clear)`。
+  - Android 单测 / `lintVitalRelease` / 16 KB 对齐 V2+V3 签名 Release APK（`150M`）、`FullSystemSourceProbeTest`（19/19 视频 + 10/11 漫画 + 2/2 直播）；iOS 纯净 Release 零警告（`SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`）、`Phase2To4IntegrationTests` 3/3 + `LiveVideoSourceAuditTests` 4/4；三端串行 Release 模拟器 26 张初审 + 7 张复审全绿（仅 `Open Source Licenses` 行尾 `Apache-2.0` 折行非阻塞小项）。
+- **全通道同步发布**：Web OTA `https://bananarey.us/app/`（`Netgrey.apk` `156,804,480` B、`Netgrey.ipa` `144,543,436` B、远端 `/` 剩 `7.5G` / 49%）、TestFlight Build 283（`Upload succeeded`）、Git 提交 `a123a58` / tag `v2.21.0` 及 GitHub Release（香港繁体说明 + 双端安装包）全部上线。
+
+## 历史工作状态（2026年12月21日 · 自研 Rust `AuroraCore`＋双活 4 通道插件中心＋聚合搜索＋内容屏蔽＋三端 Release 验收与全通道上线 · v2.20.0 Build 282）
 
 - **版本号全链路同步至 `v2.20.0 (Build 282)`**：`./scripts/publish_ota.sh --check-versions` 校验 8 处清单全部一致。
 - **跨平台自研内核 `AuroraCore`（`core/` 6 crates）与插件工具链**：

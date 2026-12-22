@@ -1,5 +1,19 @@
 # Existing Architectural Decisions
 
+## Phases 2–4 Unified Content Ecosystem, Zero-Knowledge Cloud Backup & Visual QA Hardening (v2.21.0 Build 283)
+
+Date: 2026-12-22
+
+Status: Implemented, verified (Rust 32/32, plugins 52/52, Android Release + 16 KB align + live probes, iOS Release 0 warnings + `Phase2To4IntegrationTests` 3/3 + `LiveVideoSourceAuditTests` 4/4, serial Release visual QA & re-audit PASS), and shipped across dual-active 4-channel plugin hosts (8/8 URLs), Web OTA, TestFlight Build 283, Git tag `v2.21.0` (`a123a58`), and GitHub Release.
+
+Decisions:
+1. **52-Plugin Clean-Room Expansion Across 4 Channels**: Expand clean-room QuickJS plugins to `sources` (40: long video, short video, galleries/comics, live, articles, ASMR voice, novels, game resources/online games, AI Tavern), `metadata` (6), `reverse-search` (6), and `tag-translations` (1 dictionary, 250+ entries across 10 namespaces). Keep 100% of native sources untouched and enforce opt-in declarative 18+ confirmation with zero CAPTCHA/Turnstile bypasses.
+2. **Zero-Knowledge Cloud Backup Endpoint (`location = /api/backup/cloud`)**: Extend `scripts/server/ota_service.py` and `server/pocketbase/netgrey-auth-location.conf` (`client_max_body_size 12m`) to accept only `.ngbak` encrypted envelopes (`PBKDF2-SHA256` 600,000 iterations + `AES-256-GCM`), verified against loopback PocketBase `auth-refresh` Bearer auth (`401` unauthenticated), written atomically with mode `0600` per validated user ID.
+3. **Visual QA Root-Cause Fixes (`optNonNullString`, SwiftUI `List` Button Tint, Valid SF Symbol)**:
+   - Add `internal fun JSONObject.optNonNullString(key, fallback)` on Android so JSON `null` values never render as literal `"null"` in `DiscoveryPlazaScreen`, `SubscriptionCenterScreen`, `ReverseSearchAndRankingsSheets`, and `Phase3And4Viewers`.
+   - Replace `Label` inside SwiftUI `List` `.borderedProminent` buttons in `SubscriptionCenterView.swift` with `HStack` + explicit `.foregroundStyle(.white)` to prevent `listItemTint` from blending the `+` icon into the pink fill.
+   - Replace invalid SF Symbol `bubble.left.and.sparkles` with `sparkles` and pass `AirPlayRoutePicker(tint: .clear)` in `PersonalScreen.swift` so no stray ghost glyph renders inside the invisible AirPlay hit target.
+
 ## Clean-Room Rust `AuroraCore`, Dual-Active 4-Channel Plugin Hub & Aggregate Search (v2.20.0 Build 282)
 
 Date: 2026-12-21

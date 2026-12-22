@@ -1,4 +1,23 @@
-## 最新交接：2026-12-21 — 自研 Rust `AuroraCore`、双活 4 通道插件中心、聚合搜索与内容屏蔽上线 · v2.20.0 (Build 282)
+## 最新交接：2026-12-22 — 第 2–4 期全品类生态（52 插件、订阅追更、以图搜图、跨站榜单、HLS 录制、阅读器、AI 酒馆、零知识云端备份）全通道上线 · v2.21.0 (Build 283)
+
+### 本次完成
+1. **Rust `AuroraCore` v2 与 52 枚干净室插件上线**：
+   - `cargo test --manifest-path core/Cargo.toml --workspace` 32/32 PASS；`node tools/plugin-runner/run.mjs --validate-all` 52/52 PASS；`python3 scripts/publish_plugins.py --check --build` OK。
+   - 4 通道（`sources` 40 / `metadata` 6 / `reverse-search` 6 / `tag-translations` 1 字典 250+ 条目）已原子同步至 `bananarey.us/plugins/` 与 4 条 GitHub 孤儿分支（`6eccd56` / `5dcd2b8` / `3d7a1dd` / `9b165de`）；8/8 HTTPS URL 返回 `HTTP 200` 且样本 SHA-256 一致。
+2. **双端第 2–4 期功能与服务端零知识云端备份**：
+   - 服务端：`scripts/server/ota_service.py` 与 `server/pocketbase/netgrey-auth-location.conf` 部署 `/api/backup/cloud`（`client_max_body_size 12m`，Bearer 回环 PocketBase 鉴权，仅存储 `.ngbak` 密文），公网未鉴权返回 `401`。
+   - Android 与 iOS/iPadOS：完成订阅追更中心（60 分钟后台轮询）、6 引擎以图搜图、6 站跨站榜单、CBZ/PDF 导出、40 源发现广场、HLS 250 MB 分卷录制、LRC/VTT/SRT 字幕与睡眠定时、4 主题小说/资讯阅读器与书签朗读、游戏资源与沙盒 HTML5 WebView、AI 酒馆（V1/V2/PNG 角色卡 + 世界书 + OpenAI 兼容对话）、零知识 `.ngbak` 本地/云端备份与三级下载并发控制，12 语种 `plutil -lint` 全通（`zh-Hant` 香港繁体）。
+3. **视觉审查发现的 3 处缺陷修复与串行复审**：
+   - Android 新增 `optNonNullString`（`AuroraCoreManager.kt` 及 4 个 UI 文件）消除 `null` 字面量；iOS `SubscriptionCenterView.swift` 改用 `HStack` + 显式白色前景修复 `+ Add` 图标隐形；iOS `PersonalScreen.swift` 将 `bubble.left.and.sparkles` 替换为 `sparkles` 并改为 `AirPlayRoutePicker(tint: .clear)`。
+   - 重编 Android（150M，16 KB 对齐，V2/V3 签名，`testDebugUnitTest` + `lintVitalRelease` + `assembleRelease` PASS）与 iOS 纯净 Release（`SWIFT_TREAT_WARNINGS_AS_ERRORS=YES` 零警告）。
+   - `iPhone 18 Pro`、临时 `iPad Pro 13-inch (M5)`（已删）与 `netgrey_phone` AVD（已关）串行复拍 7 项检查全部 **PASS**（0 模拟器常驻）。
+4. **全通道同步发布（`v2.21.0 Build 283`）**：
+   - Web OTA：`./scripts/publish_ota.sh Release` 上线 `https://bananarey.us/app/`（`Netgrey.apk` `156,804,480` B、`Netgrey.ipa` `144,543,436` B、服务器 `/` 剩 `7.5G` / 49%）。
+   - TestFlight：`./scripts/publish_testflight.sh` 上传 Build 283（`Upload succeeded.`）。
+   - Git 与 GitHub Release：`main` commit `a123a58`、tag `v2.21.0`、Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.21.0`（香港繁体发布说明，挂载双端正式包）。
+5. **后续非阻塞小项**：iOS `Open Source Licenses` 行尾 `Apache-2.0` 折行排版微调；PocketBase 真实邮件验证待配置 SMTP。
+
+## 历史交接：2026-12-21 — 自研 Rust `AuroraCore`、双活 4 通道插件中心、聚合搜索与内容屏蔽上线 · v2.20.0 (Build 282)
 
 ### 本次完成
 1. **跨平台干净室内核 `AuroraCore`（`core/` 6 crates + UniFFI + QuickJS）**：
