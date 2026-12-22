@@ -1,4 +1,19 @@
-## 最新交接：2026-12-22 — 第 2–4 期全品类生态（52 插件、订阅追更、以图搜图、跨站榜单、HLS 录制、阅读器、AI 酒馆、零知识云端备份）全通道上线 · v2.21.0 (Build 283)
+## 最新交接：2026-12-22 — iOS `Open Source Licenses` 单行排版修复、`xcodegen` 插件排除修正与全通道上线 · v2.21.1 (Build 284)
+
+### 本次完成
+1. **iOS 排版与工程配置修复**：
+   - [PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift)：将 `settings.open_source` 行尾值 `"GPLv3 / Apache-2.0 / MIT"` 置空以消除窄屏折 3 行及 `Apache-2.0` 断词；在 `settingRow` 常规及无障碍分支中以 `if !value.isEmpty` 隐藏空值节点；在 `OpenSourceNoticesSheet` 新增 `AuroraCore Runtime` (`MIT / Apache-2.0`) 声明。
+   - [ios/project.yml](file:///Users/itou/Documents/ChatGPT/91pron/ios/project.yml)：在 `excludes` 中加入 `"Resources/plugins"`（保留文件夹引用）并重新生成 `project.pbxproj`，避免 4 通道 `index.json` 重名冲突。
+2. **全量验证与三端串行验收**：
+   - Android：单测、`lintVitalRelease`、16 KB 对齐 V2+V3 签名 Release APK（`150M`）、`FullSystemSourceProbeTest`（19/19 视频 + 19/19 `[GROW]` + 10/11 漫画 + 2/2 直播）全通。
+   - iOS：纯净 Release 零警告编译通过，`LiveVideoSourceAuditTests` 4/4 + `Phase2To4IntegrationTests` 3/3 全通；`iPhone 18 Pro`、临时 `iPad Pro 13-inch (M5)`（已删）与 `netgrey_phone` AVD（已关）串行截屏 6/6 PASS（0 UI 缺陷）。
+3. **全通道上线（`v2.21.1 Build 284`）**：
+   - Web OTA：`https://bananarey.us/app/`（`Netgrey.apk` `156,804,470` B、`Netgrey.ipa` `144,523,257` B、远端 `/` 剩 `7.5G` / 49%，`/api/backup/cloud` 未鉴权返回 `401`）。
+   - TestFlight：Build 284 `Upload succeeded.`。
+   - Git / Release：`main` commit `b5a0429`、tag `v2.21.1`、GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.21.1`（香港繁体说明 + 双端正式包）。
+4. **后续待办**：PocketBase 真实邮件验证与找回密码待配置 SMTP。
+
+## 历史交接：2026-12-22 — 第 2–4 期全品类生态（52 插件、订阅追更、以图搜图、跨站榜单、HLS 录制、阅读器、AI 酒馆、零知识云端备份）全通道上线 · v2.21.0 (Build 283)
 
 ### 本次完成
 1. **Rust `AuroraCore` v2 与 52 枚干净室插件上线**：

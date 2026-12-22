@@ -1,5 +1,15 @@
 # Existing Architectural Decisions
 
+## iOS `Open Source Licenses` Row HIG Alignment & XcodeGen Folder Exclusion (v2.21.1 Build 284)
+
+Date: 2026-12-22
+
+Status: Implemented, verified across live probes + 6/6 serial iPhone/iPad/Android Release screenshots, and shipped via Web OTA, TestFlight Build 284, Git tag `v2.21.1` (`b5a0429`), and GitHub Release.
+
+Decisions:
+1. **Single-Line Navigation Rows (`PersonalScreen.swift`)**: Clear the trailing license summary value from the `settings.open_source` row (preventing 3-line wrapping and mid-token `Apache-2.0` break on compact widths), guard `Text(value)` with `if !value.isEmpty` in both branches of `settingRow` for uniform chevron spacing, and explicitly itemize `AuroraCore Runtime` (`MIT / Apache-2.0`) inside `OpenSourceNoticesSheet`.
+2. **Exclude `Resources/plugins` from XcodeGen Recursive Scan (`ios/project.yml`)**: Because `AuroraShelf/Resources/plugins` is declared explicitly as `type: folder`, add `"Resources/plugins"` to the main target `excludes` list so `xcodegen generate` never flattens the 4 channel `index.json` files into conflicting top-level bundle copy commands.
+
 ## Phases 2–4 Unified Content Ecosystem, Zero-Knowledge Cloud Backup & Visual QA Hardening (v2.21.0 Build 283)
 
 Date: 2026-12-22

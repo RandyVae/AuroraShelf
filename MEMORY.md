@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.21.0 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.21.1 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,28 +23,30 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `a123a58`（2026-12-22），未提交 4 个文件
+- Git：`main` @ `b5a0429`（2026-12-22），未提交 4 个文件
 - 权威记忆文件：
   - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-22（今天）
   - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-22（今天）
   - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（31 天前）
   - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-22（今天）
   - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（57 天前）
-  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-21（今天）
+  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-22（今天）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-22 10:14 by `sync.py`
+- 最后同步：2026-12-22 10:35 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-22 · Build 283 / v2.21.0）：已完整交付第 2–4 期全品类聚合生态并维持 100% 原生源兼容（19 视频、11 漫画、2 直播、7 论坛板块、内置战术 RPG）。Rust `AuroraCore` v2 工作区 32/32 单测通过；4 通道共 **52** 个干净室 JS 插件（`sources` 40 / `metadata` 6 / `reverse-search` 6 / `tag-translations` 1 字典 250+ 条目 10 命名空间）`node --validate-all` 52/52 通过；第 2 期（60 分钟周期订阅追更、6 引擎并发以图搜图且上传去 EXIF、6 站跨站榜单、CBZ/PDF 导出）、第 3 期（40 源全品类发现广场、直播 250 MB 分卷 HLS 录制、LRC/VTT/SRT 同步字幕与睡眠定时、4 主体验轻小说/资讯阅读器与书签朗读）、第 4 期（游戏资源与沙盒 HTML5 WebView、AI 酒馆 V1/V2/PNG 角色卡与世界书对话、PBKDF2-SHA256 600,000 次 + AES-256-GCM `.ngbak` 零知识云端备份与三级下载并发控制）双端全量落地。视觉复审修复 3 处缺陷（Android `optNonNullString` 消除 `null` 字面量、iOS 订阅主按钮 `+` 图标高对比 `HStack`、`AI Tavern` `sparkles` 图标与 `AirPlayRoutePicker(tint: .clear)` 去残影）。Android Release（150M，16 KB 对齐，V2/V3 签名，`FullSystemSourceProbeTest` 19/19 视频 + 10/11 漫画 + 2/2 直播）、iOS 纯净 Release 零警告（`SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`，`Phase2To4IntegrationTests` 3/3 + `LiveVideoSourceAuditTests` 4/4）、三端串行 Release 模拟器复审 100% PASS、双活 8 URL SHA-256 全通、Nginx `/api/backup/cloud`（未鉴权返回 `401`）、网页 OTA（`https://bananarey.us/app/`）、TestFlight Build 283（`Upload succeeded`）、Git 提交 `a123a58` / tag `v2.21.0` 及 GitHub Release（香港繁体说明 + `Netgrey.apk` / `Netgrey.ipa`）全部同步上线。
+- 当前阶段（2026-12-22 · Build 284 / v2.21.1）：已修复 iOS/iPadOS 资料库「开源许可」行在窄屏折成 3 行并断开 `Apache-2.0` 的排版缺陷（[PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 行尾值置空对齐 Apple HIG 单行导航样式、`settingRow` 空值隐藏避免额外间距、详情页 `OpenSourceNoticesSheet` 补齐 `AuroraCore Runtime` `MIT / Apache-2.0` 条目），并同步修复 [ios/project.yml](file:///Users/itou/Documents/ChatGPT/91pron/ios/project.yml) 漏排除 `Resources/plugins` 导致 `xcodegen` 扁平重复拷贝 `index.json` 的配置问题。双端重编与全源实网核验全绿（Android `FullSystemSourceProbeTest` 19/19 视频 + 19/19 `[GROW]` + 10/11 漫画 + 2/2 直播 + 16 KB `zipalign`/V2/V3 签名 `150M` APK；iOS 纯净 Release 零警告 + `LiveVideoSourceAuditTests` 4/4 + `Phase2To4IntegrationTests` 3/3），三端串行 Release 视觉复核 6/6 PASS（0 UI 缺陷），并已同步上线网页 OTA（`https://bananarey.us/app/`）、TestFlight Build 284（`Upload succeeded`）、Git 提交 `b5a0429` / tag `v2.21.1` 及 GitHub Release。
 - 进行中：无。
-- 下一步：非阻塞 UI 微调可顺手优化 iOS `Open Source Licenses` 行尾 `Apache-2.0` 折行排版；PocketBase 真实邮件验证与找回密码仍待配置 SMTP。
+- 下一步：PocketBase 真实邮件验证与找回密码仍待配置 SMTP。
 - 阻塞：无。
 - 最近一次更新：2026-12-22 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-22（Antigravity）：修复 iOS `Open Source Licenses` 行窄屏折行排版及 `ios/project.yml` 插件排除配置，发布 `v2.21.1 (Build 284)`。(1) [PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 将 `settings.open_source` 行尾置空并跳过空 `Text(value)` 渲染，`OpenSourceNoticesSheet` 增补 `AuroraCore Runtime` (`MIT / Apache-2.0`) 条目；(2) [ios/project.yml](file:///Users/itou/Documents/ChatGPT/91pron/ios/project.yml) `excludes` 补入 `"Resources/plugins"` 修复 `xcodegen` 扁平重复拷贝 4 通道 `index.json` 的编译冲突。双端全量实网探针与三端串行 Release 视觉复核 6/6 PASS，同步上线 OTA、TestFlight Build 284、Git `b5a0429` / tag `v2.21.1` 与 GitHub Release。
 
 - 2026-12-22（Antigravity）：完整交付第 2–4 期全品类聚合生态并发布 `v2.21.0 (Build 283)`。(1) **52 插件双活扩展**：`sources` 扩至 40 个（长视频、短视频、图库、直播、黑料资讯、ASMR 音声、轻小说、游戏资源与 AI 酒馆）、`metadata` 6 个、`reverse-search` 6 个、`tag-translations` 1 份字典（250+ 条目 / 10 命名空间），同步发布至 4 条 GitHub 孤儿分支与 `bananarey.us/plugins/` 镜像（8/8 HTTPS URL HTTP 200 且样本 SHA-256 全量匹配）。(2) **零知识云端备份与并发控制**：在 [ota_service.py](file:///Users/itou/Documents/ChatGPT/91pron/scripts/server/ota_service.py) 与 [netgrey-auth-location.conf](file:///Users/itou/Documents/ChatGPT/91pron/server/pocketbase/netgrey-auth-location.conf) 新增 `location = /api/backup/cloud`（`client_max_body_size 12m`，Bearer 回环 PocketBase 鉴权，仅存储 `PBKDF2-SHA256` 600,000 次 + `AES-256-GCM` `.ngbak` 密文，未鉴权返回 `401`），双端配齐三级下载并发滑桿与本地/云端同步。(3) **视觉验收根因修复**：新增 Kotlin `optNonNullString` 消除 Android `JSONObject.optString` 将 JSON `null` 转为字面量 `"null"`；iOS [SubscriptionCenterView.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/SubscriptionCenterView.swift) 将 `List` 内 `.borderedProminent` 按钮改用 `HStack` + 显式白色前景修复 `+` 图标同色隐形；[PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 将无效 `bubble.left.and.sparkles` 替换为 `sparkles` 并传入 `AirPlayRoutePicker(tint: .clear)` 消除行中微弱残影。全通道同步发布完成（OTA、TestFlight Build 283、Git `a123a58` / tag `v2.21.0` / GitHub Release）。
 
@@ -201,6 +203,8 @@
 - 最近一次更新：2026-11-08 by Antigravity (gemini-3.8-flash)
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-22（Antigravity）：修复 iOS `Open Source Licenses` 行窄屏折行排版及 `ios/project.yml` 插件排除配置，发布 `v2.21.1 (Build 284)`。(1) [PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 将 `settings.open_source` 行尾置空并跳过空 `Text(value)` 渲染，`OpenSourceNoticesSheet` 增补 `AuroraCore Runtime` (`MIT / Apache-2.0`) 条目；(2) [ios/project.yml](file:///Users/itou/Documents/ChatGPT/91pron/ios/project.yml) `excludes` 补入 `"Resources/plugins"` 修复 `xcodegen` 扁平重复拷贝 4 通道 `index.json` 的编译冲突。双端全量实网探针与三端串行 Release 视觉复核 6/6 PASS，同步上线 OTA、TestFlight Build 284、Git `b5a0429` / tag `v2.21.1` 与 GitHub Release。
 
 - 2026-12-22（Antigravity）：完整交付第 2–4 期全品类聚合生态并发布 `v2.21.0 (Build 283)`。(1) **52 插件双活扩展**：`sources` 扩至 40 个（长视频、短视频、图库、直播、黑料资讯、ASMR 音声、轻小说、游戏资源与 AI 酒馆）、`metadata` 6 个、`reverse-search` 6 个、`tag-translations` 1 份字典（250+ 条目 / 10 命名空间），同步发布至 4 条 GitHub 孤儿分支与 `bananarey.us/plugins/` 镜像（8/8 HTTPS URL HTTP 200 且样本 SHA-256 全量匹配）。(2) **零知识云端备份与并发控制**：在 [ota_service.py](file:///Users/itou/Documents/ChatGPT/91pron/scripts/server/ota_service.py) 与 [netgrey-auth-location.conf](file:///Users/itou/Documents/ChatGPT/91pron/server/pocketbase/netgrey-auth-location.conf) 新增 `location = /api/backup/cloud`（`client_max_body_size 12m`，Bearer 回环 PocketBase 鉴权，仅存储 `PBKDF2-SHA256` 600,000 次 + `AES-256-GCM` `.ngbak` 密文，未鉴权返回 `401`），双端配齐三级下载并发滑桿与本地/云端同步。(3) **视觉验收根因修复**：新增 Kotlin `optNonNullString` 消除 Android `JSONObject.optString` 将 JSON `null` 转为字面量 `"null"`；iOS [SubscriptionCenterView.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/SubscriptionCenterView.swift) 将 `List` 内 `.borderedProminent` 按钮改用 `HStack` + 显式白色前景修复 `+` 图标同色隐形；[PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 将无效 `bubble.left.and.sparkles` 替换为 `sparkles` 并传入 `AirPlayRoutePicker(tint: .clear)` 消除行中微弱残影。全通道同步发布完成（OTA、TestFlight Build 283、Git `a123a58` / tag `v2.21.0` / GitHub Release）。
 

@@ -1,6 +1,14 @@
 # Project State
 
-## 最新工作状态（2026年12月22日 · 第 2–4 期全品类聚合生态＋52 插件双活＋零知识云端备份＋三端视觉复审与全通道上线 · v2.21.0 Build 283）
+## 最新工作状态（2026年12月22日 · iOS `Open Source Licenses` 单行排版修复＋`project.yml` 插件排除修复＋全通道上线 · v2.21.1 Build 284）
+
+- **版本号全链路同步至 `v2.21.1 (Build 284)`**：`./scripts/publish_ota.sh --check-versions` 与 `./scripts/publish_testflight.sh --check` 全部 PASS。
+- **修复内容**：
+  - [PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift)：`settings.open_source` 行尾值置空对齐单行导航样式，两分支 `settingRow` 空值隐藏避免多余间距；`OpenSourceNoticesSheet` 补齐 `AuroraCore Runtime`（`MIT / Apache-2.0`）。
+  - [ios/project.yml](file:///Users/itou/Documents/ChatGPT/91pron/ios/project.yml)：`AuroraShelf` `excludes` 补充 `"Resources/plugins"`，消除 `xcodegen generate` 重复扁平拷贝 `index.json` 冲突。
+- **验证与发布**：Android 单测 / `lintVitalRelease` / 16 KB `zipalign` V2+V3 签名 Release APK（`150M`）及 `FullSystemSourceProbeTest`（19/19 视频 + 19/19 `[GROW]` + 10/11 漫画 + 2/2 直播）全通；iOS 纯 Release 零警告编译及 `LiveVideoSourceAuditTests` 4/4 + `Phase2To4IntegrationTests` 3/3 全通；三端串行 Release 视觉复核 6/6 PASS（0 缺陷）；Web OTA（`Netgrey.apk` `156,804,470` B、`Netgrey.ipa` `144,523,257` B、远端 `/` 剩 `7.5G`）、TestFlight Build 284（`Upload succeeded`）、Git `b5a0429` / tag `v2.21.1` 及 GitHub Release（香港繁体说明）全部同步上线。
+
+## 历史工作状态（2026年12月22日 · 第 2–4 期全品类聚合生态＋52 插件双活＋零知识云端备份＋三端视觉复审与全通道上线 · v2.21.0 Build 283）
 
 - **版本号全链路同步至 `v2.21.0 (Build 283)`**：`./scripts/publish_ota.sh --check-versions` 校验 8 处清单全部一致。
 - **核心与插件生态（`core/` + `plugins/`）**：
