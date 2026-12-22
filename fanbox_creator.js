@@ -5,7 +5,7 @@
   const def = {
     key: "fanbox_creator",
     name: "pixivFANBOX",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "comic",
     category: "feed",
@@ -18,7 +18,7 @@
     defaultFeed: "latest",
     feeds: [{ key: "latest", label: "最新投稿" }],
     async feed() {
-      return { items: [], hasNext: false };
+      throw Aurora.error("CONFIG", "请在上方站内搜索输入创作者 ID，或点击「去验证/登录」同步账号会话");
     },
     async search(opts) {
       const creatorId = String((opts && opts.keyword) || "").trim().replace(/^@/, "");

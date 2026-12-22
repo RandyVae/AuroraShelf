@@ -1,6 +1,15 @@
 /* Clean-room AuroraCore creator plugin: pixiv_illust */
 (function () {
   const BASE = "https://www.pixiv.net";
+  const DESKTOP_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  function apiHeaders(referer) {
+    return {
+      "User-Agent": DESKTOP_UA,
+      "Referer": referer || (BASE + "/"),
+      "X-Requested-With": "XMLHttpRequest",
+      "Accept-Language": "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7",
+    };
+  }
   function mapIllust(it) {
     const id = String(it.id || it.illustId || "");
     return {
@@ -15,7 +24,7 @@
   const def = {
     key: "pixiv_illust",
     name: "Pixiv 插画订阅",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "comic",
     category: "illustration",
@@ -36,7 +45,7 @@
       const mode = key === "weekly" ? "weekly" : (key === "r18_daily" ? "daily_r18" : "daily");
       const data = await this.http.json(BASE + "/ranking.php", {
         params: { mode: mode, p: page, format: "json" },
-        headers: { Referer: BASE + "/ranking.php" },
+        headers: apiHeaders(BASE + "/ranking.php"),
       });
       const rows = Array.isArray(data.contents) ? data.contents : [];
       return {
@@ -60,13 +69,13 @@
       if (!kw) return { items: [], page: page, hasNext: false };
       const data = await this.http.json(BASE + "/ajax/search/artworks/" + encodeURIComponent(kw), {
         params: { word: kw, p: page, mode: "all" },
-        headers: { Referer: BASE + "/" },
+        headers: apiHeaders(BASE + "/"),
       });
       const list = (data && data.body && data.body.illustManga && data.body.illustManga.data) || [];
       return { items: list.filter(function (x) { return x && x.id; }).map(mapIllust), page: page, hasNext: list.length >= 20 };
     },
     async detail(id) {
-      const data = await this.http.json(BASE + "/ajax/illust/" + encodeURIComponent(id), { headers: { Referer: BASE + "/artworks/" + id } });
+      const data = await this.http.json(BASE + "/ajax/illust/" + encodeURIComponent(id), { headers: apiHeaders(BASE + "/artworks/" + id) });
       const b = (data && data.body) || {};
       const tags = (b.tags && Array.isArray(b.tags.tags)) ? b.tags.tags.map(function (t) { return t.tag; }).filter(Boolean) : [];
       return {
@@ -82,7 +91,7 @@
       };
     },
     async chapter(id) {
-      const data = await this.http.json(BASE + "/ajax/illust/" + encodeURIComponent(id) + "/pages", { headers: { Referer: BASE + "/artworks/" + id } });
+      const data = await this.http.json(BASE + "/ajax/illust/" + encodeURIComponent(id) + "/pages", { headers: apiHeaders(BASE + "/artworks/" + id) });
       const pages = Array.isArray(data && data.body) ? data.body : [];
       return pages.map(function (p) {
         return { url: (p.urls && (p.urls.regular || p.urls.original)) || "", headers: { Referer: BASE + "/" } };
@@ -96,7 +105,7 @@
       },
       async posts(target) {
         const data = await this.http.json(BASE + "/ajax/user/" + encodeURIComponent(target) + "/profile/all", {
-          headers: { Referer: BASE + "/users/" + target },
+          headers: apiHeaders(BASE + "/users/" + target),
         });
         const ids = Object.keys((data && data.body && data.body.illusts) || {}).reverse().slice(0, 30);
         return {

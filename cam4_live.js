@@ -1,6 +1,11 @@
 /* Clean-room AuroraCore plugin: cam4_live (video/live) */
 (function () {
   const BASE = "https://www.cam4.com";
+  const REQ_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json",
+    "Referer": BASE + "/",
+  };
   function mapRoom(r) {
     const name = String(r.username || r.nickname || "");
     return {
@@ -15,7 +20,7 @@
   const def = {
     key: "cam4_live",
     name: "Cam4 直播",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "video",
     category: "live",
@@ -37,12 +42,13 @@
       const gender = key === "couples" ? "couples" : "female";
       const data = await this.http.json(BASE + "/directoryCams", {
         params: { directoryJson: "true", online: "true", gender: gender, page: page, resultsPerPage: 24 },
+        headers: REQ_HEADERS,
       });
       const rows = Array.isArray(data && data.users) ? data.users : [];
       return { items: rows.map(mapRoom).filter(function (x) { return Boolean(x.id); }), page: page, hasNext: rows.length >= 24 };
     },
     async detail(id) {
-      const data = await this.http.json(BASE + "/rest/v1.0/profile/" + encodeURIComponent(id) + "/streamInfo");
+      const data = await this.http.json(BASE + "/rest/v1.0/profile/" + encodeURIComponent(id) + "/streamInfo", { headers: REQ_HEADERS });
       return {
         id: String(id),
         title: String(id) + " 直播间",
@@ -56,7 +62,7 @@
       };
     },
     async videos(id) {
-      const data = await this.http.json(BASE + "/rest/v1.0/profile/" + encodeURIComponent(id) + "/streamInfo");
+      const data = await this.http.json(BASE + "/rest/v1.0/profile/" + encodeURIComponent(id) + "/streamInfo", { headers: REQ_HEADERS });
       const hls = (data && data.cdnURL) || "";
       if (!/^https:\/\//.test(hls)) throw Aurora.error("PARSE", "主播当前未开播或无公开 HLS 流");
       return [{ quality: 720, label: "LIVE HLS", url: hls, format: "hls", headers: { Referer: BASE + "/" }, preferred: true }];

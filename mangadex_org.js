@@ -2,6 +2,7 @@
 (function () {
   const API = "https://api.mangadex.org";
   const UPLOADS = "https://uploads.mangadex.org";
+  const REQ_HEADERS = { "User-Agent": "Netgrey/2.21" };
   function mapManga(m) {
     const attrs = m.attributes || {};
     const titles = attrs.title || {};
@@ -15,7 +16,7 @@
   const def = {
     key: "mangadex_org",
     name: "MangaDex",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "comic",
     category: "mainstream",
@@ -37,6 +38,7 @@
       const order = key === "latest" ? { "order[latestUploadedChapter]": "desc" } : { "order[followedCount]": "desc" };
       const data = await this.http.json(API + "/manga", {
         params: Object.assign({ limit: limit, offset: offset, "includes[]": "cover_art" }, order),
+        headers: REQ_HEADERS,
       });
       const rows = Array.isArray(data && data.data) ? data.data : [];
       return { items: rows.map(mapManga), page: page, hasNext: offset + rows.length < Number(data.total || 0) };
@@ -49,15 +51,17 @@
       const offset = (page - 1) * limit;
       const data = await this.http.json(API + "/manga", {
         params: { title: kw, limit: limit, offset: offset, "includes[]": "cover_art" },
+        headers: REQ_HEADERS,
       });
       const rows = Array.isArray(data && data.data) ? data.data : [];
       return { items: rows.map(mapManga), page: page, hasNext: offset + rows.length < Number(data.total || 0) };
     },
     async detail(id) {
-      const info = await this.http.json(API + "/manga/" + encodeURIComponent(id), { params: { "includes[]": "cover_art" } });
+      const info = await this.http.json(API + "/manga/" + encodeURIComponent(id), { params: { "includes[]": "cover_art" }, headers: REQ_HEADERS });
       const meta = mapManga(info.data || { id: id });
       const feed = await this.http.json(API + "/manga/" + encodeURIComponent(id) + "/feed", {
         params: { limit: 100, "order[chapter]": "asc" },
+        headers: REQ_HEADERS,
       });
       const chapters = (Array.isArray(feed && feed.data) ? feed.data : []).map(function (ch) {
         const a = ch.attributes || {};
@@ -69,7 +73,7 @@
       return Object.assign(meta, { url: "https://mangadex.org/title/" + id, chapters: chapters });
     },
     async chapter(chapterId) {
-      const atHome = await this.http.json(API + "/at-home/server/" + encodeURIComponent(chapterId));
+      const atHome = await this.http.json(API + "/at-home/server/" + encodeURIComponent(chapterId), { headers: REQ_HEADERS });
       const base = atHome.baseUrl || "";
       const ch = atHome.chapter || {};
       const hash = ch.hash || "";

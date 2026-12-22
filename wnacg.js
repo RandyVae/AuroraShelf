@@ -5,7 +5,7 @@
   const resolver = Aurora.createDomainResolver({
     initialOrigin: DEFAULT_ORIGIN,
     accept: function (origin) {
-      return /^https:\/\/(?:www\.)?wnacg[0-9a-z-]*\.(?:com|org|ru|top)$/i.test(origin);
+      return /^https:\/\/(?:www\.)?wnacg[0-9a-z-]*\.(?:com|org|ru|top|cc)$/i.test(origin);
     },
     discover: async function () {
       return [DEFAULT_ORIGIN, "https://www.wnacg01.cc", "https://www.wnacg02.cc"];
@@ -46,7 +46,7 @@
   const def = {
     key: "wnacg",
     name: "绅士漫画",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.19.0",
     type: "comic",
     category: "doujin",
@@ -71,7 +71,7 @@
       if (key === "doujin_cn") path = "/albums-index-page-" + page + "-cate-1.html";
       else if (key === "tankoubon") path = "/albums-index-page-" + page + "-cate-9.html";
       const out = await resolver.request(this, path, { method: "GET" });
-      if (!out.response.ok) throw Aurora.error("HTTP", "站点返回 HTTP {status}", { status: out.response.status, params: { status: out.response.status } });
+      if (!out.response.ok) throw Aurora.error("HTTP", "站点返回 HTTP " + out.response.status, { status: out.response.status, params: { status: out.response.status } });
       const parsed = parseList(out.response.body, out.origin);
       return { items: parsed.items, page: page, hasNext: parsed.hasNext };
     },
@@ -82,7 +82,7 @@
       if (!keyword) return { items: [], page: page, hasNext: false };
       const path = "/search/?q=" + encodeURIComponent(keyword) + "&p=" + page;
       const out = await resolver.request(this, path, { method: "GET" });
-      if (!out.response.ok) throw Aurora.error("HTTP", "站点返回 HTTP {status}", { status: out.response.status, params: { status: out.response.status } });
+      if (!out.response.ok) throw Aurora.error("HTTP", "站点返回 HTTP " + out.response.status, { status: out.response.status, params: { status: out.response.status } });
       const parsed = parseList(out.response.body, out.origin);
       return { items: parsed.items, page: page, hasNext: parsed.hasNext };
     },
