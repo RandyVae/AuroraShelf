@@ -466,7 +466,7 @@ public struct PersonalScreen: View {
                             settingRow(
                                 icon: "doc.text",
                                 title: "settings.open_source".localized,
-                                value: "GPLv3 / Apache-2.0 / MIT",
+                                value: "",
                                 isNavigable: true
                             )
                         }
@@ -610,10 +610,12 @@ public struct PersonalScreen: View {
                             .foregroundStyle(AuroraColor.textTertiary)
                     }
                 }
-                Text(value)
-                    .font(.subheadline)
-                    .foregroundStyle(AuroraColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !value.isEmpty {
+                    Text(value)
+                        .font(.subheadline)
+                        .foregroundStyle(AuroraColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.horizontal, AuroraMetrics.spacingL)
             .padding(.vertical, AuroraMetrics.spacingM)
@@ -634,11 +636,13 @@ public struct PersonalScreen: View {
 
                 Spacer(minLength: AuroraMetrics.spacingS)
 
-                Text(value)
-                    .font(.subheadline)
-                    .foregroundStyle(AuroraColor.textSecondary)
-                    .multilineTextAlignment(.trailing)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !value.isEmpty {
+                    Text(value)
+                        .font(.subheadline)
+                        .foregroundStyle(AuroraColor.textSecondary)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if isNavigable {
                     Image(systemName: trailingSymbol)
@@ -663,6 +667,7 @@ struct OpenSourceNoticesSheet: View {
             ("PipePipeExtractor", "GNU GPLv3", "settings.oss_pipepipe".localized),
             ("Spine WebGL Runtime", "Spine Runtimes License", "settings.oss_spine".localized),
             ("Comic Protocol Reference", "Apache-2.0", "settings.oss_comic".localized),
+            ("AuroraCore Runtime", "MIT / Apache-2.0", "Rust, UniFFI, QuickJS (rquickjs), Reqwest, Rusqlite, AES-GCM"),
             ("Apple Native Frameworks", "Apple SDK", "SwiftUI, AVKit, AVFoundation, WebKit, Network, CryptoKit, AppIntents")
         ]
     }

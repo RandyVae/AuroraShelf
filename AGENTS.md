@@ -1,6 +1,6 @@
 # Project
 
-Netgrey · Android & iOS 2.21.0
+Netgrey · Android & iOS 2.21.1
 
 # Objective
 
