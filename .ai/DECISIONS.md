@@ -1,5 +1,16 @@
 # Existing Architectural Decisions
 
+## Android Predictive Back Hierarchy Isolation & Non-Cancelled Settle Hardening (v2.21.2 Build 285)
+
+Date: 2026-12-22
+
+Status: Implemented, verified (iOS/iPadOS audited immune; Android unit/lint/Release + live probes, iOS Release 0 warnings + XCTest 7/7, Android `[NAV_MODE] 2` real edge-gesture `0px` coordinate delta, serial visual QA 7/7 PASS), and shipped via Web OTA, TestFlight Build 285, Git tag `v2.21.2` (`88a35e1`), and GitHub Release.
+
+Decisions:
+1. **Non-Cancelled Cancel-Settle & Watchdog Reset (`AppComponents.kt`)**: Add `onProgressChange` and `keepTransformOnCommit` to `PredictiveBackContainer`. Launch cancelled-gesture `animateTo(0f)` on a composition-scoped `rememberCoroutineScope()` rather than the handler coroutine cancelled by `OnBackInstance.cancel()`, reset state on commit when `!keepTransformOnCommit`, add a 320ms self-healing watchdog when `keepTransformOnCommit == true`, add `LaunchedEffect(enabled, keepTransformOnCommit)` reset, and enforce an explicit identity `graphicsLayer` (`scaleX = 1f`, `scaleY = 1f`, `translationX = 0f`, `translationY = 0f`, `clip = false`) whenever `progress.value <= 0.001f`.
+2. **Never Wrap Persistent Overviews or Feeds in Shrinking Back Containers (`PersonalScreen.kt`, `LiveScreen.kt`, `ForumScreen.kt`, `ComicScreen.kt`, `AuroraShelfApp.kt`, `DiscoveryPlazaScreen.kt`, `Phase3And4Viewers.kt`)**: Remove `PredictiveBackContainer` from around `AnimatedContent` in single-pane `PersonalScreen` / `SettingsScreen` and from persistent `AuroraPullToRefreshBox` feeds (using `BackHandler` for inline search dismissal and nested viewers). Scope `PredictiveBackContainer(..., keepTransformOnCommit = true)` strictly to unmounting child routes and overlays (`SearchScreen`, `PlayerScreen`, comic `"reader"` / `"details"`, non-`OVERVIEW` settings/personal children) above a non-interactive (`clearAndSetSemantics {}`) full-scale parent preview, and add `MaterialTheme.colorScheme.background` to `SettingsSubpageScaffold`.
+3. **Static Compliance Regression Gate (`Android17ExpressiveComplianceTest.kt`)**: Lock the hierarchy invariant with `predictiveBackNeverWrapsPersistentOverviewOrPullToRefreshFeeds` so persistent overviews and pull-to-refresh feeds cannot regress into shrinking back containers.
+
 ## iOS `Open Source Licenses` Row HIG Alignment & XcodeGen Folder Exclusion (v2.21.1 Build 284)
 
 Date: 2026-12-22

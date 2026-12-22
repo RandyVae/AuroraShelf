@@ -1,4 +1,24 @@
-## 最新交接：2026-12-22 — iOS `Open Source Licenses` 单行排版修复、`xcodegen` 插件排除修正与全通道上线 · v2.21.1 (Build 284)
+## 最新交接：2026-12-22 — Android 设置预测返回手势 UI 缩小偏移根治（iOS 已核验无此问题）与全通道上线 · v2.21.2 (Build 285)
+
+### 本次完成
+1. **iOS / iPadOS 排查结论（无此缺陷）**：
+   - 检查 [PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift)、[MainContainerView.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/MainContainerView.swift) 与 [AuroraSwipeBackModifier.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Components/AuroraSwipeBackModifier.swift)，确认 iOS/iPadOS 采用原生 `NavigationStack` + `NavigationLink`（`UINavigationController.interactivePopGestureRecognizer` 水平视差转场）与 `.sheet`，不存在自定义 `scaleX`/`scaleY`/`translationX` 预测返回缩放容器。
+2. **Android 三层根因修复与回归单测（`88a35e1`，17 个文件）**：
+   - [AppComponents.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AppComponents.kt)：`PredictiveBackContainer` 新增 `onProgressChange` / `keepTransformOnCommit`；取消手势回弹动画改在组合级 `rememberCoroutineScope()` 启动（避开 `OnBackInstance.cancel()` 取消 handler 协程）；提交时重置（`!keepTransformOnCommit`）或启动 320ms 自愈看门狗（`keepTransformOnCommit`）；补充 `LaunchedEffect(enabled, keepTransformOnCommit)` 及 `progress.value <= 0.001f` 显式恒等变换（`scaleX=1f`、`scaleY=1f`、`translationX=0f`、`translationY=0f`、`clip=false`）。
+   - [PersonalScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/PersonalScreen.kt)：移除单栏 `PersonalScreen` / `SettingsScreen` 中包裹 `AnimatedContent` 的外层 `PredictiveBackContainer`，仅对非 `OVERVIEW` 子路由挂载 `keepTransformOnCommit = true`，拖拽返回期间在底层绘制非交互 100% 原始尺寸父页预览（`PersonalOverview` / `SettingsOverview`）；`SettingsSubpageScaffold` 补全背景色。
+   - [LiveScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/LiveScreen.kt)、[ForumScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/ForumScreen.kt)、[ComicScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/ComicScreen.kt)、[AuroraShelfApp.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AuroraShelfApp.kt)、[DiscoveryPlazaScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/DiscoveryPlazaScreen.kt)、[Phase3And4Viewers.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/Phase3And4Viewers.kt)：将常驻 `AuroraPullToRefreshBox` 列表的搜索态返回改为 `BackHandler`，弹层与子路由启用 `keepTransformOnCommit = true`，补全嵌套状态 `BackHandler`。
+   - [Android17ExpressiveComplianceTest.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/test/java/com/aurorashelf/app/Android17ExpressiveComplianceTest.kt)：新增 `predictiveBackNeverWrapsPersistentOverviewOrPullToRefreshFeeds` 回归测试。
+3. **构建、实网全源审计与真实边缘手势串行验收**：
+   - Android：`testDebugUnitTest lintDebug lintVitalRelease assembleRelease` PASS；`FullSystemSourceProbeTest` 3/3 PASS（19/19 视频 + 19/19 `[GROW]` + 10/11 漫画、`哔咔` 需鉴权 + 2/2 直播 `stripchat=26`/`hornystudents=30`）；16 KB `zipalign` 与 V2/V3 签名通过（`150M`）。
+   - iOS：纯净 Release 零警告（`SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`），`LiveVideoSourceAuditTests` 4/4（`spankbang` 上游 `CLOUDFLARE_CHALLENGE_GATED`）+ `Phase2To4IntegrationTests` 3/3（7/7 PASS）。
+   - 串行模拟器手势验收：`netgrey_phone` 在 `[NAV_MODE] 2` 真实左边缘手势（`x=2->760, y=1200, 300ms`）实测 `视频源 -> 设置`、`插件中心 -> 设置`、`设置 -> 我的` 前后 `uiautomator` 节点坐标 **0px 偏差**（`设置=[189,194][315,286]`、`视频源=[263,561][392,624]`、`我的=[242,215][368,307]`）、`AndroidRuntime:E` 为 `NONE`；三端（Android、`iPhone 18 Pro`、临时 `iPad Pro 13-inch (M5)` 已删）串行视觉审计 7/7 PASS。
+4. **全通道同步发布（`v2.21.2 Build 285`）**：
+   - Web OTA：`https://bananarey.us/app/`（`Netgrey.apk` `156,804,478` B、`Netgrey.ipa` `144,523,242` B、`/api/backup/cloud` 未鉴权 `401`、远端 `/` 剩 `7.5G` / 49%）。
+   - TestFlight：Build 285 `Upload succeeded.`。
+   - Git / Release：`main` commit `88a35e1`、tag `v2.21.2`、GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.21.2`（香港繁体说明 + 双端安装包）。
+5. **后续待办**：PocketBase 真实邮件验证与找回密码仍待配置 SMTP。
+
+## 历史交接：2026-12-22 — iOS `Open Source Licenses` 单行排版修复、`xcodegen` 插件排除修正与全通道上线 · v2.21.1 (Build 284)
 
 ### 本次完成
 1. **iOS 排版与工程配置修复**：

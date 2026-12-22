@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.21.1 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.21.2 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,28 +23,30 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `b5a0429`（2026-12-22），未提交 4 个文件
+- Git：`main` @ `88a35e1`（2026-12-22），未提交 4 个文件
 - 权威记忆文件：
   - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-22（今天）
   - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-22（今天）
-  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（31 天前）
+  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（32 天前）
   - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-22（今天）
-  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（57 天前）
+  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（58 天前）
   - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-22（今天）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-22 10:35 by `sync.py`
+- 最后同步：2026-12-22 19:16 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-22 · Build 284 / v2.21.1）：已修复 iOS/iPadOS 资料库「开源许可」行在窄屏折成 3 行并断开 `Apache-2.0` 的排版缺陷（[PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 行尾值置空对齐 Apple HIG 单行导航样式、`settingRow` 空值隐藏避免额外间距、详情页 `OpenSourceNoticesSheet` 补齐 `AuroraCore Runtime` `MIT / Apache-2.0` 条目），并同步修复 [ios/project.yml](file:///Users/itou/Documents/ChatGPT/91pron/ios/project.yml) 漏排除 `Resources/plugins` 导致 `xcodegen` 扁平重复拷贝 `index.json` 的配置问题。双端重编与全源实网核验全绿（Android `FullSystemSourceProbeTest` 19/19 视频 + 19/19 `[GROW]` + 10/11 漫画 + 2/2 直播 + 16 KB `zipalign`/V2/V3 签名 `150M` APK；iOS 纯净 Release 零警告 + `LiveVideoSourceAuditTests` 4/4 + `Phase2To4IntegrationTests` 3/3），三端串行 Release 视觉复核 6/6 PASS（0 UI 缺陷），并已同步上线网页 OTA（`https://bananarey.us/app/`）、TestFlight Build 284（`Upload succeeded`）、Git 提交 `b5a0429` / tag `v2.21.1` 及 GitHub Release。
+- 当前阶段（2026-12-22 · Build 285 / v2.21.2）：已根治 Android 设置界面预测返回手势导致整体 UI 永久缩小（`0.90x`）与向一侧偏移（`36dp`）的恶性缺陷，并已核验 iOS/iPadOS 不存在该问题（100% 原生 `NavigationStack` / `UINavigationController.interactivePopGestureRecognizer` 水平视差转场，无前景缩放容器）。Android 修复涵盖 [AppComponents.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AppComponents.kt)（`PredictiveBackContainer` 新增 `onProgressChange` / `keepTransformOnCommit`、取消回弹改用组合作用域 `rememberCoroutineScope()`、提交后重置/320ms 自愈看门狗及 `<= 0.001f` 强制恒等 `graphicsLayer`）、[PersonalScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/PersonalScreen.kt)（单栏模式下不再将 `AnimatedContent` 含总览页包在缩放容器内，仅对子路由启用 `keepTransformOnCommit = true` 并叠放 100% 原始尺寸非交互父页预览，`SettingsSubpageScaffold` 补背景色）、[LiveScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/LiveScreen.kt) / [ForumScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/ForumScreen.kt) / [ComicScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/ComicScreen.kt) / [AuroraShelfApp.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AuroraShelfApp.kt) / [DiscoveryPlazaScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/DiscoveryPlazaScreen.kt) / [Phase3And4Viewers.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/Phase3And4Viewers.kt)（持续列表改用 `BackHandler`，弹层/子页启用 `keepTransformOnCommit = true`）以及 [Android17ExpressiveComplianceTest.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/test/java/com/aurorashelf/app/Android17ExpressiveComplianceTest.kt) 回归门禁。双端验证全绿：Android `testDebugUnitTest lintDebug lintVitalRelease assembleRelease` + `FullSystemSourceProbeTest` 3/3（19/19 视频 + 19/19 `[GROW]` + 10/11 漫画 + 2/2 直播 + 16 KB `zipalign`/V2/V3 签名 `150M` APK）；iOS 纯 Release 零警告 + `LiveVideoSourceAuditTests` 4/4 + `Phase2To4IntegrationTests` 3/3；`netgrey_phone` 在 `[NAV_MODE] 2` 真实左边缘手势返回前后 `uiautomator` 坐标 `0px` 偏差，三端串行 Release 视觉复核 7/7 PASS。已同步上线 Web OTA（`https://bananarey.us/app/`，`Netgrey.apk` `156,804,478` B / `Netgrey.ipa` `144,523,242` B / 远端 `/` 剩 `7.5G`）、TestFlight Build 285（`Upload succeeded.`）、Git `88a35e1` / tag `v2.21.2` 与 GitHub Release。
 - 进行中：无。
 - 下一步：PocketBase 真实邮件验证与找回密码仍待配置 SMTP。
 - 阻塞：无。
 - 最近一次更新：2026-12-22 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-22（Antigravity）：根治 Android 设置界面预测返回手势导致整体 UI 缩小偏移恶性缺陷（核验 iOS 无此问题），发布 `v2.21.2 (Build 285)`。(1) **根因定位**：`PredictiveBackContainer` 在提交返回前将 `progress` 推至 `1.0f`（`scale = 0.90f`、`translationX = ±36.dp`）却未在提交后归零；取消手势时 `OnBackInstance.cancel()` 取消 handler 协程导致 `animateTo(0f)` 首帧中断；`PersonalScreen` / `SettingsScreen` 及直播/论坛/漫画页将常驻总览或 `AuroraPullToRefreshBox` 列表包在缩放容器内，返回后父页持续残留缩小偏移状态。(2) **修复与门禁**：[AppComponents.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AppComponents.kt) 改用组合作用域 `rememberCoroutineScope()` 回弹、新增 `onProgressChange` / `keepTransformOnCommit` 与 320ms 自愈看门狗及 `<= 0.001f` 恒等变换；[PersonalScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/PersonalScreen.kt) 将缩放容器收口至非 `OVERVIEW` 子路由并渲染 100% 原始尺寸非交互父页预览；持续列表改用 `BackHandler`，弹层与子页启用 `keepTransformOnCommit = true`，并由 [Android17ExpressiveComplianceTest.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/test/java/com/aurorashelf/app/Android17ExpressiveComplianceTest.kt) `predictiveBackNeverWrapsPersistentOverviewOrPullToRefreshFeeds` 锁死回归。(3) **验证与上线**：iOS/iPadOS 核验无此问题；Android `[NAV_MODE] 2` 真实左边缘手势返回前后坐标 `0px` 偏差，三端串行视觉复核 7/7 PASS，双端全源实网探针全绿，已同步发布 OTA、TestFlight Build 285、Git `88a35e1` / tag `v2.21.2` 与 GitHub Release。
 
 - 2026-12-22（Antigravity）：修复 iOS `Open Source Licenses` 行窄屏折行排版及 `ios/project.yml` 插件排除配置，发布 `v2.21.1 (Build 284)`。(1) [PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 将 `settings.open_source` 行尾置空并跳过空 `Text(value)` 渲染，`OpenSourceNoticesSheet` 增补 `AuroraCore Runtime` (`MIT / Apache-2.0`) 条目；(2) [ios/project.yml](file:///Users/itou/Documents/ChatGPT/91pron/ios/project.yml) `excludes` 补入 `"Resources/plugins"` 修复 `xcodegen` 扁平重复拷贝 4 通道 `index.json` 的编译冲突。双端全量实网探针与三端串行 Release 视觉复核 6/6 PASS，同步上线 OTA、TestFlight Build 284、Git `b5a0429` / tag `v2.21.1` 与 GitHub Release。
 
@@ -203,6 +205,8 @@
 - 最近一次更新：2026-11-08 by Antigravity (gemini-3.8-flash)
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-22（Antigravity）：根治 Android 设置界面预测返回手势导致整体 UI 缩小偏移恶性缺陷（核验 iOS 无此问题），发布 `v2.21.2 (Build 285)`。(1) **根因定位**：`PredictiveBackContainer` 在提交返回前将 `progress` 推至 `1.0f`（`scale = 0.90f`、`translationX = ±36.dp`）却未在提交后归零；取消手势时 `OnBackInstance.cancel()` 取消 handler 协程导致 `animateTo(0f)` 首帧中断；`PersonalScreen` / `SettingsScreen` 及直播/论坛/漫画页将常驻总览或 `AuroraPullToRefreshBox` 列表包在缩放容器内，返回后父页持续残留缩小偏移状态。(2) **修复与门禁**：[AppComponents.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AppComponents.kt) 改用组合作用域 `rememberCoroutineScope()` 回弹、新增 `onProgressChange` / `keepTransformOnCommit` 与 320ms 自愈看门狗及 `<= 0.001f` 恒等变换；[PersonalScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/PersonalScreen.kt) 将缩放容器收口至非 `OVERVIEW` 子路由并渲染 100% 原始尺寸非交互父页预览；持续列表改用 `BackHandler`，弹层与子页启用 `keepTransformOnCommit = true`，并由 [Android17ExpressiveComplianceTest.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/test/java/com/aurorashelf/app/Android17ExpressiveComplianceTest.kt) `predictiveBackNeverWrapsPersistentOverviewOrPullToRefreshFeeds` 锁死回归。(3) **验证与上线**：iOS/iPadOS 核验无此问题；Android `[NAV_MODE] 2` 真实左边缘手势返回前后坐标 `0px` 偏差，三端串行视觉复核 7/7 PASS，双端全源实网探针全绿，已同步发布 OTA、TestFlight Build 285、Git `88a35e1` / tag `v2.21.2` 与 GitHub Release。
 
 - 2026-12-22（Antigravity）：修复 iOS `Open Source Licenses` 行窄屏折行排版及 `ios/project.yml` 插件排除配置，发布 `v2.21.1 (Build 284)`。(1) [PersonalScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PersonalScreen.swift) 将 `settings.open_source` 行尾置空并跳过空 `Text(value)` 渲染，`OpenSourceNoticesSheet` 增补 `AuroraCore Runtime` (`MIT / Apache-2.0`) 条目；(2) [ios/project.yml](file:///Users/itou/Documents/ChatGPT/91pron/ios/project.yml) `excludes` 补入 `"Resources/plugins"` 修复 `xcodegen` 扁平重复拷贝 4 通道 `index.json` 的编译冲突。双端全量实网探针与三端串行 Release 视觉复核 6/6 PASS，同步上线 OTA、TestFlight Build 284、Git `b5a0429` / tag `v2.21.1` 与 GitHub Release。
 
