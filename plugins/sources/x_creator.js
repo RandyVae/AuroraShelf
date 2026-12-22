@@ -4,7 +4,7 @@
   const def = {
     key: "x_creator",
     name: "X 创作者订阅",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "article",
     category: "feed",
@@ -28,9 +28,9 @@
     async feed() {
       const ck = this.cookies.get(BASE);
       if (!ck || !ck.ct0) {
-        throw Aurora.error("AUTH_REQUIRED", "请先在插件中心完成 X 站内登录并同步会话");
+        throw Aurora.error("AUTH_REQUIRED", "请先点击「去验证/登录」完成 X 站内登录并同步会话");
       }
-      return { items: [], hasNext: false };
+      throw Aurora.error("CONFIG", "请在上方站内搜索输入博主 @username，或前往「订阅与追更」关注博主");
     },
     async search(opts) {
       const kw = String((opts && opts.keyword) || "").trim();

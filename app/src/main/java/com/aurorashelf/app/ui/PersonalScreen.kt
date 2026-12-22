@@ -191,6 +191,11 @@ internal fun PersonalScreen(
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         val personalRouteTransition = AuroraMotion.expressiveFadeThrough()
         var outerBackProgress by remember { mutableFloatStateOf(0f) }
+        var settingsInitialRoute by rememberSaveable { mutableStateOf(SettingsRoute.OVERVIEW) }
+        val openSettingsAt: (SettingsRoute) -> Unit = { target ->
+            settingsInitialRoute = target
+            onRoute(PersonalRoute.SETTINGS)
+        }
         val renderOverview: @Composable () -> Unit = {
             PersonalOverview(
                 favoriteCount = favorites.size,
@@ -201,7 +206,11 @@ internal fun PersonalScreen(
                 onVideo = onVideo,
                 onFavorites = { onRoute(PersonalRoute.FAVORITES) },
                 onHistory = { onRoute(PersonalRoute.HISTORY) },
-                onSettings = { onRoute(PersonalRoute.SETTINGS) },
+                onSettings = { openSettingsAt(SettingsRoute.OVERVIEW) },
+                onPluginManager = { openSettingsAt(SettingsRoute.PLUGIN_MANAGER) },
+                onDiscoveryPlaza = { openSettingsAt(SettingsRoute.DISCOVERY_PLAZA) },
+                onSubscriptions = { openSettingsAt(SettingsRoute.SUBSCRIPTIONS) },
+                onAiTavern = { openSettingsAt(SettingsRoute.AI_TAVERN) },
                 onOpenGame = onOpenGame,
                 onAccount = onAccount,
             )
@@ -276,6 +285,7 @@ internal fun PersonalScreen(
                                 selectedComicSourceId = selectedComicSourceId,
                                 selectedLiveSourceId = selectedLiveSourceId,
                                 comicDownloadedChapters = comicDownloadedChapters,
+                                initialRoute = settingsInitialRoute,
                                 onSave = onSave,
                                 onComicSource = onComicSource,
                                 onLiveSource = onLiveSource,
@@ -316,9 +326,16 @@ private fun PersonalOverview(
     onFavorites: () -> Unit,
     onHistory: () -> Unit,
     onSettings: () -> Unit,
+    onPluginManager: () -> Unit = onSettings,
+    onDiscoveryPlaza: () -> Unit = onSettings,
+    onSubscriptions: () -> Unit = onSettings,
+    onAiTavern: () -> Unit = onSettings,
     onOpenGame: () -> Unit = {},
     onAccount: () -> Unit = {},
 ) {
+    val installedPlugins by AuroraCoreManager.plugins.collectAsStateWithLifecycle()
+    val pluginUpdates by AuroraCoreManager.updateCount.collectAsStateWithLifecycle()
+    val unreadSubCount = remember(installedPlugins) { AuroraCoreManager.unreadSubscriptionCount() }
     LazyColumn(
         contentPadding = PaddingValues(
             start = 20.dp,
@@ -435,6 +452,45 @@ private fun PersonalOverview(
                 )
             }
         }
+        item { SettingsSectionLabel("聚合与扩展") }
+        item {
+            SettingsNavigationCard {
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Extension, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    title = "插件中心",
+                    supporting = "双活 4 通道扩展 · 站点会话与更新",
+                    value = if (pluginUpdates > 0) "有 $pluginUpdates 项更新" else "${installedPlugins.size} 个",
+                    onClick = onPluginManager,
+                    modifier = Modifier.testTag("personal-plugin-manager-entry"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Explore, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    title = "全品类发现广场",
+                    supporting = "视频 · 图库 · 资讯 · 音声 · 小说 · 游戏",
+                    value = "${installedPlugins.count { !it.metadataOnly && !it.reverseSearchOnly }} 源",
+                    onClick = onDiscoveryPlaza,
+                    modifier = Modifier.testTag("personal-discovery-plaza-entry"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    title = "订阅与追更",
+                    supporting = "60 分钟轮询 · 追更书架与动态提醒",
+                    value = if (unreadSubCount > 0) "未读 $unreadSubCount" else "管理",
+                    onClick = onSubscriptions,
+                    modifier = Modifier.testTag("personal-subscriptions-entry"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Forum, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                    title = "AI 酒馆",
+                    supporting = "V2/PNG 角色卡与 OpenAI 兼容对话",
+                    onClick = onAiTavern,
+                    modifier = Modifier.testTag("personal-ai-tavern-entry"),
+                )
+            }
+        }
         item { SettingsSectionLabel("娱乐") }
         item {
             SettingsNavigationCard {
@@ -538,6 +594,7 @@ private fun SettingsScreen(
     selectedComicSourceId: String,
     selectedLiveSourceId: String,
     comicDownloadedChapters: List<DownloadedComicChapter>,
+    initialRoute: SettingsRoute = SettingsRoute.OVERVIEW,
     onSave: (String) -> Unit,
     onComicSource: (String) -> Unit,
     onLiveSource: (String) -> Unit,
@@ -560,7 +617,7 @@ private fun SettingsScreen(
     var sourceUrl by remember(currentUrl) { mutableStateOf(currentUrl) }
     var showClearConfirmation by remember { mutableStateOf(false) }
     var clearTargetIsComic by remember { mutableStateOf(false) }
-    var route by rememberSaveable { mutableStateOf(SettingsRoute.OVERVIEW) }
+    var route by rememberSaveable(initialRoute) { mutableStateOf(initialRoute) }
     val addressError = SourceAddress.error(sourceUrl)
     val selectedSourceId = ContentSourceCatalog.find(currentUrl)?.id
     val downloadedBytes = cachedVideos.sumOf(OfflineVideo::bytesDownloaded)
@@ -613,7 +670,7 @@ private fun SettingsScreen(
     }
 
     val renderDetailRoute: @Composable (SettingsRoute, Boolean) -> Unit = { detailRoute, showBack ->
-        val effectiveBack: () -> Unit = if (showBack) {
+        val effectiveBack: () -> Unit = if (showBack && !(initialRoute != SettingsRoute.OVERVIEW && detailRoute == initialRoute)) {
             { route = SettingsRoute.OVERVIEW }
         } else {
             onBack
@@ -780,8 +837,9 @@ private fun SettingsScreen(
                         if (currentRoute == SettingsRoute.OVERVIEW) {
                             renderSettingsOverview()
                         } else {
+                            val isDirectEntry = initialRoute != SettingsRoute.OVERVIEW && currentRoute == initialRoute
                             PredictiveBackContainer(
-                                enabled = route == currentRoute,
+                                enabled = route == currentRoute && !isDirectEntry,
                                 onBack = { route = SettingsRoute.OVERVIEW },
                                 onProgressChange = { innerBackProgress = it },
                                 keepTransformOnCommit = true,

@@ -102,7 +102,7 @@ internal fun BackupSyncPage(
             }
             statusText = res.fold(
                 onSuccess = { obj ->
-                    "恢复完成：订阅 ${obj.optInt("restored_subscriptions")} / 追更 ${obj.optInt("restored_tracks")} / 小说 ${obj.optInt("restored_novels")} / 角色卡 ${obj.optInt("restored_tavern_cards")}"
+                    "恢复完成：插件 ${obj.optInt("restoredPlugins")} / 订阅 ${obj.optInt("restoredSubscriptions")} / 追更 ${obj.optInt("restoredTracks")} / 小说 ${obj.optInt("restoredNovels")} / 角色卡 ${obj.optInt("restoredTavernCards")}"
                 },
                 onFailure = { "恢复失败：${it.message}" },
             )
@@ -187,7 +187,7 @@ internal fun BackupSyncPage(
                                             AuroraCoreManager.importNgbakBytes(blob, passphrase, mergeRestore)
                                         }
                                         statusText = res.fold(
-                                            onSuccess = { obj -> "云端恢复完成：订阅 ${obj.optInt("restored_subscriptions")} / 角色卡 ${obj.optInt("restored_tavern_cards")}" },
+                                            onSuccess = { obj -> "云端恢复完成：插件 ${obj.optInt("restoredPlugins")} / 订阅 ${obj.optInt("restoredSubscriptions")} / 角色卡 ${obj.optInt("restoredTavernCards")}" },
                                             onFailure = { "云端恢复失败：${it.message}" },
                                         )
                                     }

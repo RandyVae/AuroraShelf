@@ -93,6 +93,10 @@ internal fun PluginManagerPage(
     var isFetchingRepo by remember { mutableStateOf(false) }
     var repoError by remember { mutableStateOf<String?>(null) }
 
+    var showProxyDialog by remember { mutableStateOf(false) }
+    var proxyInput by remember { mutableStateOf(AuroraCoreManager.getManualProxy()) }
+    var detectedProxy by remember { mutableStateOf(AuroraCoreManager.detectSystemProxyUrl().orEmpty()) }
+
     var settingsTarget by remember { mutableStateOf<InstalledPluginInfo?>(null) }
     var webSessionTarget by remember { mutableStateOf<InstalledPluginInfo?>(null) }
     var uninstallTarget by remember { mutableStateOf<InstalledPluginInfo?>(null) }
@@ -209,6 +213,35 @@ internal fun PluginManagerPage(
             )
         }
 
+        item(key = "plugin-proxy-setting") {
+            SettingsCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("内核网络代理", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        val manual = AuroraCoreManager.getManualProxy()
+                        val proxyDesc = when {
+                            manual.isNotBlank() -> "手动覆盖：$manual"
+                            detectedProxy.isNotBlank() -> "自动同步系统代理：$detectedProxy"
+                            else -> "直连（未检测到系统 HTTP 代理）"
+                        }
+                        Text(proxyDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            detectedProxy = AuroraCoreManager.detectSystemProxyUrl().orEmpty()
+                            proxyInput = AuroraCoreManager.getManualProxy()
+                            showProxyDialog = true
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("设置") }
+                }
+            }
+        }
+
         item(key = "plugins-section-label") {
             SettingsSectionLabel("已安装插件 (${plugins.size})")
         }
@@ -247,6 +280,49 @@ internal fun PluginManagerPage(
                 )
             }
         }
+    }
+
+    if (showProxyDialog) {
+        AlertDialog(
+            onDismissRequest = { showProxyDialog = false },
+            title = { Text("插件内核网络代理") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (detectedProxy.isNotBlank()) {
+                            "当前已自动检测到系统代理：$detectedProxy。留空即自动跟随系统代理。"
+                        } else {
+                            "留空即直连；若使用非 TUN 模式本地代理（如 127.0.0.1:7890），可在此手动指定。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = proxyInput,
+                        onValueChange = { proxyInput = it },
+                        label = { Text("HTTP/HTTPS 代理（可选）") },
+                        placeholder = { Text("http://127.0.0.1:7890") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val res = AuroraCoreManager.setManualProxy(proxyInput.trim().ifBlank { null })
+                    statusMessage = res.fold(
+                        onSuccess = {
+                            if (proxyInput.isBlank()) "已恢复自动跟随系统代理" else "已保存手动代理：${proxyInput.trim()}"
+                        },
+                        onFailure = { "代理地址无效：${it.message.orEmpty()}" },
+                    )
+                    showProxyDialog = false
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProxyDialog = false }) { Text("取消") }
+            },
+        )
     }
 
     if (showUpdatesDialog) {
@@ -656,7 +732,7 @@ private fun InstalledPluginCard(
 }
 
 @Composable
-private fun PluginSiteSettingsDialog(
+internal fun PluginSiteSettingsDialog(
     plugin: InstalledPluginInfo,
     onDismiss: () -> Unit,
     onOpenWebSession: () -> Unit,
@@ -664,6 +740,21 @@ private fun PluginSiteSettingsDialog(
 ) {
     val initialObj = remember(plugin.key) {
         runCatching { JSONObject(AuroraCoreManager.getPluginSettings(plugin.key)) }.getOrDefault(JSONObject())
+    }
+    val schemaItems = remember(plugin.settingsSchemaJson) {
+        val arr = runCatching { org.json.JSONArray(plugin.settingsSchemaJson) }.getOrDefault(org.json.JSONArray())
+        List(arr.length()) { idx -> arr.optJSONObject(idx) }.filterNotNull()
+    }
+    val customFields = remember(plugin.key) {
+        val map = androidx.compose.runtime.mutableStateMapOf<String, String>()
+        schemaItems.forEach { field ->
+            val fk = field.optString("key")
+            if (fk.isNotBlank()) {
+                val existing = if (initialObj.has(fk) && !initialObj.isNull(fk)) initialObj.optString(fk) else field.optString("default")
+                map[fk] = existing
+            }
+        }
+        map
     }
     var userAgent by remember(plugin.key) { mutableStateOf(initialObj.optString("siteUserAgent")) }
     var headersJson by remember(plugin.key) { mutableStateOf(initialObj.optString("siteRequestHeaders")) }
@@ -684,6 +775,34 @@ private fun PluginSiteSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
+                schemaItems.forEach { field ->
+                    val fk = field.optString("key")
+                    val label = field.optString("label", fk)
+                    val type = field.optString("type", "text")
+                    if (fk.isNotBlank()) {
+                        if (type == "boolean" || type == "switch") {
+                            val checked = customFields[fk] == "true"
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = checked,
+                                    onCheckedChange = { customFields[fk] = if (it) "true" else "false" },
+                                )
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = customFields[fk].orEmpty(),
+                                onValueChange = { customFields[fk] = it },
+                                label = { Text(label) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = userAgent,
                     onValueChange = { userAgent = it },
@@ -741,6 +860,18 @@ private fun PluginSiteSettingsDialog(
             Button(
                 onClick = {
                     val payload = JSONObject().apply {
+                        schemaItems.forEach { field ->
+                            val fk = field.optString("key")
+                            val type = field.optString("type", "text")
+                            val raw = customFields[fk].orEmpty().trim()
+                            if (fk.isNotBlank()) {
+                                if (type == "boolean" || type == "switch") {
+                                    put(fk, raw == "true")
+                                } else if (raw.isNotEmpty()) {
+                                    put(fk, raw)
+                                }
+                            }
+                        }
                         if (userAgent.isNotBlank()) put("siteUserAgent", userAgent.trim())
                         if (headersJson.isNotBlank()) put("siteRequestHeaders", headersJson.trim())
                     }.toString()

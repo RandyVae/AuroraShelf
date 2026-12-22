@@ -47,6 +47,7 @@ data class InstalledPluginInfo(
     val hasFeed: Boolean,
     val hasDetail: Boolean,
     val hasVideos: Boolean,
+    val hasWebVideo: Boolean = false,
     val hasChapter: Boolean,
     val hasSubscriptionUpdates: Boolean,
     val hasMetadataSearch: Boolean = false,
@@ -59,6 +60,10 @@ data class InstalledPluginInfo(
     val metadataOnly: Boolean = false,
     val reverseSearchOnly: Boolean = false,
     val rankingsJson: String = "[]",
+    val feedsJson: String = "[]",
+    val subscriptionDimensionsJson: String = "[]",
+    val settingsSchemaJson: String = "[]",
+    val imageHeadersJson: String = "{}",
     val linkPatterns: List<String>,
     val idPattern: String,
     val confirmationRuleJson: String?,
@@ -104,6 +109,9 @@ object AuroraCoreManager {
     private var engineRef: AuroraCoreEngine? = null
 
     @Volatile
+    private var appContextRef: Context? = null
+
+    @Volatile
     private var pendingMirrorsJson: String? = null
 
     private val _isReady = MutableStateFlow(false)
@@ -124,6 +132,7 @@ object AuroraCoreManager {
     fun initialize(context: Context) {
         if (engineRef != null) return
         val appContext = context.applicationContext
+        appContextRef = appContext
         scope.launch {
             runCatching {
                 val deviceKey = loadOrCreateDeviceKey(appContext)
@@ -134,6 +143,7 @@ object AuroraCoreManager {
                     appVersion = BuildConfig.VERSION_NAME,
                 )
                 engineRef = engine
+                syncSystemProxy(engine)
 
                 pendingMirrorsJson?.let { json ->
                     runCatching { engine.applyRemoteMirrors(json) }
@@ -252,8 +262,48 @@ object AuroraCoreManager {
         }.getOrNull()
     }
 
+    fun detectSystemProxyUrl(): String? {
+        fun formatHost(raw: String): String =
+            if (raw.contains(':') && !raw.startsWith('[')) "[$raw]" else raw
+
+        val ctx = appContextRef
+        if (ctx != null) {
+            runCatching {
+                val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                val proxy = cm?.defaultProxy
+                val host = proxy?.host?.trim().orEmpty()
+                val port = proxy?.port ?: -1
+                if (host.isNotEmpty() && port in 1..65535) {
+                    return "http://${formatHost(host)}:$port"
+                }
+            }
+        }
+        for (prefix in listOf("https", "http")) {
+            val host = System.getProperty("$prefix.proxyHost")?.trim().orEmpty()
+            val port = System.getProperty("$prefix.proxyPort")?.trim()?.toIntOrNull() ?: -1
+            if (host.isNotEmpty() && port in 1..65535) {
+                return "http://${formatHost(host)}:$port"
+            }
+        }
+        return null
+    }
+
+    private fun syncSystemProxy(engine: AuroraCoreEngine) {
+        runCatching { engine.setRuntimeProxy(detectSystemProxyUrl()) }
+    }
+
+    fun getManualProxy(): String =
+        engineRef?.let { runCatching { it.getNetworkProxy() }.getOrNull() }.orEmpty()
+
+    fun setManualProxy(proxyUrl: String?): Result<Unit> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        val clean = proxyUrl?.trim()?.takeIf { it.isNotEmpty() }
+        return runCatching { engine.setNetworkProxy(clean) }
+    }
+
     fun checkOfficialUpdates(): Result<Pair<List<PluginUpdateCandidateInfo>, Boolean>> {
         val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        syncSystemProxy(engine)
         return runCatching {
             val doc = JSONObject(engine.checkPluginUpdates())
             val incomplete = doc.optBoolean("incomplete", true)
@@ -285,6 +335,7 @@ object AuroraCoreManager {
 
     fun fetchThirdPartyRepo(repoUrl: String): Result<List<ThirdPartyRepoEntry>> {
         val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        syncSystemProxy(engine)
         return runCatching {
             val arr = JSONArray(engine.fetchThirdPartyRepository(repoUrl))
             buildList {
@@ -314,6 +365,7 @@ object AuroraCoreManager {
         origin: String,
     ): Result<String> {
         val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        syncSystemProxy(engine)
         return runCatching {
             val preview = JSONObject(engine.previewPluginUrl(urls, expectedSha256, repositoryUrl, origin))
             if (!preview.optBoolean("compatible", false)) {
@@ -336,6 +388,7 @@ object AuroraCoreManager {
 
     fun browsePlugin(key: String, method: String, argsJson: String): Result<JSONObject> {
         val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        syncSystemProxy(engine)
         return runCatching { JSONObject(engine.browsePlugin(key, method, argsJson)) }
     }
 
@@ -418,6 +471,7 @@ object AuroraCoreManager {
 
     fun runDueSubscriptions(forceAll: Boolean = true, intervalMinutes: Int = 60, workerId: String = "android-ui"): Result<JSONObject> {
         val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        syncSystemProxy(engine)
         return runCatching { JSONObject(engine.runDueSubscriptionsJson(forceAll, intervalMinutes.toUInt(), workerId)) }
     }
 
@@ -503,6 +557,7 @@ object AuroraCoreManager {
 
     fun runReverseSearchAllJson(imageBase64: String, mimeType: String = "image/jpeg"): Result<JSONArray> {
         val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        syncSystemProxy(engine)
         return runCatching { JSONArray(engine.runReverseSearchAllJson(imageBase64, mimeType)) }
     }
 
@@ -716,6 +771,7 @@ object AuroraCoreManager {
                         hasFeed = caps.optBoolean("feed", false),
                         hasDetail = caps.optBoolean("detail", false),
                         hasVideos = caps.optBoolean("videos", false),
+                        hasWebVideo = caps.optBoolean("webVideo", false),
                         hasChapter = caps.optBoolean("chapter", false),
                         hasSubscriptionUpdates = caps.optBoolean("subscriptionUpdates", false),
                         hasMetadataSearch = caps.optBoolean("metadataSearch", false),
@@ -728,6 +784,10 @@ object AuroraCoreManager {
                         metadataOnly = manifest.optBoolean("metadataOnly", false),
                         reverseSearchOnly = manifest.optBoolean("reverseSearchOnly", false),
                         rankingsJson = (manifest.optJSONArray("rankings") ?: JSONArray()).toString(),
+                        feedsJson = (manifest.optJSONArray("feeds") ?: JSONArray()).toString(),
+                        subscriptionDimensionsJson = (manifest.optJSONObject("updateSubscriptions")?.optJSONArray("dimensions") ?: JSONArray()).toString(),
+                        settingsSchemaJson = (manifest.optJSONArray("settings") ?: JSONArray()).toString(),
+                        imageHeadersJson = (manifest.optJSONObject("imageHeaders") ?: JSONObject()).toString(),
                         linkPatterns = List(linksArr.length()) { idx -> linksArr.optString(idx) }.filter { it.isNotBlank() && it != "null" },
                         idPattern = manifest.optNonNullString("idPattern"),
                         confirmationRuleJson = confObj?.toString(),

@@ -149,6 +149,20 @@ impl AuroraCoreEngine {
             .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })
     }
 
+    pub fn set_runtime_proxy(&self, proxy_url: Option<String>) -> Result<(), AuroraCoreError> {
+        self.transport
+            .set_runtime_proxy(proxy_url.as_deref())
+            .map_err(|e| AuroraCoreError::Config { msg: e.to_string() })
+    }
+
+    pub fn get_network_proxy(&self) -> String {
+        self.db
+            .get_flag("proxy_url")
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
     pub fn set_dns_fallback_enabled(&self, enabled: bool) -> Result<(), AuroraCoreError> {
         self.transport.set_dns_fallback_enabled(enabled);
         self.db
@@ -410,13 +424,29 @@ impl AuroraCoreEngine {
             .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })?;
         let manifest: Value = serde_json::from_str(&row.manifest_json)
             .map_err(|e| AuroraCoreError::Plugin { msg: e.to_string() })?;
-        let domains: Vec<String> = manifest["domains"]
+        let mut domains: Vec<String> = manifest["domains"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
             .map(str::to_owned)
             .collect();
+        if let Ok(Some(raw_settings)) = self.db.read_source_kv(&key, "settings") {
+            if let Ok(sv) = serde_json::from_str::<Value>(&raw_settings) {
+                if let Some(server_url) = sv["serverUrl"].as_str() {
+                    if let Ok(parsed) = Url::parse(server_url.trim()) {
+                        if aurora_net::is_public_https_url(&parsed) {
+                            if let Some(host) = parsed.host_str() {
+                                let lower = host.to_ascii_lowercase();
+                                if !domains.iter().any(|d| d.eq_ignore_ascii_case(&lower)) {
+                                    domains.push(lower);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let args: Vec<Value> = serde_json::from_str(&args_json)
             .map_err(|e| AuroraCoreError::Config { msg: e.to_string() })?;
 

@@ -52,13 +52,29 @@ fn open_plugin_runtime(
         .map_err(aurora_storage::StorageError::Io)?;
     let manifest: Value =
         serde_json::from_str(&row.manifest_json).map_err(|e| HubError::Validation(e.to_string()))?;
-    let domains: Vec<String> = manifest["domains"]
+    let mut domains: Vec<String> = manifest["domains"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect();
+    if let Ok(Some(raw_settings)) = db.read_source_kv(key, "settings") {
+        if let Ok(sv) = serde_json::from_str::<Value>(&raw_settings) {
+            if let Some(server_url) = sv["serverUrl"].as_str() {
+                if let Ok(parsed) = url::Url::parse(server_url.trim()) {
+                    if aurora_net::is_public_https_url(&parsed) {
+                        if let Some(host) = parsed.host_str() {
+                            let lower = host.to_ascii_lowercase();
+                            if !domains.iter().any(|d| d.eq_ignore_ascii_case(&lower)) {
+                                domains.push(lower);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     let caps = LiveHostCapabilities::open(key.to_owned(), domains, transport.clone(), db.clone())
         .map_err(|e| HubError::Runtime(e.to_string()))?;
     let settings = caps.sanitized_settings();

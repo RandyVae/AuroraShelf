@@ -3,7 +3,7 @@
   const def = {
     key: "alist_voice",
     name: "Alist 私有音声",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "voice",
     category: "asmr",
@@ -21,7 +21,7 @@
     async feed(_key, opts) {
       const server = String((this.config && this.config.serverUrl) || "").trim().replace(/\/+$/, "");
       if (!/^https:\/\//.test(server)) {
-        return { items: [], page: 1, hasNext: false };
+        throw Aurora.error("CONFIG", "请先在「站点设置」填写您的 Alist HTTPS 服务器地址");
       }
       const rootPath = String((this.config && this.config.rootPath) || "/");
       const data = await this.http.json(server + "/api/fs/list", {

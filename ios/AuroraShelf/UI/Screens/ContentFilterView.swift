@@ -72,6 +72,7 @@ private struct BlockConfigModel {
 }
 
 public struct ContentFilterView: View {
+    @ObservedObject private var core = AuroraCoreManager.shared
     @State private var config: BlockConfigModel = .init()
     @State private var newRule: String = ""
     @State private var statusMessage: String?
@@ -177,6 +178,11 @@ public struct ContentFilterView: View {
         .toolbar(.hidden, for: .tabBar)
         .onAppear {
             config = BlockConfigModel.parse(from: AuroraCoreManager.shared.getBlockRulesJson())
+        }
+        .onChange(of: core.isReady) { _, ready in
+            if ready {
+                config = BlockConfigModel.parse(from: AuroraCoreManager.shared.getBlockRulesJson())
+            }
         }
     }
 

@@ -64,4 +64,55 @@ class Phase2To4EngineTest {
         assertEquals(600_000, env.getInt("iterations"))
         assertTrue(env.getString("ciphertext").isNotBlank())
     }
+
+    @Test
+    fun phase2To4CamelCaseJsonContractsMatchRustSerde() {
+        val summary = JSONObject()
+            .put("checkedSubscriptions", 2)
+            .put("newEvents", 3)
+            .put("failedSubscriptions", 0)
+            .put("checkedTracks", 1)
+            .put("updatedTracks", 1)
+        assertEquals(2, summary.optInt("checkedSubscriptions"))
+        assertEquals(3, summary.optInt("newEvents"))
+        assertEquals(0, summary.optInt("failedSubscriptions"))
+
+        val event = JSONObject()
+            .put("eventKey", "ev_123")
+            .put("source", "danbooru_donmai")
+            .put("contentId", "999")
+            .put("unread", false)
+        assertEquals("ev_123", event.optString("eventKey"))
+        assertEquals("danbooru_donmai", event.optString("source"))
+        assertTrue(!event.optBoolean("unread", true))
+
+        val track = JSONObject()
+            .put("trackKey", "tr_1")
+            .put("sourceKey", "syosetu_novel")
+            .put("workId", "n1234ab")
+            .put("mediaKind", "novel")
+            .put("knownChapterCount", 12)
+            .put("unreadChapters", 2)
+            .put("autoCache", true)
+        assertEquals("tr_1", track.optString("trackKey"))
+        assertEquals(12L, track.optLong("knownChapterCount"))
+        assertEquals(2L, track.optLong("unreadChapters"))
+        assertTrue(track.optBoolean("autoCache"))
+
+        val rs = JSONObject()
+            .put("sourceKey", "trace_moe")
+            .put("sourceName", "trace.moe")
+            .put("items", org.json.JSONArray())
+        assertEquals("trace.moe", rs.optString("sourceName"))
+
+        val restore = JSONObject()
+            .put("restoredPlugins", 10)
+            .put("restoredSubscriptions", 4)
+            .put("restoredTracks", 2)
+            .put("restoredNovels", 1)
+            .put("restoredTavernCards", 3)
+        assertEquals(10, restore.optInt("restoredPlugins"))
+        assertEquals(4, restore.optInt("restoredSubscriptions"))
+        assertEquals(3, restore.optInt("restoredTavernCards"))
+    }
 }

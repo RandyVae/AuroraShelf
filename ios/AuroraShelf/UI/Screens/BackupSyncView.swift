@@ -114,7 +114,11 @@ public struct BackupSyncView: View {
                 if let data = try? Data(contentsOf: url) {
                     switch core.importNgbakBytes(blob: data, passphrase: passphrase, merge: mergeRestore) {
                     case .success(let obj):
-                        statusMessage = "Restored subs=\((obj["restored_subscriptions"] as? Int) ?? 0)"
+                        let p = (obj["restoredPlugins"] as? Int) ?? 0
+                        let s = (obj["restoredSubscriptions"] as? Int) ?? 0
+                        let t = (obj["restoredTracks"] as? Int) ?? 0
+                        let c = (obj["restoredTavernCards"] as? Int) ?? 0
+                        statusMessage = "Restored plugins=\(p) subs=\(s) tracks=\(t) cards=\(c)"
                     case .failure(let err):
                         statusMessage = err.localizedDescription
                     }
@@ -141,7 +145,11 @@ public struct BackupSyncView: View {
             let blob = try await core.downloadCloudBackup(bearerToken: token)
             switch core.importNgbakBytes(blob: blob, passphrase: passphrase, merge: mergeRestore) {
             case .success(let obj):
-                statusMessage = "Cloud restored subs=\((obj["restored_subscriptions"] as? Int) ?? 0)"
+                let p = (obj["restoredPlugins"] as? Int) ?? 0
+                let s = (obj["restoredSubscriptions"] as? Int) ?? 0
+                let t = (obj["restoredTracks"] as? Int) ?? 0
+                let c = (obj["restoredTavernCards"] as? Int) ?? 0
+                statusMessage = "Cloud restored plugins=\(p) subs=\(s) tracks=\(t) cards=\(c)"
             case .failure(let err):
                 statusMessage = err.localizedDescription
             }

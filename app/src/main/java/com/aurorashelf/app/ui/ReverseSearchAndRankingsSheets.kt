@@ -112,9 +112,11 @@ internal fun ReverseImageSearchDialog(
                 errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 320.dp)) {
                     items(engineResults) { er ->
-                        val name = er.optString("engine_name", er.optString("engine_key"))
+                        val name = er.optNonNullString("sourceName").ifBlank { er.optNonNullString("sourceKey") }
                         val err = er.optNonNullString("error")
-                        val itemsArr = er.optJSONArray("items") ?: JSONArray()
+                        val itemsArr = er.optJSONArray("items")
+                            ?: er.optJSONObject("items")?.optJSONArray("items")
+                            ?: JSONArray()
                         SettingsCard {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(12.dp)) {
                                 Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

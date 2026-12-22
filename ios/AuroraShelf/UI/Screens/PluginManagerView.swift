@@ -11,6 +11,9 @@ public struct PluginManagerView: View {
     @State private var settingsTarget: InstalledPluginInfo?
     @State private var webSessionTarget: InstalledPluginInfo?
     @State private var uninstallTarget: InstalledPluginInfo?
+    @State private var showProxySheet = false
+    @State private var manualProxyInput = ""
+    @State private var detectedSystemProxy = ""
 
     public init() {}
 
@@ -83,6 +86,32 @@ public struct PluginManagerView: View {
                     }
                 }
                 .tint(AuroraColor.brandSolid)
+            }
+
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("内核网络代理")
+                            .font(.body)
+                        let manual = core.getManualProxy()
+                        let desc: String = {
+                            if !manual.isEmpty { return "手动覆盖：\(manual)" }
+                            let sys = AuroraCoreManager.detectSystemProxyUrl() ?? ""
+                            return sys.isEmpty ? "直连（未检测到系统 HTTP 代理）" : "自动同步系统代理：\(sys)"
+                        }()
+                        Text(desc)
+                            .font(.caption)
+                            .foregroundStyle(AuroraColor.textSecondary)
+                    }
+                    Spacer()
+                    Button("设置") {
+                        detectedSystemProxy = AuroraCoreManager.detectSystemProxyUrl() ?? ""
+                        manualProxyInput = core.getManualProxy()
+                        showProxySheet = true
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
             }
 
             Section("plugins.section_installed".localized) {
@@ -192,6 +221,44 @@ public struct PluginManagerView: View {
         }
         .sheet(isPresented: $showAddRepoSheet) {
             AddThirdPartyRepoSheet(onStatus: { statusMessage = $0 })
+        }
+        .sheet(isPresented: $showProxySheet) {
+            NavigationStack {
+                Form {
+                    Section {
+                        Text(detectedSystemProxy.isEmpty
+                             ? "留空即直连；如使用非 TUN 模式本地代理（如 127.0.0.1:1082），可在此手动指定。"
+                             : "已自动检测到系统代理：\(detectedSystemProxy)。留空即跟随系统代理。")
+                            .font(.caption)
+                            .foregroundStyle(AuroraColor.textSecondary)
+                        TextField("http://127.0.0.1:7890", text: $manualProxyInput)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                }
+                .navigationTitle("内核网络代理")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("common.cancel".localized) { showProxySheet = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("common.save".localized) {
+                            let res = core.setManualProxy(manualProxyInput)
+                            switch res {
+                            case .success:
+                                statusMessage = manualProxyInput.trimmingCharacters(in: .whitespaces).isEmpty
+                                    ? "已恢复自动跟随系统代理"
+                                    : "已保存手动代理：\(manualProxyInput.trimmingCharacters(in: .whitespaces))"
+                            case .failure(let err):
+                                statusMessage = err.localizedDescription
+                            }
+                            showProxySheet = false
+                        }
+                    }
+                }
+            }
         }
         .sheet(item: $settingsTarget) { plugin in
             PluginSiteSettingsSheet(
@@ -432,7 +499,7 @@ private struct AddThirdPartyRepoSheet: View {
     }
 }
 
-private struct PluginSiteSettingsSheet: View {
+struct PluginSiteSettingsSheet: View {
     let plugin: InstalledPluginInfo
     let onOpenWebSession: () -> Void
     let onStatus: (String) -> Void
@@ -440,11 +507,44 @@ private struct PluginSiteSettingsSheet: View {
     @State private var userAgent: String = ""
     @State private var headersJson: String = ""
     @State private var cookieHeader: String = ""
+    @State private var customValues: [String: String] = [:]
     @State private var errorText: String?
+
+    private var schemaFields: [[String: Any]] {
+        guard let data = plugin.settingsSchemaJson.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+        return arr
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                if !schemaFields.isEmpty {
+                    Section("插件参数") {
+                        ForEach(Array(schemaFields.enumerated()), id: \.offset) { _, field in
+                            let fk = (field["key"] as? String) ?? ""
+                            let label = (field["label"] as? String) ?? fk
+                            let ftype = (field["type"] as? String) ?? "text"
+                            if !fk.isEmpty {
+                                if ftype == "boolean" || ftype == "switch" {
+                                    Toggle(label, isOn: Binding(
+                                        get: { customValues[fk] == "true" },
+                                        set: { customValues[fk] = $0 ? "true" : "false" }
+                                    ))
+                                } else {
+                                    TextField(label, text: Binding(
+                                        get: { customValues[fk] ?? "" },
+                                        set: { customValues[fk] = $0 }
+                                    ))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                }
+                            }
+                        }
+                    }
+                }
                 Section("plugins.site_headers".localized) {
                     TextField("User-Agent", text: $userAgent)
                         .autocorrectionDisabled()
@@ -480,7 +580,19 @@ private struct PluginSiteSettingsSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("common.save".localized) {
-                        var payload: [String: String] = [:]
+                        var payload: [String: Any] = [:]
+                        for field in schemaFields {
+                            let fk = (field["key"] as? String) ?? ""
+                            let ftype = (field["type"] as? String) ?? "text"
+                            let rawVal = (customValues[fk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !fk.isEmpty {
+                                if ftype == "boolean" || ftype == "switch" {
+                                    payload[fk] = (rawVal == "true")
+                                } else if !rawVal.isEmpty {
+                                    payload[fk] = rawVal
+                                }
+                            }
+                        }
                         if !userAgent.trimmingCharacters(in: .whitespaces).isEmpty {
                             payload["siteUserAgent"] = userAgent.trimmingCharacters(in: .whitespaces)
                         }
@@ -515,11 +627,24 @@ private struct PluginSiteSettingsSheet: View {
             }
             .onAppear {
                 let raw = AuroraCoreManager.shared.getPluginSettings(key: plugin.key)
-                if let data = raw.data(using: .utf8),
-                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    userAgent = (obj["siteUserAgent"] as? String) ?? ""
-                    headersJson = (obj["siteRequestHeaders"] as? String) ?? ""
+                let obj = (raw.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+                userAgent = (obj["siteUserAgent"] as? String) ?? ""
+                headersJson = (obj["siteRequestHeaders"] as? String) ?? ""
+                var initialCustom: [String: String] = [:]
+                for field in schemaFields {
+                    let fk = (field["key"] as? String) ?? ""
+                    guard !fk.isEmpty else { continue }
+                    if let b = obj[fk] as? Bool {
+                        initialCustom[fk] = b ? "true" : "false"
+                    } else if let s = obj[fk] as? String {
+                        initialCustom[fk] = s
+                    } else if let def = field["default"] as? String {
+                        initialCustom[fk] = def
+                    } else if let defB = field["default"] as? Bool {
+                        initialCustom[fk] = defB ? "true" : "false"
+                    }
                 }
+                customValues = initialCustom
             }
         }
     }

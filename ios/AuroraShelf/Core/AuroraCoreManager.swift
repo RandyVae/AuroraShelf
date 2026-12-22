@@ -1,3 +1,4 @@
+import CFNetwork
 import Foundation
 import Security
 
@@ -18,6 +19,7 @@ public struct InstalledPluginInfo: Identifiable, Hashable, Sendable {
     public let hasFeed: Bool
     public let hasDetail: Bool
     public let hasVideos: Bool
+    public let hasWebVideo: Bool
     public let hasChapter: Bool
     public let hasSubscriptionUpdates: Bool
     public let hasMetadataSearch: Bool
@@ -30,6 +32,10 @@ public struct InstalledPluginInfo: Identifiable, Hashable, Sendable {
     public let metadataOnly: Bool
     public let reverseSearchOnly: Bool
     public let rankingsJson: String
+    public let feedsJson: String
+    public let subscriptionDimensionsJson: String
+    public let settingsSchemaJson: String
+    public let imageHeadersJson: String
     public let linkPatterns: [String]
     public let idPattern: String
     public let confirmationRuleJson: String?
@@ -116,6 +122,7 @@ public final class AuroraCoreManager: ObservableObject {
                     deviceKey: deviceKey,
                     appVersion: appVersion
                 )
+                Self.syncSystemProxy(engine)
 
                 if let mirrors = queuedMirrors {
                     try? engine.applyRemoteMirrors(mirrorsJson: mirrors)
@@ -263,13 +270,56 @@ public final class AuroraCoreManager: ObservableObject {
         return script
     }
 
+    nonisolated public static func detectSystemProxyUrl() -> String? {
+        guard let cfSettings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
+            return nil
+        }
+        let formatHost: (String) -> String = { raw in
+            (raw.contains(":") && !raw.hasPrefix("[")) ? "[\(raw)]" : raw
+        }
+        if (cfSettings["HTTPSEnable"] as? NSNumber)?.boolValue == true,
+           let host = (cfSettings["HTTPSProxy"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !host.isEmpty,
+           let port = (cfSettings["HTTPSPort"] as? NSNumber)?.intValue,
+           (1...65535).contains(port) {
+            return "http://\(formatHost(host)):\(port)"
+        }
+        if (cfSettings[kCFNetworkProxiesHTTPEnable as String] as? NSNumber)?.boolValue == true,
+           let host = (cfSettings[kCFNetworkProxiesHTTPProxy as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !host.isEmpty,
+           let port = (cfSettings[kCFNetworkProxiesHTTPPort as String] as? NSNumber)?.intValue,
+           (1...65535).contains(port) {
+            return "http://\(formatHost(host)):\(port)"
+        }
+        return nil
+    }
+
+    nonisolated private static func syncSystemProxy(_ engine: AuroraCoreEngine) {
+        try? engine.setRuntimeProxy(proxyUrl: detectSystemProxyUrl())
+    }
+
+    public func getManualProxy() -> String {
+        guard let engine = engineRef else { return "" }
+        return engine.getNetworkProxy()
+    }
+
+    public func setManualProxy(_ proxyUrl: String?) -> Result<Void, Error> {
+        guard let engine = engineRef else {
+            return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
+        }
+        let clean = proxyUrl?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let target = (clean?.isEmpty == true) ? nil : clean
+        return Result { try engine.setNetworkProxy(proxyUrl: target) }
+    }
+
     public func checkOfficialUpdates() async -> Result<([PluginUpdateCandidateInfo], Bool), Error> {
         guard let engine = engineRef else {
             return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
         }
         do {
             let raw = try await Task.detached(priority: .userInitiated) {
-                try engine.checkPluginUpdates()
+                Self.syncSystemProxy(engine)
+                return try engine.checkPluginUpdates()
             }.value
             guard let data = raw.data(using: .utf8),
                   let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -303,7 +353,8 @@ public final class AuroraCoreManager: ObservableObject {
         }
         do {
             let raw = try await Task.detached(priority: .userInitiated) {
-                try engine.fetchThirdPartyRepository(repoUrl: repoUrl)
+                Self.syncSystemProxy(engine)
+                return try engine.fetchThirdPartyRepository(repoUrl: repoUrl)
             }.value
             guard let data = raw.data(using: .utf8),
                   let arr = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
@@ -337,6 +388,7 @@ public final class AuroraCoreManager: ObservableObject {
         }
         do {
             let (label, list) = try await Task.detached(priority: .userInitiated) {
+                Self.syncSystemProxy(engine)
                 let previewRaw = try engine.previewPluginUrl(
                     urls: urls,
                     expectedSha256: expectedSha256,
@@ -385,7 +437,8 @@ public final class AuroraCoreManager: ObservableObject {
         }
         let rawKey = key.hasPrefix("plugin:") ? String(key.dropFirst("plugin:".count)) : key
         let raw = try await Task.detached(priority: .userInitiated) {
-            try engine.browsePlugin(key: rawKey, method: method, argsJson: argsJson)
+            Self.syncSystemProxy(engine)
+            return try engine.browsePlugin(key: rawKey, method: method, argsJson: argsJson)
         }.value
         guard let data = raw.data(using: .utf8),
               let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -500,7 +553,8 @@ public final class AuroraCoreManager: ObservableObject {
         }
         do {
             let raw = try await Task.detached(priority: .utility) {
-                try engine.runDueSubscriptionsJson(forceAll: forceAll, intervalMinutes: intervalMinutes, workerId: workerId)
+                Self.syncSystemProxy(engine)
+                return try engine.runDueSubscriptionsJson(forceAll: forceAll, intervalMinutes: intervalMinutes, workerId: workerId)
             }.value
             let obj = (raw.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
             return .success(obj)
@@ -569,6 +623,11 @@ public final class AuroraCoreManager: ObservableObject {
         try? engine.setLibraryTrackAutoCache(trackKey: key, autoCache: autoCache)
     }
 
+    public func removeLibraryTrack(_ key: String) {
+        guard let engine = engineRef else { return }
+        try? engine.removeLibraryTrack(trackKey: key)
+    }
+
     // MARK: - Phase 2: Reverse Image Search
 
     public func runReverseSearchAll(imageBase64: String, mimeType: String = "image/jpeg") async -> Result<[[String: Any]], Error> {
@@ -577,7 +636,8 @@ public final class AuroraCoreManager: ObservableObject {
         }
         do {
             let raw = try await Task.detached(priority: .userInitiated) {
-                try engine.runReverseSearchAllJson(imageBase64: imageBase64, mimeType: mimeType)
+                Self.syncSystemProxy(engine)
+                return try engine.runReverseSearchAllJson(imageBase64: imageBase64, mimeType: mimeType)
             }.value
             guard let data = raw.data(using: .utf8),
                   let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
@@ -778,6 +838,26 @@ public final class AuroraCoreManager: ObservableObject {
                let rData = try? JSONSerialization.data(withJSONObject: ranks) {
                 rankingsJson = String(data: rData, encoding: .utf8) ?? "[]"
             }
+            var feedsJson = "[]"
+            if let feeds = manifest["feeds"] as? [[String: Any]],
+               let fData = try? JSONSerialization.data(withJSONObject: feeds) {
+                feedsJson = String(data: fData, encoding: .utf8) ?? "[]"
+            }
+            var subDimsJson = "[]"
+            if let dims = (manifest["updateSubscriptions"] as? [String: Any])?["dimensions"] as? [[String: Any]],
+               let dData = try? JSONSerialization.data(withJSONObject: dims) {
+                subDimsJson = String(data: dData, encoding: .utf8) ?? "[]"
+            }
+            var settingsSchemaJson = "[]"
+            if let schema = manifest["settings"] as? [[String: Any]],
+               let sData = try? JSONSerialization.data(withJSONObject: schema) {
+                settingsSchemaJson = String(data: sData, encoding: .utf8) ?? "[]"
+            }
+            var imageHeadersJson = "{}"
+            if let hdrs = manifest["imageHeaders"] as? [String: Any],
+               let hData = try? JSONSerialization.data(withJSONObject: hdrs) {
+                imageHeadersJson = String(data: hData, encoding: .utf8) ?? "{}"
+            }
             return InstalledPluginInfo(
                 key: key,
                 name: (manifest["name"] as? String) ?? key,
@@ -794,6 +874,7 @@ public final class AuroraCoreManager: ObservableObject {
                 hasFeed: (caps["feed"] as? Bool) ?? false,
                 hasDetail: (caps["detail"] as? Bool) ?? false,
                 hasVideos: (caps["videos"] as? Bool) ?? false,
+                hasWebVideo: (caps["webVideo"] as? Bool) ?? false,
                 hasChapter: (caps["chapter"] as? Bool) ?? false,
                 hasSubscriptionUpdates: (caps["subscriptionUpdates"] as? Bool) ?? false,
                 hasMetadataSearch: (caps["metadataSearch"] as? Bool) ?? false,
@@ -806,6 +887,10 @@ public final class AuroraCoreManager: ObservableObject {
                 metadataOnly: (manifest["metadataOnly"] as? Bool) ?? false,
                 reverseSearchOnly: (manifest["reverseSearchOnly"] as? Bool) ?? false,
                 rankingsJson: rankingsJson,
+                feedsJson: feedsJson,
+                subscriptionDimensionsJson: subDimsJson,
+                settingsSchemaJson: settingsSchemaJson,
+                imageHeadersJson: imageHeadersJson,
                 linkPatterns: links.filter { !$0.isEmpty },
                 idPattern: (manifest["idPattern"] as? String) ?? "",
                 confirmationRuleJson: confirmationJson

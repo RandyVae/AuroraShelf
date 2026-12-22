@@ -4,7 +4,7 @@
   const def = {
     key: "kungal_res",
     name: "鲲 Galgame 资源",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "game",
     category: "game",
@@ -17,7 +17,15 @@
     feeds: [{ key: "latest", label: "最新资源" }],
     async feed(_key, opts) {
       const page = Math.max(1, Number((opts && opts.page) || 1));
-      const data = await this.http.json(BASE + "/api/galgame", { params: { page: page, limit: 20, sortField: "time", sortOrder: "desc" } });
+      const res = await this.http.get(BASE + "/api/galgame", { params: { page: page, limit: 20, sortField: "time", sortOrder: "desc" } });
+      if (res.status === 401 || res.status === 403) {
+        throw Aurora.error("AUTH_REQUIRED", "请先点击「去验证/登录」登录 KunGal 账号", { status: res.status, url: res.url });
+      }
+      if (!res.ok) throw Aurora.error("HTTP", "站点返回 HTTP " + res.status, { status: res.status, url: res.url });
+      const data = res.json();
+      if (data && data.code === 205) {
+        throw Aurora.error("AUTH_REQUIRED", "请先点击「去验证/登录」登录 KunGal 账号");
+      }
       const rows = Array.isArray(data && data.galgames) ? data.galgames : (Array.isArray(data) ? data : []);
       return {
         items: rows.map(function (g) {
@@ -37,7 +45,15 @@
       return { id: String(id), title: "Galgame #" + id, cover: "", url: BASE + "/galgame/" + encodeURIComponent(id), tags: ["Galgame", "资源"], chapters: null, mediaKind: "game" };
     },
     async gameResources(id) {
-      const data = await this.http.json(BASE + "/api/galgame/" + encodeURIComponent(id) + "/resource");
+      const res = await this.http.get(BASE + "/api/galgame/" + encodeURIComponent(id) + "/resource");
+      if (res.status === 401 || res.status === 403) {
+        throw Aurora.error("AUTH_REQUIRED", "请先点击「去验证/登录」登录 KunGal 账号", { status: res.status, url: res.url });
+      }
+      if (!res.ok) throw Aurora.error("HTTP", "站点返回 HTTP " + res.status, { status: res.status, url: res.url });
+      const data = res.json();
+      if (data && data.code === 205) {
+        throw Aurora.error("AUTH_REQUIRED", "请先点击「去验证/登录」登录 KunGal 账号");
+      }
       const rows = Array.isArray(data) ? data : (Array.isArray(data && data.resources) ? data.resources : []);
       return rows.map(function (r) {
         return { label: String(r.type || r.note || "资源"), url: Array.isArray(r.link) ? (r.link[0] || "") : String(r.link || ""), password: String(r.password || ""), platform: String(r.platform || "") };

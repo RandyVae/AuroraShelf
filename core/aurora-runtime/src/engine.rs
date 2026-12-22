@@ -401,4 +401,47 @@ mod tests {
         .expect("URL/base64 polyfill test failed inside QuickJS");
         assert_eq!(m["homepage"].as_str(), Some("https://www.wnacg.com"));
     }
+
+    #[test]
+    fn nested_update_subscriptions_check_binds_active_instance() {
+        let script = r#"
+        (function () {
+          var def = {
+            key: 'sub_demo',
+            name: 'Sub Demo',
+            version: '1.0.0',
+            minAppVersion: '2.20.0',
+            type: 'comic',
+            category: 'gallery',
+            homepage: 'https://example.com',
+            domains: ['example.com'],
+            async search(opts) {
+              return { items: [{ id: 'p1', title: 'Cat #' + opts.keyword }], hasNext: false };
+            }
+          };
+          Aurora.enableUpdateSubscriptions(def, {
+            dimensions: [{ key: 'search', label: '搜索', hint: '' }]
+          });
+          Aurora.register(def);
+        })();
+        "#;
+        let rt = SourceRuntime::open(
+            "sub_demo",
+            script,
+            &json!({}),
+            Rc::new(NoCapabilities),
+            InvocationBudget::new(Duration::from_secs(5)),
+        )
+        .unwrap();
+        let res = rt
+            .invoke(
+                "updateSubscriptions.check",
+                &[json!({ "dimension": "search", "target": "cat" }), json!({ "cursor": "" })],
+                InvocationBudget::new(Duration::from_secs(5)),
+            )
+            .unwrap();
+        assert_eq!(res["ok"], true, "unexpected error: {res}");
+        assert_eq!(res["value"]["items"][0]["id"], "p1");
+        assert_eq!(res["value"]["items"][0]["title"], "Cat #cat");
+    }
 }

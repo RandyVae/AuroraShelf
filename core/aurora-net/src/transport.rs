@@ -4,12 +4,14 @@ use crate::health::SourceHealthRegistry;
 use crate::session::{host_in_domains, SiteCookieJar};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use bytes::Bytes;
-use http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use flate2::read::{DeflateDecoder, GzDecoder, ZlibDecoder};
+use http::{header, HeaderMap, HeaderValue, Method, StatusCode, Version};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper_util::rt::TokioIo;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use std::io::Read;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -172,7 +174,8 @@ pub struct AuroraTransport {
     tls_permissive_h1: Arc<ClientConfig>,
     dns: ResilientDns,
     health: Arc<SourceHealthRegistry>,
-    proxy: Mutex<Option<Url>>,
+    manual_proxy: Mutex<Option<Url>>,
+    runtime_proxy: Mutex<Option<Url>>,
 }
 
 impl AuroraTransport {
@@ -207,7 +210,8 @@ impl AuroraTransport {
             tls_permissive_h1,
             dns,
             health,
-            proxy: Mutex::new(None),
+            manual_proxy: Mutex::new(None),
+            runtime_proxy: Mutex::new(None),
         }
     }
 
@@ -219,9 +223,9 @@ impl AuroraTransport {
         self.dns.set_doh_enabled(enabled);
     }
 
-    pub fn set_proxy(&self, raw: Option<&str>) -> Result<(), NetError> {
-        let parsed = match raw.map(str::trim).filter(|s| !s.is_empty()) {
-            None => None,
+    fn parse_proxy_url(raw: Option<&str>) -> Result<Option<Url>, NetError> {
+        match raw.map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(None),
             Some(addr) => {
                 let with_scheme = if addr.contains("://") {
                     addr.to_owned()
@@ -232,15 +236,33 @@ impl AuroraTransport {
                 if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
                     return Err(NetError::Blocked);
                 }
-                Some(url)
+                Ok(Some(url))
             }
-        };
-        *self.proxy.lock().unwrap_or_else(|e| e.into_inner()) = parsed;
+        }
+    }
+
+    pub fn set_proxy(&self, raw: Option<&str>) -> Result<(), NetError> {
+        let parsed = Self::parse_proxy_url(raw)?;
+        *self.manual_proxy.lock().unwrap_or_else(|e| e.into_inner()) = parsed;
         Ok(())
     }
 
+    pub fn set_runtime_proxy(&self, raw: Option<&str>) -> Result<(), NetError> {
+        let parsed = Self::parse_proxy_url(raw)?;
+        *self.runtime_proxy.lock().unwrap_or_else(|e| e.into_inner()) = parsed;
+        Ok(())
+    }
+
+    pub fn effective_proxy(&self) -> (Option<Url>, bool) {
+        if let Some(manual) = self.manual_proxy.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return (Some(manual), true);
+        }
+        let runtime = self.runtime_proxy.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        (runtime, false)
+    }
+
     pub fn current_proxy(&self) -> Option<Url> {
-        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.effective_proxy().0
     }
 
     /// Executes a request with automatic redirect handling, cookie isolation, HTTP/2->HTTP/1.1
@@ -548,12 +570,26 @@ impl AuroraTransport {
     ) -> Result<(StatusCode, HeaderMap, Bytes), NetError> {
         let host = url.host_str().ok_or(NetError::Blocked)?;
         let port = url.port_or_known_default().unwrap_or(443);
+        let (active_proxy, is_manual_proxy) = self.effective_proxy();
 
-        // Attempt 1: strict TLS with ALPN h2/http1.1
+        // Attempt 1: strict TLS with ALPN h2/http1.1 using effective proxy (manual > runtime).
         let res = self
-            .send_with_tls(url, host, port, method, &headers, &body, self.tls_h2.clone())
+            .send_with_tls(url, host, port, method, &headers, &body, self.tls_h2.clone(), active_proxy.as_ref())
             .await;
         match res {
+            Ok((status, resp_headers, resp_body))
+                if matches!(status.as_u16(), 400 | 421) =>
+            {
+                // Retry once over HTTP/1.1 in case a server rejects HTTP/2 framing.
+                if let Ok(h1_ok) = self
+                    .send_with_tls(url, host, port, method, &headers, &body, self.tls_h1.clone(), active_proxy.as_ref())
+                    .await
+                {
+                    Ok(h1_ok)
+                } else {
+                    Ok((status, resp_headers, resp_body))
+                }
+            }
             Ok(v) => Ok(v),
             Err(NetError::Tls) if !is_strict_tls_host(host) => {
                 // Domain-scoped permissive TLS fallback ONLY for non-first-party hosts
@@ -565,18 +601,28 @@ impl AuroraTransport {
                     &headers,
                     &body,
                     self.tls_permissive_h1.clone(),
+                    active_proxy.as_ref(),
                 )
                 .await
             }
+            Err(e @ (NetError::Connection | NetError::Timeout))
+                if active_proxy.is_some() && !is_manual_proxy =>
+            {
+                // Stale auto-detected OS proxy: transparently retry once directly.
+                self.send_with_tls(url, host, port, method, &headers, &body, self.tls_h2.clone(), None)
+                    .await
+                    .or(Err(e))
+            }
             Err(NetError::Network) | Err(NetError::Connection) => {
                 // Automatic HTTP/2 -> HTTP/1.1 downgrade retry once
-                self.send_with_tls(url, host, port, method, &headers, &body, self.tls_h1.clone())
+                self.send_with_tls(url, host, port, method, &headers, &body, self.tls_h1.clone(), active_proxy.as_ref())
                     .await
             }
             Err(e) => Err(e),
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send_with_tls(
         &self,
         url: &Url,
@@ -586,30 +632,10 @@ impl AuroraTransport {
         headers: &HeaderMap,
         body: &Option<Bytes>,
         tls_cfg: Arc<ClientConfig>,
+        proxy: Option<&Url>,
     ) -> Result<(StatusCode, HeaderMap, Bytes), NetError> {
-        let proxy = self.current_proxy();
-        let (io, is_h2) = self.connect_socket(host, port, proxy.as_ref(), tls_cfg).await?;
-
-        let path_q = match url.query() {
-            Some(q) => format!("{}?{q}", url.path()),
-            None => url.path().to_owned(),
-        };
-        let mut req_builder = http::Request::builder()
-            .method(method.clone())
-            .uri(if path_q.is_empty() { "/" } else { &path_q });
-        if !is_h2 {
-            req_builder = req_builder.header(header::HOST, host);
-        }
-        for (k, v) in headers {
-            if is_h2 && k == header::HOST {
-                continue;
-            }
-            req_builder = req_builder.header(k, v);
-        }
-        let payload = body.clone().unwrap_or_default();
-        let http_req = req_builder
-            .body(Full::new(payload))
-            .map_err(|_| NetError::Network)?;
+        let (io, is_h2) = self.connect_socket(host, port, proxy, tls_cfg).await?;
+        let http_req = build_wire_request(url, host, method, headers, body.clone().unwrap_or_default(), is_h2)?;
 
         if is_h2 {
             let (mut sender, conn) = hyper::client::conn::http2::handshake(
@@ -626,14 +652,15 @@ impl AuroraTransport {
                 .await
                 .map_err(|_| NetError::Network)?;
             let status = resp.status();
-            let resp_headers = resp.headers().clone();
+            let mut resp_headers = resp.headers().clone();
             let collected = Limited::new(resp.into_body(), MAX_RESPONSE_BYTES)
                 .collect()
                 .await
                 .map_err(|_| NetError::Limit)?
                 .to_bytes();
             driver.abort();
-            Ok((status, resp_headers, collected))
+            let decoded = decompress_body_if_needed(&mut resp_headers, collected)?;
+            Ok((status, resp_headers, decoded))
         } else {
             let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(io))
                 .await
@@ -646,14 +673,15 @@ impl AuroraTransport {
                 .await
                 .map_err(|_| NetError::Network)?;
             let status = resp.status();
-            let resp_headers = resp.headers().clone();
+            let mut resp_headers = resp.headers().clone();
             let collected = Limited::new(resp.into_body(), MAX_RESPONSE_BYTES)
                 .collect()
                 .await
                 .map_err(|_| NetError::Limit)?
                 .to_bytes();
             driver.abort();
-            Ok((status, resp_headers, collected))
+            let decoded = decompress_body_if_needed(&mut resp_headers, collected)?;
+            Ok((status, resp_headers, decoded))
         }
     }
 
@@ -755,6 +783,89 @@ async fn tunnel_connect(
     Ok(io)
 }
 
+fn is_h1_connection_header(name: &http::header::HeaderName) -> bool {
+    let lower = name.as_str();
+    matches!(
+        lower,
+        "host" | "connection" | "keep-alive" | "proxy-connection" | "transfer-encoding" | "upgrade"
+    )
+}
+
+fn build_wire_request(
+    url: &Url,
+    host: &str,
+    method: &Method,
+    headers: &HeaderMap,
+    payload: Bytes,
+    is_h2: bool,
+) -> Result<http::Request<Full<Bytes>>, NetError> {
+    let mut req_builder = if is_h2 {
+        http::Request::builder()
+            .version(Version::HTTP_2)
+            .method(method.clone())
+            .uri(url.as_str())
+    } else {
+        let path_q = match url.query() {
+            Some(q) => format!("{}?{q}", url.path()),
+            None => url.path().to_owned(),
+        };
+        http::Request::builder()
+            .version(Version::HTTP_11)
+            .method(method.clone())
+            .uri(if path_q.is_empty() { "/" } else { &path_q })
+            .header(header::HOST, host)
+    };
+    for (k, v) in headers {
+        if is_h2 && is_h1_connection_header(k) {
+            continue;
+        }
+        if !is_h2 && k == header::HOST {
+            continue;
+        }
+        req_builder = req_builder.header(k, v);
+    }
+    req_builder
+        .body(Full::new(payload))
+        .map_err(|_| NetError::Network)
+}
+
+fn read_bounded(reader: impl Read, max_bytes: usize) -> Result<Vec<u8>, NetError> {
+    let mut out = Vec::new();
+    let mut limited = reader.take((max_bytes + 1) as u64);
+    limited.read_to_end(&mut out).map_err(|_| NetError::Network)?;
+    if out.len() > max_bytes {
+        return Err(NetError::Limit);
+    }
+    Ok(out)
+}
+
+fn decompress_body_if_needed(headers: &mut HeaderMap, body: Bytes) -> Result<Bytes, NetError> {
+    let encoding = headers
+        .get(header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase());
+    let Some(enc) = encoding else {
+        return Ok(body);
+    };
+    if enc.is_empty() || enc == "identity" {
+        return Ok(body);
+    }
+    if enc == "gzip" || enc == "x-gzip" {
+        let out = read_bounded(GzDecoder::new(body.as_ref()), MAX_RESPONSE_BYTES)?;
+        headers.remove(header::CONTENT_ENCODING);
+        headers.remove(header::CONTENT_LENGTH);
+        return Ok(Bytes::from(out));
+    }
+    if enc == "deflate" {
+        let decoded = read_bounded(ZlibDecoder::new(body.as_ref()), MAX_RESPONSE_BYTES)
+            .or_else(|_| read_bounded(DeflateDecoder::new(body.as_ref()), MAX_RESPONSE_BYTES))?;
+        headers.remove(header::CONTENT_ENCODING);
+        headers.remove(header::CONTENT_LENGTH);
+        return Ok(Bytes::from(decoded));
+    }
+    Ok(body)
+}
+
 fn origin_of(url: &Url) -> String {
     format!(
         "{}://{}:{}",
@@ -767,6 +878,9 @@ fn origin_of(url: &Url) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use std::io::Write;
 
     #[test]
     fn strict_tls_protects_first_party_and_repo_hosts() {
@@ -784,5 +898,58 @@ mod tests {
         assert!(!is_public_https_url(&Url::parse("https://127.0.0.1/a").unwrap()));
         assert!(!is_public_https_url(&Url::parse("https://example.com:8443/a").unwrap()));
         assert!(!is_public_https_url(&Url::parse("https://user:pass@example.com/").unwrap()));
+    }
+
+    #[test]
+    fn h2_request_preserves_scheme_and_authority_and_strips_h1_headers() {
+        let url = Url::parse("https://bananarey.us/plugins/sources/index.json?v=1").unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, HeaderValue::from_static("bananarey.us"));
+        headers.insert(header::CONNECTION, HeaderValue::from_static("keep-alive"));
+        headers.insert(header::USER_AGENT, HeaderValue::from_static("Netgrey/2.21"));
+
+        let h2_req = build_wire_request(&url, "bananarey.us", &Method::GET, &headers, Bytes::new(), true).unwrap();
+        assert_eq!(h2_req.version(), Version::HTTP_2);
+        assert_eq!(h2_req.uri().scheme_str(), Some("https"));
+        assert_eq!(h2_req.uri().authority().map(|a| a.as_str()), Some("bananarey.us"));
+        assert_eq!(h2_req.uri().path_and_query().map(|p| p.as_str()), Some("/plugins/sources/index.json?v=1"));
+        assert!(!h2_req.headers().contains_key(header::HOST));
+        assert!(!h2_req.headers().contains_key(header::CONNECTION));
+        assert!(h2_req.headers().contains_key(header::USER_AGENT));
+
+        let h1_req = build_wire_request(&url, "bananarey.us", &Method::GET, &headers, Bytes::new(), false).unwrap();
+        assert_eq!(h1_req.version(), Version::HTTP_11);
+        assert_eq!(h1_req.uri().scheme_str(), None);
+        assert_eq!(h1_req.uri().path_and_query().map(|p| p.as_str()), Some("/plugins/sources/index.json?v=1"));
+        assert_eq!(h1_req.headers().get(header::HOST).and_then(|v| v.to_str().ok()), Some("bananarey.us"));
+    }
+
+    #[test]
+    fn decompresses_gzip_response_body_and_strips_encoding_header() {
+        let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(br#"{"ok":true}"#).unwrap();
+        let gz = enc.finish().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from_str(&gz.len().to_string()).unwrap());
+        let out = decompress_body_if_needed(&mut headers, Bytes::from(gz)).unwrap();
+        assert_eq!(&out[..], br#"{"ok":true}"#);
+        assert!(!headers.contains_key(header::CONTENT_ENCODING));
+        assert!(!headers.contains_key(header::CONTENT_LENGTH));
+    }
+
+    #[test]
+    fn manual_proxy_overrides_runtime_proxy() {
+        let t = AuroraTransport::new(Arc::new(SourceHealthRegistry::new(None)));
+        assert_eq!(t.effective_proxy(), (None, false));
+        t.set_runtime_proxy(Some("http://127.0.0.1:1082")).unwrap();
+        assert_eq!(t.effective_proxy().0.as_ref().map(|u| u.as_str()), Some("http://127.0.0.1:1082/"));
+        assert!(!t.effective_proxy().1);
+        t.set_proxy(Some("http://127.0.0.1:7890")).unwrap();
+        assert_eq!(t.effective_proxy().0.as_ref().map(|u| u.as_str()), Some("http://127.0.0.1:7890/"));
+        assert!(t.effective_proxy().1);
+        t.set_proxy(None).unwrap();
+        assert_eq!(t.effective_proxy().0.as_ref().map(|u| u.as_str()), Some("http://127.0.0.1:1082/"));
+        assert!(!t.effective_proxy().1);
     }
 }

@@ -199,6 +199,7 @@ dependencies = [
  "bytes",
  "cookie",
  "cookie_store",
+ "flate2",
  "http",
  "http-body-util",
  "hyper",

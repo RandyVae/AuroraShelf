@@ -401,8 +401,47 @@
     return data;
   }
 
+  function escapeHtmlAttr(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function escapeHtmlText(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function serializeNode(n) {
+    if (typeof n === "string") return escapeHtmlText(n);
+    if (!n || !n.tagName) return "";
+    if (n.tagName === "#document") {
+      return n.childNodes.map(serializeNode).join("");
+    }
+    let out = "<" + n.tagName;
+    for (const k in n.attrs) {
+      out += " " + k + "=\"" + escapeHtmlAttr(n.attrs[k]) + "\"";
+    }
+    if (VOID_TAGS.has(n.tagName)) return out + ">";
+    out += ">";
+    for (let i = 0; i < n.childNodes.length; i++) out += serializeNode(n.childNodes[i]);
+    return out + "</" + n.tagName + ">";
+  }
+
   Object.defineProperty(HtmlNode.prototype, "dataset", {
     get: function () { return buildDataset(this.attrs); },
+  });
+
+  Object.defineProperty(HtmlNode.prototype, "innerHTML", {
+    get: function () {
+      let out = "";
+      for (let i = 0; i < this.childNodes.length; i++) out += serializeNode(this.childNodes[i]);
+      return out;
+    },
   });
 
   Object.defineProperty(HtmlNode.prototype, "textContent", {
@@ -777,6 +816,7 @@
 
   function extractParagraphs(node) {
     if (!node) return [];
+    const root = typeof node === "string" ? parseHtml(node) : node;
     const blocks = [];
     const blockTags = new Set(["p", "div", "li", "h1", "h2", "h3", "h4", "blockquote", "br"]);
     let current = "";
@@ -794,7 +834,7 @@
       for (let i = 0; i < n.childNodes.length; i++) visit(n.childNodes[i]);
       if (isBlock) flush();
     }
-    visit(node);
+    visit(root);
     flush();
     return blocks;
   }
@@ -948,7 +988,7 @@
       if (res.status === 403 && res.headers && String(res.headers["cf-mitigated"] || "").toLowerCase() === "challenge") {
         throw createError("CLOUDFLARE", "需要完成站点安全验证", { status: 403, url: res.url });
       }
-      if (!res.ok) throw createError("HTTP", "站点返回 HTTP {status}", { status: res.status, url: res.url, params: { status: res.status } });
+      if (!res.ok) throw createError("HTTP", "站点返回 HTTP " + res.status, { status: res.status, url: res.url, params: { status: res.status } });
       return res;
     }
 
@@ -1490,16 +1530,14 @@
         if (!activeInstance) throw createError("CONFIG", "插件尚未初始化");
         const parts = String(methodPath || "").split(".");
         let target = activeInstance;
-        let owner = activeInstance;
         for (let i = 0; i < parts.length; i++) {
-          owner = target;
           target = target ? target[parts[i]] : undefined;
         }
         if (typeof target !== "function") {
           throw createError("UNSUPPORTED", "插件未实现方法: " + methodPath);
         }
         const args = typeof argsJson === "string" ? JSON.parse(argsJson) : (Array.isArray(argsJson) ? argsJson : []);
-        const value = await target.apply(owner, args);
+        const value = await target.apply(activeInstance, args);
         return JSON.stringify({ ok: true, value: value === undefined ? null : value });
       } catch (err) {
         return JSON.stringify({ ok: false, error: serializeError(err) });

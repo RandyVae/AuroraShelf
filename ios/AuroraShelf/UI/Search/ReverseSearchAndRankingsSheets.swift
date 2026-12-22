@@ -45,9 +45,12 @@ public struct ReverseSearchSheetView: View {
                 }
 
                 ForEach(Array(engineResults.enumerated()), id: \.offset) { _, er in
-                    let name = (er["engine_name"] as? String) ?? (er["engine_key"] as? String) ?? ""
+                    let rawName = (er["sourceName"] as? String) ?? ""
+                    let name = rawName.isEmpty ? ((er["sourceKey"] as? String) ?? "") : rawName
                     let err = (er["error"] as? String) ?? ""
-                    let items = (er["items"] as? [[String: Any]]) ?? []
+                    let items: [[String: Any]] = (er["items"] as? [[String: Any]])
+                        ?? ((er["items"] as? [String: Any])?["items"] as? [[String: Any]])
+                        ?? []
                     Section(name) {
                         if !err.isEmpty {
                             Text(err).font(.caption).foregroundStyle(.red)

@@ -1,5 +1,16 @@
 import SwiftUI
 
+private enum PersonalDestination: Hashable {
+    case pluginManager
+    case contentFilter
+    case discoveryPlaza
+    case subscriptions
+    case aiTavern
+    case backupSync
+    case watchlist
+    case offlineDownloads
+}
+
 public struct PersonalScreen: View {
     @ObservedObject public var videoRepo = VideoRepository.shared
     @ObservedObject public var comicRepo = ComicRepository.shared
@@ -19,7 +30,7 @@ public struct PersonalScreen: View {
     @State private var showLanguagePicker: Bool = false
     @State private var showAccount: Bool = false
     @State private var showOpenSourceNotices: Bool = false
-    @State private var pushWatchlistFromCommand: Bool = false
+    @State private var activeDestination: PersonalDestination? = nil
     @State private var coordinator = PlayerCoordinator.shared
 
     public init(onPlayVideo: @escaping (VideoItem) -> Void) {
@@ -248,8 +259,8 @@ public struct PersonalScreen: View {
 
                         Divider().overlay(AuroraColor.hairline)
 
-                        NavigationLink {
-                            PluginManagerView()
+                        Button {
+                            activeDestination = .pluginManager
                         } label: {
                             settingRow(
                                 icon: "puzzlepiece.extension",
@@ -265,8 +276,8 @@ public struct PersonalScreen: View {
 
                         Divider().overlay(AuroraColor.hairline)
 
-                        NavigationLink {
-                            ContentFilterView()
+                        Button {
+                            activeDestination = .contentFilter
                         } label: {
                             settingRow(
                                 icon: "eye.slash",
@@ -280,8 +291,8 @@ public struct PersonalScreen: View {
 
                         Divider().overlay(AuroraColor.hairline)
 
-                        NavigationLink {
-                            DiscoveryPlazaView()
+                        Button {
+                            activeDestination = .discoveryPlaza
                         } label: {
                             settingRow(
                                 icon: "safari",
@@ -295,8 +306,8 @@ public struct PersonalScreen: View {
 
                         Divider().overlay(AuroraColor.hairline)
 
-                        NavigationLink {
-                            SubscriptionCenterView()
+                        Button {
+                            activeDestination = .subscriptions
                         } label: {
                             let unread = auroraCore.unreadSubscriptionCount()
                             settingRow(
@@ -311,8 +322,8 @@ public struct PersonalScreen: View {
 
                         Divider().overlay(AuroraColor.hairline)
 
-                        NavigationLink {
-                            AiTavernView()
+                        Button {
+                            activeDestination = .aiTavern
                         } label: {
                             settingRow(
                                 icon: "sparkles",
@@ -326,8 +337,8 @@ public struct PersonalScreen: View {
 
                         Divider().overlay(AuroraColor.hairline)
 
-                        NavigationLink {
-                            BackupSyncView()
+                        Button {
+                            activeDestination = .backupSync
                         } label: {
                             settingRow(
                                 icon: "lock.icloud",
@@ -341,8 +352,8 @@ public struct PersonalScreen: View {
 
                         Divider().overlay(AuroraColor.hairline)
 
-                        NavigationLink {
-                            WatchlistScreen(onPlayVideo: onPlayVideo)
+                        Button {
+                            activeDestination = .watchlist
                         } label: {
                             settingRow(
                                 icon: "bookmark",
@@ -367,10 +378,11 @@ public struct PersonalScreen: View {
                             .allowsHitTesting(false)
 
                             AirPlayRoutePicker(tint: .clear)
-                                .frame(maxWidth: .infinity, minHeight: AuroraMetrics.minTouchTarget)
+                                .frame(maxWidth: .infinity, minHeight: AuroraMetrics.minTouchTarget, maxHeight: AuroraMetrics.minTouchTarget)
                                 .opacity(0.02)
                                 .accessibilityLabel("settings.airplay_title".localized)
                         }
+                        .clipped()
                         .hoverEffect(.highlight)
 
                         Divider().overlay(AuroraColor.hairline)
@@ -445,8 +457,8 @@ public struct PersonalScreen: View {
 
                         Divider().overlay(AuroraColor.hairline)
 
-                        NavigationLink {
-                            OfflineDownloadsScreen(onPlayVideo: onPlayVideo)
+                        Button {
+                            activeDestination = .offlineDownloads
                         } label: {
                             settingRow(
                                 icon: "arrow.down.circle",
@@ -511,11 +523,28 @@ public struct PersonalScreen: View {
             }
         }
         .navigationTitle("library.title".localized)
-        .navigationDestination(isPresented: $pushWatchlistFromCommand) {
-            WatchlistScreen(onPlayVideo: onPlayVideo)
+        .navigationDestination(item: $activeDestination) { dest in
+            switch dest {
+            case .pluginManager:
+                PluginManagerView()
+            case .contentFilter:
+                ContentFilterView()
+            case .discoveryPlaza:
+                DiscoveryPlazaView()
+            case .subscriptions:
+                SubscriptionCenterView()
+            case .aiTavern:
+                AiTavernView()
+            case .backupSync:
+                BackupSyncView()
+            case .watchlist:
+                WatchlistScreen(onPlayVideo: onPlayVideo)
+            case .offlineDownloads:
+                OfflineDownloadsScreen(onPlayVideo: onPlayVideo)
+            }
         }
         .onChange(of: coordinator.openWatchlistTrigger) { _, _ in
-            pushWatchlistFromCommand = true
+            activeDestination = .watchlist
         }
         .onAppear {
             let args = CommandLine.arguments
