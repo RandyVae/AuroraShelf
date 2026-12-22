@@ -11,13 +11,14 @@
   }
   function parseCatalogHtml(html) {
     const doc = Aurora.html.parse(html);
-    const links = doc.querySelectorAll("a[href^='/character/']");
+    const links = doc.querySelectorAll("a[href*='character/']");
     const items = [];
     const seen = new Set();
     for (let i = 0; i < links.length; i++) {
       const a = links[i];
       const href = a.getAttribute("href") || "";
-      const m = /^\/character\/([^/?#]+)\/([^/?#]+)/.exec(href);
+      const norm = href.replace(/^https?:\/\/[^/]+/i, "").replace(/^\.+/, "");
+      const m = /^\/character\/([^/?#]+)\/([^/?#]+)/.exec(norm);
       if (!m) continue;
       const author = m[1];
       const slug = m[2];
@@ -42,7 +43,7 @@
   const def = {
     key: "character_tavern",
     name: "Character Tavern",
-    version: "1.1.0",
+    version: "1.2.0",
     minAppVersion: "2.20.0",
     type: "tavern",
     category: "tavern",

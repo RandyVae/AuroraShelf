@@ -3,10 +3,30 @@
   const API = "https://api.mangadex.org";
   const UPLOADS = "https://uploads.mangadex.org";
   const REQ_HEADERS = { "User-Agent": "Netgrey/2.21" };
+  function pickTitle(attrs, fallbackId) {
+    const titles = (attrs && attrs.title) || {};
+    const alts = Array.isArray(attrs && attrs.altTitles) ? attrs.altTitles : [];
+    const findAlt = function (keys) {
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        for (let j = 0; j < alts.length; j++) {
+          const entry = alts[j];
+          if (entry && entry[k]) return String(entry[k]);
+        }
+      }
+      return "";
+    };
+    const zh = titles["zh-hk"] || titles.zh || titles["zh-hans"] || findAlt(["zh-hk", "zh", "zh-hans"]);
+    if (zh) return String(zh);
+    const fallback = titles.en || titles.ja || titles["ja-ro"] || titles["ko-ro"] || findAlt(["en", "ja", "ja-ro", "ko-ro"]);
+    if (fallback) return String(fallback);
+    const vals = Object.values(titles).filter(Boolean);
+    if (vals.length) return String(vals[0]);
+    return String(fallbackId);
+  }
   function mapManga(m) {
     const attrs = m.attributes || {};
-    const titles = attrs.title || {};
-    const title = titles["zh-hk"] || titles.zh || titles.en || titles.ja || m.id;
+    const title = pickTitle(attrs, m.id);
     const rels = Array.isArray(m.relationships) ? m.relationships : [];
     const coverRel = rels.find(function (r) { return r.type === "cover_art" && r.attributes && r.attributes.fileName; });
     const cover = coverRel ? (UPLOADS + "/covers/" + m.id + "/" + coverRel.attributes.fileName + ".256.jpg") : "";
@@ -16,7 +36,7 @@
   const def = {
     key: "mangadex_org",
     name: "MangaDex",
-    version: "1.1.0",
+    version: "1.2.0",
     minAppVersion: "2.20.0",
     type: "comic",
     category: "mainstream",
