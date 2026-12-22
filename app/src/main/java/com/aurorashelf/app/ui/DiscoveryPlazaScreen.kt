@@ -5,6 +5,7 @@
 
 package com.aurorashelf.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,15 @@ internal fun DiscoveryPlazaPage(
 
     val filteredPlugins = remember(contentPlugins, selectedType) {
         if (selectedType == "all") contentPlugins else contentPlugins.filter { it.type == selectedType }
+    }
+
+    BackHandler(enabled = activeItem != null) {
+        activeItem = null
+    }
+    BackHandler(enabled = activeItem == null && selectedPlugin != null) {
+        selectedPlugin = null
+        items = emptyList()
+        statusMsg = null
     }
 
     activeItem?.let { (plugin, row) ->

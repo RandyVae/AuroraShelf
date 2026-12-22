@@ -84,6 +84,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -91,6 +93,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -140,6 +143,8 @@ import com.aurorashelf.app.ui.theme.AuroraMotion
 import com.aurorashelf.app.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal val LocalWindowLayout = compositionLocalOf { WindowLayout.calculate(393f, 690f, false) }
@@ -1341,6 +1346,8 @@ internal fun PredictiveBackContainer(
     enabled: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onProgressChange: (Float) -> Unit = {},
+    keepTransformOnCommit: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val progress = remember { Animatable(0f) }
@@ -1350,6 +1357,21 @@ internal fun PredictiveBackContainer(
     val shiftPx = with(density) { 36.dp.toPx() }
     val reduceMotion = LocalReduceMotion.current
     val settleSpec = AuroraMotion.fastSpatial<Float>()
+    val settleScope = rememberCoroutineScope()
+
+    LaunchedEffect(enabled, keepTransformOnCommit) {
+        if (!enabled && !keepTransformOnCommit && (progress.value != 0f || touchDeltaY != 0f)) {
+            touchDeltaY = 0f
+            onProgressChange(0f)
+            progress.snapTo(0f)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onProgressChange(0f)
+        }
+    }
 
     PredictiveBackHandler(enabled = enabled) { backEvents ->
         var initialY: Float? = null
@@ -1358,15 +1380,34 @@ internal fun PredictiveBackContainer(
                 val startY = initialY ?: event.touchY.also { initialY = it }
                 swipeEdge = event.swipeEdge
                 touchDeltaY = ((event.touchY - startY) * 0.10f).coerceIn(-shiftPx, shiftPx)
-                progress.snapTo(event.progress.coerceIn(0f, 1f))
+                val clamped = event.progress.coerceIn(0f, 1f)
+                progress.snapTo(clamped)
+                onProgressChange(clamped)
+            }
+            onProgressChange(0f)
+            if (!keepTransformOnCommit) {
+                touchDeltaY = 0f
+                progress.snapTo(0f)
+            } else {
+                // Self-healing watchdog: allow exit animation to unmount this destination cleanly;
+                // if still mounted for any reason, smoothly return to scale=1f / translation=0f.
+                settleScope.launch {
+                    delay(320)
+                    touchDeltaY = 0f
+                    progress.animateTo(0f, animationSpec = settleSpec)
+                }
             }
             onBack()
-        } catch (_: CancellationException) {
-            progress.animateTo(
-                targetValue = 0f,
-                animationSpec = settleSpec,
-            )
+        } catch (e: CancellationException) {
             touchDeltaY = 0f
+            onProgressChange(0f)
+            settleScope.launch {
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = settleSpec,
+                )
+            }
+            throw e
         }
     }
 
@@ -1375,7 +1416,7 @@ internal fun PredictiveBackContainer(
             .fillMaxSize()
             .graphicsLayer {
                 val p = progress.value
-                if (p > 0f) {
+                if (p > 0.001f) {
                     if (reduceMotion) {
                         alpha = lerp(1f, 0.85f, p)
                     } else {
@@ -1388,6 +1429,13 @@ internal fun PredictiveBackContainer(
                         shape = RoundedCornerShape((28f * p).dp)
                         clip = true
                     }
+                } else {
+                    alpha = 1f
+                    scaleX = 1f
+                    scaleY = 1f
+                    translationX = 0f
+                    translationY = 0f
+                    clip = false
                 }
             },
     ) {

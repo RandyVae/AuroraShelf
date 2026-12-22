@@ -9,8 +9,49 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class Android17ExpressiveComplianceTest {
+
+    @Test
+    fun predictiveBackNeverWrapsPersistentOverviewOrPullToRefreshFeeds() {
+        val uiRoot = listOf(
+            File("src/main/java/com/aurorashelf/app/ui"),
+            File("app/src/main/java/com/aurorashelf/app/ui"),
+        ).first { it.isDirectory }
+
+        val personalSource = File(uiRoot, "PersonalScreen.kt").readText()
+        assertFalse(
+            "PersonalScreen must not wrap AnimatedContent inside PredictiveBackContainer",
+            Regex("""PredictiveBackContainer\([^)]*\)\s*\{\s*AnimatedContent""").containsMatchIn(personalSource),
+        )
+        assertFalse(
+            "PersonalScreen must not place Overview inside PredictiveBackContainer",
+            Regex("""PredictiveBackContainer[\s\S]{0,200}renderOverview\(\)""").containsMatchIn(personalSource),
+        )
+        assertFalse(
+            "SettingsScreen must not place SettingsOverview inside PredictiveBackContainer",
+            Regex("""PredictiveBackContainer[\s\S]{0,200}renderSettingsOverview\(\)""").containsMatchIn(personalSource),
+        )
+
+        listOf("LiveScreen.kt", "ForumScreen.kt", "ComicScreen.kt").forEach { fileName ->
+            val text = File(uiRoot, fileName).readText()
+            assertFalse(
+                "$fileName must not wrap AuroraPullToRefreshBox inside PredictiveBackContainer",
+                Regex("""PredictiveBackContainer\([^)]*\)\s*\{\s*AuroraPullToRefreshBox""").containsMatchIn(text),
+            )
+        }
+
+        val appComponents = File(uiRoot, "AppComponents.kt").readText()
+        assertTrue(
+            "PredictiveBackContainer must settle cancellation on a composition-scoped coroutine",
+            appComponents.contains("settleScope.launch"),
+        )
+        assertTrue(
+            "PredictiveBackContainer must reset progress on commit when keepTransformOnCommit is false",
+            appComponents.contains("if (!keepTransformOnCommit)"),
+        )
+    }
 
     @Test
     fun localNetworkPermissionGatingMatchesAndroid17Api37() {

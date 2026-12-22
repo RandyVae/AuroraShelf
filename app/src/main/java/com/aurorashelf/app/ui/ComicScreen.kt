@@ -6,6 +6,7 @@
 
 package com.aurorashelf.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -186,7 +187,7 @@ internal fun ComicScreen(
         ) { screen ->
             when (screen) {
                 "reader" -> state.reader?.let {
-                    PredictiveBackContainer(enabled = true, onBack = onCloseReader) {
+                    PredictiveBackContainer(enabled = true, onBack = onCloseReader, keepTransformOnCommit = true) {
                         ComicReader(
                             state = state,
                             onBack = onCloseReader,
@@ -199,7 +200,7 @@ internal fun ComicScreen(
                     }
                 }
                 "details" -> state.details?.let {
-                    PredictiveBackContainer(enabled = true, onBack = onCloseDetails) {
+                    PredictiveBackContainer(enabled = true, onBack = onCloseDetails, keepTransformOnCommit = true) {
                         ComicDetailsScreen(
                             details = it,
                             onBack = onCloseDetails,
@@ -367,18 +368,15 @@ private fun ComicLibrary(
     }
 
     val bottomInset = LocalDockHeight.current + 24.dp
-    PredictiveBackContainer(
-        enabled = isSearchOpen,
-        onBack = { isSearchOpen = false },
+    BackHandler(enabled = isSearchOpen) { isSearchOpen = false }
+    AuroraPullToRefreshBox(
+        isRefreshing = state.isLoading && state.comics.isNotEmpty(),
+        onRefresh = onRefresh,
+        indicatorPaddingTop = 132.dp,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        AuroraPullToRefreshBox(
-            isRefreshing = state.isLoading && state.comics.isNotEmpty(),
-            onRefresh = onRefresh,
-            indicatorPaddingTop = 132.dp,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-        ) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = scaledAdaptiveMinSize(154.dp, fontScale)),
                 state = gridState,
@@ -594,7 +592,6 @@ private fun ComicLibrary(
                 }
             }
         }
-    }
 }
 
 @Composable

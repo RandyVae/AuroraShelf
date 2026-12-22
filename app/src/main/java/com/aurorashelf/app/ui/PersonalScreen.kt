@@ -85,6 +85,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -99,6 +100,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -188,73 +190,115 @@ internal fun PersonalScreen(
 ) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         val personalRouteTransition = AuroraMotion.expressiveFadeThrough()
-        PredictiveBackContainer(
-            enabled = route != PersonalRoute.OVERVIEW,
-            onBack = { onRoute(PersonalRoute.OVERVIEW) },
-        ) {
+        var outerBackProgress by remember { mutableFloatStateOf(0f) }
+        val renderOverview: @Composable () -> Unit = {
+            PersonalOverview(
+                favoriteCount = favorites.size,
+                historyCount = history.size,
+                currentSource = ContentSourceCatalog.find(currentUrl)?.name ?: "自定义视频源",
+                favorites = favorites,
+                history = history,
+                onVideo = onVideo,
+                onFavorites = { onRoute(PersonalRoute.FAVORITES) },
+                onHistory = { onRoute(PersonalRoute.HISTORY) },
+                onSettings = { onRoute(PersonalRoute.SETTINGS) },
+                onOpenGame = onOpenGame,
+                onAccount = onAccount,
+            )
+        }
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (route != PersonalRoute.OVERVIEW && outerBackProgress > 0.001f) {
+                Box(modifier = Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                    renderOverview()
+                }
+            }
             AnimatedContent(
                 targetState = route,
                 transitionSpec = { personalRouteTransition },
                 label = "personal-route",
             ) { currentRoute ->
                 when (currentRoute) {
-                    PersonalRoute.OVERVIEW -> PersonalOverview(
-                        favoriteCount = favorites.size,
-                        historyCount = history.size,
-                        currentSource = ContentSourceCatalog.find(currentUrl)?.name ?: "自定义视频源",
-                        favorites = favorites,
-                        history = history,
-                        onVideo = onVideo,
-                        onFavorites = { onRoute(PersonalRoute.FAVORITES) },
-                        onHistory = { onRoute(PersonalRoute.HISTORY) },
-                        onSettings = { onRoute(PersonalRoute.SETTINGS) },
-                        onOpenGame = onOpenGame,
-                        onAccount = onAccount,
-                    )
-                    PersonalRoute.FAVORITES -> LibraryScreen(
-                        title = "我的收藏",
-                        emptyMessage = "收藏的视频会出现在这里",
-                        emptyActionLabel = "去首页看看",
-                        onEmptyAction = onBrowseHome,
-                        videos = favorites,
-                        onVideo = onVideo,
-                        onFavorite = onFavorite,
-                        favoriteIds = favoriteIds,
+                    PersonalRoute.OVERVIEW -> renderOverview()
+                    PersonalRoute.FAVORITES -> PredictiveBackContainer(
+                        enabled = route == PersonalRoute.FAVORITES,
                         onBack = { onRoute(PersonalRoute.OVERVIEW) },
-                        testTag = "personal-favorites",
-                        emptyIcon = Icons.Outlined.FavoriteBorder,
-                    )
-                    PersonalRoute.HISTORY -> LibraryScreen(
-                        title = "观看历史",
-                        emptyMessage = "播放过的视频会保留在这里",
-                        emptyActionLabel = "去首页看看",
-                        onEmptyAction = onBrowseHome,
-                        videos = history,
-                        onVideo = onVideo,
-                        onFavorite = onFavorite,
-                        favoriteIds = favoriteIds,
+                        onProgressChange = { outerBackProgress = it },
+                        keepTransformOnCommit = true,
+                    ) {
+                        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                            LibraryScreen(
+                                title = "我的收藏",
+                                emptyMessage = "收藏的视频会出现在这里",
+                                emptyActionLabel = "去首页看看",
+                                onEmptyAction = onBrowseHome,
+                                videos = favorites,
+                                onVideo = onVideo,
+                                onFavorite = onFavorite,
+                                favoriteIds = favoriteIds,
+                                onBack = { onRoute(PersonalRoute.OVERVIEW) },
+                                testTag = "personal-favorites",
+                                emptyIcon = Icons.Outlined.FavoriteBorder,
+                            )
+                        }
+                    }
+                    PersonalRoute.HISTORY -> PredictiveBackContainer(
+                        enabled = route == PersonalRoute.HISTORY,
                         onBack = { onRoute(PersonalRoute.OVERVIEW) },
-                        testTag = "personal-history",
-                        emptyIcon = Icons.Default.History,
-                    )
-                    PersonalRoute.SETTINGS -> SettingsScreen(
-                        currentUrl = currentUrl,
-                        comicSources = comicSources,
-                        selectedComicSourceId = selectedComicSourceId,
-                        selectedLiveSourceId = selectedLiveSourceId,
-                        comicDownloadedChapters = comicDownloadedChapters,
-                        onSave = onSave,
-                        onComicSource = onComicSource,
-                        onLiveSource = onLiveSource,
-                        onOpenCached = onOpenCached,
-                        onOpenComicDownload = onOpenComicDownload,
-                        onRemoveComicDownload = onRemoveComicDownload,
-                        onRetryComicDownload = onRetryComicDownload,
-                        onClearComicDownloads = onClearComicDownloads,
-                        onBrowseHome = onBrowseHome,
+                        onProgressChange = { outerBackProgress = it },
+                        keepTransformOnCommit = true,
+                    ) {
+                        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                            LibraryScreen(
+                                title = "观看历史",
+                                emptyMessage = "播放过的视频会保留在这里",
+                                emptyActionLabel = "去首页看看",
+                                onEmptyAction = onBrowseHome,
+                                videos = history,
+                                onVideo = onVideo,
+                                onFavorite = onFavorite,
+                                favoriteIds = favoriteIds,
+                                onBack = { onRoute(PersonalRoute.OVERVIEW) },
+                                testTag = "personal-history",
+                                emptyIcon = Icons.Default.History,
+                            )
+                        }
+                    }
+                    PersonalRoute.SETTINGS -> PredictiveBackContainer(
+                        enabled = route == PersonalRoute.SETTINGS,
                         onBack = { onRoute(PersonalRoute.OVERVIEW) },
-                    )
-                    PersonalRoute.ACCOUNT -> AccountScreen(onBack = { onRoute(PersonalRoute.OVERVIEW) })
+                        onProgressChange = { outerBackProgress = it },
+                        keepTransformOnCommit = true,
+                    ) {
+                        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                            SettingsScreen(
+                                currentUrl = currentUrl,
+                                comicSources = comicSources,
+                                selectedComicSourceId = selectedComicSourceId,
+                                selectedLiveSourceId = selectedLiveSourceId,
+                                comicDownloadedChapters = comicDownloadedChapters,
+                                onSave = onSave,
+                                onComicSource = onComicSource,
+                                onLiveSource = onLiveSource,
+                                onOpenCached = onOpenCached,
+                                onOpenComicDownload = onOpenComicDownload,
+                                onRemoveComicDownload = onRemoveComicDownload,
+                                onRetryComicDownload = onRetryComicDownload,
+                                onClearComicDownloads = onClearComicDownloads,
+                                onBrowseHome = onBrowseHome,
+                                onBack = { onRoute(PersonalRoute.OVERVIEW) },
+                            )
+                        }
+                    }
+                    PersonalRoute.ACCOUNT -> PredictiveBackContainer(
+                        enabled = route == PersonalRoute.ACCOUNT,
+                        onBack = { onRoute(PersonalRoute.OVERVIEW) },
+                        onProgressChange = { outerBackProgress = it },
+                        keepTransformOnCommit = true,
+                    ) {
+                        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                            AccountScreen(onBack = { onRoute(PersonalRoute.OVERVIEW) })
+                        }
+                    }
                 }
             }
         }
@@ -649,6 +693,48 @@ private fun SettingsScreen(
         }
     }
 
+    val renderSettingsOverview: @Composable () -> Unit = {
+        SettingsOverview(
+            selectedSource = ContentSourceCatalog.find(currentUrl),
+            selectedComicSource = comicSources.find { it.id == selectedComicSourceId },
+            selectedLiveSource = LiveSourceCatalog.find(selectedLiveSourceId),
+            completedCount = completedCount,
+            downloadedBytes = downloadedBytes,
+            completedComicCount = completedComicCount,
+            comicDownloadedBytes = comicDownloadedBytes,
+            totalActiveCount = totalActiveCount,
+            combinedActiveProgress = combinedActiveProgress,
+            themeMode = themeMode,
+            onThemeModeChange = { nextMode -> preferences.themeMode = nextMode },
+            videoPreloadEnabled = videoPreloadEnabled,
+            onVideoPreloadChange = { enabled ->
+                videoPreloadEnabled = enabled
+                preferences.videoPreloadEnabled = enabled
+            },
+            introAnimationEnabled = introAnimationEnabled,
+            onIntroAnimationChange = { enabled ->
+                introAnimationEnabled = enabled
+                preferences.introAnimationEnabled = enabled
+            },
+            introSoundEnabled = introSoundEnabled,
+            onIntroSoundChange = { enabled ->
+                introSoundEnabled = enabled
+                preferences.introSoundEnabled = enabled
+            },
+            onBack = onBack,
+            onVideoSources = { route = SettingsRoute.VIDEO_SOURCES },
+            onComicSources = { route = SettingsRoute.COMIC_SOURCES },
+            onLiveSources = { route = SettingsRoute.LIVE_SOURCES },
+            onPluginManager = { route = SettingsRoute.PLUGIN_MANAGER },
+            onDiscoveryPlaza = { route = SettingsRoute.DISCOVERY_PLAZA },
+            onSubscriptions = { route = SettingsRoute.SUBSCRIPTIONS },
+            onAiTavern = { route = SettingsRoute.AI_TAVERN },
+            onBackupSync = { route = SettingsRoute.BACKUP_SYNC },
+            onContentFilter = { route = SettingsRoute.CONTENT_FILTER },
+            onOfflineCache = { route = SettingsRoute.OFFLINE_CACHE },
+        )
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize(),
@@ -658,45 +744,7 @@ private fun SettingsScreen(
             if (isTwoPane) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.weight(0.44f).fillMaxHeight()) {
-                        SettingsOverview(
-                            selectedSource = ContentSourceCatalog.find(currentUrl),
-                            selectedComicSource = comicSources.find { it.id == selectedComicSourceId },
-                            selectedLiveSource = LiveSourceCatalog.find(selectedLiveSourceId),
-                            completedCount = completedCount,
-                            downloadedBytes = downloadedBytes,
-                            completedComicCount = completedComicCount,
-                            comicDownloadedBytes = comicDownloadedBytes,
-                            totalActiveCount = totalActiveCount,
-                            combinedActiveProgress = combinedActiveProgress,
-                            themeMode = themeMode,
-                            onThemeModeChange = { nextMode -> preferences.themeMode = nextMode },
-                            videoPreloadEnabled = videoPreloadEnabled,
-                            onVideoPreloadChange = { enabled ->
-                                videoPreloadEnabled = enabled
-                                preferences.videoPreloadEnabled = enabled
-                            },
-                            introAnimationEnabled = introAnimationEnabled,
-                            onIntroAnimationChange = { enabled ->
-                                introAnimationEnabled = enabled
-                                preferences.introAnimationEnabled = enabled
-                            },
-                            introSoundEnabled = introSoundEnabled,
-                            onIntroSoundChange = { enabled ->
-                                introSoundEnabled = enabled
-                                preferences.introSoundEnabled = enabled
-                            },
-                            onBack = onBack,
-                            onVideoSources = { route = SettingsRoute.VIDEO_SOURCES },
-                            onComicSources = { route = SettingsRoute.COMIC_SOURCES },
-                            onLiveSources = { route = SettingsRoute.LIVE_SOURCES },
-                            onPluginManager = { route = SettingsRoute.PLUGIN_MANAGER },
-                            onDiscoveryPlaza = { route = SettingsRoute.DISCOVERY_PLAZA },
-                            onSubscriptions = { route = SettingsRoute.SUBSCRIPTIONS },
-                            onAiTavern = { route = SettingsRoute.AI_TAVERN },
-                            onBackupSync = { route = SettingsRoute.BACKUP_SYNC },
-                            onContentFilter = { route = SettingsRoute.CONTENT_FILTER },
-                            onOfflineCache = { route = SettingsRoute.OFFLINE_CACHE },
-                        )
+                        renderSettingsOverview()
                     }
                     Box(
                         modifier = Modifier
@@ -717,57 +765,34 @@ private fun SettingsScreen(
                 }
             } else {
                 val settingsRouteTransition = AuroraMotion.expressiveFadeThrough()
-                PredictiveBackContainer(
-                    enabled = route != SettingsRoute.OVERVIEW,
-                    onBack = { route = SettingsRoute.OVERVIEW },
-                ) {
+                var innerBackProgress by remember { mutableFloatStateOf(0f) }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (route != SettingsRoute.OVERVIEW && innerBackProgress > 0.001f) {
+                        Box(modifier = Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                            renderSettingsOverview()
+                        }
+                    }
                     AnimatedContent(
                         targetState = route,
                         transitionSpec = { settingsRouteTransition },
                         label = "settings-route",
                     ) { currentRoute ->
                         if (currentRoute == SettingsRoute.OVERVIEW) {
-                            SettingsOverview(
-                                selectedSource = ContentSourceCatalog.find(currentUrl),
-                                selectedComicSource = comicSources.find { it.id == selectedComicSourceId },
-                                selectedLiveSource = LiveSourceCatalog.find(selectedLiveSourceId),
-                                completedCount = completedCount,
-                                downloadedBytes = downloadedBytes,
-                                completedComicCount = completedComicCount,
-                                comicDownloadedBytes = comicDownloadedBytes,
-                                totalActiveCount = totalActiveCount,
-                                combinedActiveProgress = combinedActiveProgress,
-                                themeMode = themeMode,
-                                onThemeModeChange = { nextMode -> preferences.themeMode = nextMode },
-                                videoPreloadEnabled = videoPreloadEnabled,
-                                onVideoPreloadChange = { enabled ->
-                                    videoPreloadEnabled = enabled
-                                    preferences.videoPreloadEnabled = enabled
-                                },
-                                introAnimationEnabled = introAnimationEnabled,
-                                onIntroAnimationChange = { enabled ->
-                                    introAnimationEnabled = enabled
-                                    preferences.introAnimationEnabled = enabled
-                                },
-                                introSoundEnabled = introSoundEnabled,
-                                onIntroSoundChange = { enabled ->
-                                    introSoundEnabled = enabled
-                                    preferences.introSoundEnabled = enabled
-                                },
-                                onBack = onBack,
-                                onVideoSources = { route = SettingsRoute.VIDEO_SOURCES },
-                                onComicSources = { route = SettingsRoute.COMIC_SOURCES },
-                                onLiveSources = { route = SettingsRoute.LIVE_SOURCES },
-                                onPluginManager = { route = SettingsRoute.PLUGIN_MANAGER },
-                                onDiscoveryPlaza = { route = SettingsRoute.DISCOVERY_PLAZA },
-                                onSubscriptions = { route = SettingsRoute.SUBSCRIPTIONS },
-                                onAiTavern = { route = SettingsRoute.AI_TAVERN },
-                                onBackupSync = { route = SettingsRoute.BACKUP_SYNC },
-                                onContentFilter = { route = SettingsRoute.CONTENT_FILTER },
-                                onOfflineCache = { route = SettingsRoute.OFFLINE_CACHE },
-                            )
+                            renderSettingsOverview()
                         } else {
-                            renderDetailRoute(currentRoute, true)
+                            PredictiveBackContainer(
+                                enabled = route == currentRoute,
+                                onBack = { route = SettingsRoute.OVERVIEW },
+                                onProgressChange = { innerBackProgress = it },
+                                keepTransformOnCommit = true,
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.background,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    renderDetailRoute(currentRoute, true)
+                                }
+                            }
                         }
                     }
                 }
@@ -1306,6 +1331,7 @@ internal fun SettingsSubpageScaffold(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         Box(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {

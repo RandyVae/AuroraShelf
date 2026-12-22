@@ -320,18 +320,15 @@ private fun LiveFeed(
         }
     }
 
-    PredictiveBackContainer(
-        enabled = state.isSearchOpen,
-        onBack = onCloseSearch,
+    BackHandler(enabled = state.isSearchOpen, onBack = onCloseSearch)
+    AuroraPullToRefreshBox(
+        isRefreshing = state.isLoading && state.items.isNotEmpty(),
+        onRefresh = onRefresh,
+        indicatorPaddingTop = emptyHeaderClearanceDp,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        AuroraPullToRefreshBox(
-            isRefreshing = state.isLoading && state.items.isNotEmpty(),
-            onRefresh = onRefresh,
-            indicatorPaddingTop = emptyHeaderClearanceDp,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-        ) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = scaledAdaptiveMinSize(164.dp, fontScale)),
                 state = gridState,
@@ -574,7 +571,6 @@ private fun LiveFeed(
                 }
             }
         }
-    }
 }
 
 @Composable

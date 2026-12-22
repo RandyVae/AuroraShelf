@@ -13,6 +13,7 @@ import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -398,6 +399,10 @@ internal fun AiTavernPage(
     fun reloadCards() {
         val arr = runCatching { JSONArray(AuroraCoreManager.listTavernCardsJson()) }.getOrDefault(JSONArray())
         cards = List(arr.length()) { idx -> arr.optJSONObject(idx) ?: JSONObject() }
+    }
+
+    BackHandler(enabled = activeCard != null) {
+        activeCard = null
     }
 
     LaunchedEffect(Unit) { reloadCards() }

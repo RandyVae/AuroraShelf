@@ -276,16 +276,13 @@ private fun ForumFeedPane(
         if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() + 8.dp } else 115.dp
     }
 
-    PredictiveBackContainer(
-        enabled = state.isSearchOpen,
-        onBack = onCloseSearch,
+    BackHandler(enabled = state.isSearchOpen, onBack = onCloseSearch)
+    AuroraPullToRefreshBox(
+        isRefreshing = state.isLoading && state.posts.isNotEmpty(),
+        onRefresh = onRefresh,
+        indicatorPaddingTop = headerSpacerHeight,
+        modifier = Modifier.fillMaxSize(),
     ) {
-        AuroraPullToRefreshBox(
-            isRefreshing = state.isLoading && state.posts.isNotEmpty(),
-            onRefresh = onRefresh,
-            indicatorPaddingTop = headerSpacerHeight,
-            modifier = Modifier.fillMaxSize(),
-        ) {
             LazyColumn(
                 state = listState,
                 flingBehavior = ScrollableDefaults.flingBehavior(),
@@ -518,7 +515,6 @@ private fun ForumFeedPane(
                 }
             }
         }
-    }
 }
 
 @Composable

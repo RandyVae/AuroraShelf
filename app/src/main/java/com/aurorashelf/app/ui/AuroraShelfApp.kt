@@ -606,6 +606,7 @@ fun AuroraShelfApp(
                         PredictiveBackContainer(
                             enabled = state.isSearchOpen && state.selectedVideo == null,
                             onBack = { viewModel.setSearchOpen(false) },
+                            keepTransformOnCommit = true,
                         ) {
                             SearchScreen(
                                 query = state.query,
@@ -653,6 +654,7 @@ fun AuroraShelfApp(
                                 PredictiveBackContainer(
                                     enabled = !isPlayerFullscreen && !isInPipMode,
                                     onBack = handleCloseVideo,
+                                    keepTransformOnCommit = true,
                                 ) {
                                     PlayerScreen(
                                         video = video,
