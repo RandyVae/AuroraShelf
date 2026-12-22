@@ -92,6 +92,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SubtitlesOff
 import androidx.compose.material.icons.filled.Visibility
@@ -158,6 +160,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -1552,6 +1555,7 @@ private fun NativeLivePlayer(
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
     var reloadAttempt by remember(hlsUrl) { mutableIntStateOf(0) }
     var readySinceEpochMs by remember(hlsUrl, reloadAttempt) { mutableStateOf<Long?>(null) }
+    val recState by com.aurorashelf.app.data.playback.LiveHlsRecorder.state.collectAsStateWithLifecycle()
 
     val player = remember(hlsUrl, reloadAttempt) {
         val loadControl = DefaultLoadControl.Builder()
@@ -1946,6 +1950,29 @@ private fun NativeLivePlayer(
                         }
                     }
                     Spacer(Modifier.weight(1f))
+                    if (hlsUrl.startsWith("https://", ignoreCase = true)) {
+                        IconButton(onClick = {
+                            AuroraHaptics.tap(haptic)
+                            if (recState.isRecording) {
+                                com.aurorashelf.app.data.playback.LiveHlsRecorder.stop()
+                                feedbackMessage = "直播录制已停止"
+                            } else {
+                                com.aurorashelf.app.data.playback.LiveHlsRecorder.start(
+                                    context = context,
+                                    title = item.username.ifBlank { item.id },
+                                    playlistUrl = hlsUrl,
+                                    headers = if (referer.isNotBlank()) mapOf("Referer" to referer) else emptyMap(),
+                                )
+                                feedbackMessage = "已开始分段录制直播流"
+                            }
+                        }) {
+                            Icon(
+                                if (recState.isRecording) Icons.Default.Stop else Icons.Default.FiberManualRecord,
+                                contentDescription = if (recState.isRecording) "停止录制" else "录制直播",
+                                tint = if (recState.isRecording) Color(0xFFFF453A) else Color.White,
+                            )
+                        }
+                    }
                     IconButton(onClick = {
                         AuroraHaptics.tap(haptic)
                         onFullscreenChange(!isFullscreen)

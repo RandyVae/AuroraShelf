@@ -279,6 +279,55 @@
   if (typeof globalScope.URL !== "function") {
     globalScope.URL = PolyfillURL;
   }
+  const B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  function polyfillBtoa(input) {
+    const str = String(input);
+    let out = "";
+    for (let i = 0; i < str.length; i += 3) {
+      const a = str.charCodeAt(i) & 0xff;
+      const b = i + 1 < str.length ? str.charCodeAt(i + 1) & 0xff : 0;
+      const c = i + 2 < str.length ? str.charCodeAt(i + 2) & 0xff : 0;
+      const n = (a << 16) | (b << 8) | c;
+      out += B64_CHARS[(n >> 18) & 63] + B64_CHARS[(n >> 12) & 63] +
+        (i + 1 < str.length ? B64_CHARS[(n >> 6) & 63] : "=") +
+        (i + 2 < str.length ? B64_CHARS[n & 63] : "=");
+    }
+    return out;
+  }
+  function polyfillAtob(input) {
+    const clean = String(input).replace(/[\t\n\f\r ]+/g, "").replace(/=+$/, "");
+    let out = "";
+    for (let i = 0; i < clean.length; i += 4) {
+      const a = B64_CHARS.indexOf(clean[i]);
+      const b = B64_CHARS.indexOf(clean[i + 1]);
+      const c = i + 2 < clean.length ? B64_CHARS.indexOf(clean[i + 2]) : -1;
+      const d = i + 3 < clean.length ? B64_CHARS.indexOf(clean[i + 3]) : -1;
+      if (a < 0 || b < 0) break;
+      out += String.fromCharCode(((a << 2) | (b >> 4)) & 0xff);
+      if (c >= 0) out += String.fromCharCode((((b & 15) << 4) | (c >> 2)) & 0xff);
+      if (d >= 0) out += String.fromCharCode((((c & 3) << 6) | d) & 0xff);
+    }
+    return out;
+  }
+  function b64ToBytes(b64) {
+    const bin = polyfillAtob(b64);
+    const bytes = new Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) & 0xff;
+    return bytes;
+  }
+  function utf8Bytes(str) {
+    const s = unescape(encodeURIComponent(String(str)));
+    const out = new Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i) & 0xff;
+    return out;
+  }
+  function bytesToB64(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i] & 0xff);
+    return polyfillBtoa(bin);
+  }
+  if (typeof globalScope.btoa !== "function") globalScope.btoa = polyfillBtoa;
+  if (typeof globalScope.atob !== "function") globalScope.atob = polyfillAtob;
   const URL = globalScope.URL;
   const URLSearchParams = globalScope.URLSearchParams;
 
@@ -877,6 +926,7 @@
         method: String(o.method || "GET").toUpperCase(),
         headers: o.headers || {},
         body: o.body !== undefined ? String(o.body) : null,
+        bodyBase64: o.bodyBase64 !== undefined ? String(o.bodyBase64) : null,
         timeout: typeof o.timeout === "number" ? o.timeout : 15000,
         followRedirects: o.followRedirects !== false,
         readOnly: o.readOnly === true,
@@ -908,6 +958,38 @@
       post: function (url, opts) { return request(Object.assign({}, opts, { url: url, method: "POST" })); },
       text: async function (url, opts) { return (await ensureOk(await request(Object.assign({}, opts, { url: url })))).body; },
       json: async function (url, opts) { return (await ensureOk(await request(Object.assign({}, opts, { url: url })))).json(); },
+      multipart: async function (url, parts, opts) {
+        const boundary = "----AuroraForm" + Date.now().toString(16);
+        const chunks = [];
+        function pushStr(s) {
+          const b = utf8Bytes(s);
+          for (let j = 0; j < b.length; j++) chunks.push(b[j]);
+        }
+        const list = Array.isArray(parts) ? parts : [];
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          if (!p || !p.name) continue;
+          pushStr("--" + boundary + "\r\n");
+          if (p.base64) {
+            const fname = String(p.filename || "image.jpg").replace(/["\r\n]/g, "_");
+            const ctype = String(p.contentType || "image/jpeg");
+            pushStr("Content-Disposition: form-data; name=\"" + p.name + "\"; filename=\"" + fname + "\"\r\n");
+            pushStr("Content-Type: " + ctype + "\r\n\r\n");
+            const fb = b64ToBytes(p.base64);
+            for (let k = 0; k < fb.length; k++) chunks.push(fb[k]);
+            pushStr("\r\n");
+          } else {
+            pushStr("Content-Disposition: form-data; name=\"" + p.name + "\"\r\n\r\n");
+            pushStr(String(p.value !== undefined ? p.value : "") + "\r\n");
+          }
+        }
+        pushStr("--" + boundary + "--\r\n");
+        const o = Object.assign({ method: "POST", headers: {} }, opts || {});
+        o.headers = Object.assign({ "Content-Type": "multipart/form-data; boundary=" + boundary }, o.headers);
+        o.bodyBase64 = bytesToB64(chunks);
+        o.url = url;
+        return ensureOk(await request(o));
+      },
     };
   }
 

@@ -20,6 +20,8 @@ struct AuroraShelfApp: App {
         Task { @MainActor in
             AuroraCoreManager.shared.start()
         }
+        // 注册 60 分钟后台订阅与追更任务
+        SubscriptionBackgroundCoordinator.shared.register()
         // 启动全平台全面预热系统（涵盖视频、论坛与漫画，实现即点即看）
         GlobalStartupPrefetchEngine.shared.startGlobalWarmup()
         // 启动低功耗遥测引擎（仅统计使用时长与各板块停留，非阻塞后台上报）

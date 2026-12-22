@@ -46,14 +46,18 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -116,8 +120,10 @@ import com.aurorashelf.app.data.OfflineCacheState
 import com.aurorashelf.app.data.OfflineVideo
 import com.aurorashelf.app.data.SourceAddress
 import com.aurorashelf.app.data.ThemeMode
+import com.aurorashelf.app.data.comic.ComicDownloadManager
 import com.aurorashelf.app.data.comic.ComicDownloadStatus
 import com.aurorashelf.app.data.comic.DownloadedComicChapter
+import com.aurorashelf.app.data.playback.LiveHlsRecorder
 import com.aurorashelf.app.model.ComicSourceInfo
 import com.aurorashelf.app.model.ContentSource
 import com.aurorashelf.app.model.ContentSourceCatalog
@@ -134,6 +140,10 @@ private enum class SettingsRoute {
     COMIC_SOURCES,
     LIVE_SOURCES,
     PLUGIN_MANAGER,
+    DISCOVERY_PLAZA,
+    SUBSCRIPTIONS,
+    AI_TAVERN,
+    BACKUP_SYNC,
     CONTENT_FILTER,
     OFFLINE_CACHE,
 }
@@ -593,6 +603,22 @@ private fun SettingsScreen(
                 onBack = effectiveBack,
                 showBackButton = showBack,
             )
+            SettingsRoute.DISCOVERY_PLAZA -> DiscoveryPlazaPage(
+                onBack = effectiveBack,
+                showBackButton = showBack,
+            )
+            SettingsRoute.SUBSCRIPTIONS -> SubscriptionCenterPage(
+                onBack = effectiveBack,
+                showBackButton = showBack,
+            )
+            SettingsRoute.AI_TAVERN -> AiTavernPage(
+                onBack = effectiveBack,
+                showBackButton = showBack,
+            )
+            SettingsRoute.BACKUP_SYNC -> BackupSyncPage(
+                onBack = effectiveBack,
+                showBackButton = showBack,
+            )
             SettingsRoute.CONTENT_FILTER -> ContentFilterPage(
                 onBack = effectiveBack,
                 showBackButton = showBack,
@@ -664,6 +690,10 @@ private fun SettingsScreen(
                             onComicSources = { route = SettingsRoute.COMIC_SOURCES },
                             onLiveSources = { route = SettingsRoute.LIVE_SOURCES },
                             onPluginManager = { route = SettingsRoute.PLUGIN_MANAGER },
+                            onDiscoveryPlaza = { route = SettingsRoute.DISCOVERY_PLAZA },
+                            onSubscriptions = { route = SettingsRoute.SUBSCRIPTIONS },
+                            onAiTavern = { route = SettingsRoute.AI_TAVERN },
+                            onBackupSync = { route = SettingsRoute.BACKUP_SYNC },
                             onContentFilter = { route = SettingsRoute.CONTENT_FILTER },
                             onOfflineCache = { route = SettingsRoute.OFFLINE_CACHE },
                         )
@@ -729,6 +759,10 @@ private fun SettingsScreen(
                                 onComicSources = { route = SettingsRoute.COMIC_SOURCES },
                                 onLiveSources = { route = SettingsRoute.LIVE_SOURCES },
                                 onPluginManager = { route = SettingsRoute.PLUGIN_MANAGER },
+                                onDiscoveryPlaza = { route = SettingsRoute.DISCOVERY_PLAZA },
+                                onSubscriptions = { route = SettingsRoute.SUBSCRIPTIONS },
+                                onAiTavern = { route = SettingsRoute.AI_TAVERN },
+                                onBackupSync = { route = SettingsRoute.BACKUP_SYNC },
                                 onContentFilter = { route = SettingsRoute.CONTENT_FILTER },
                                 onOfflineCache = { route = SettingsRoute.OFFLINE_CACHE },
                             )
@@ -766,11 +800,16 @@ private fun SettingsOverview(
     onComicSources: () -> Unit,
     onLiveSources: () -> Unit,
     onPluginManager: () -> Unit,
+    onDiscoveryPlaza: () -> Unit,
+    onSubscriptions: () -> Unit,
+    onAiTavern: () -> Unit,
+    onBackupSync: () -> Unit,
     onContentFilter: () -> Unit,
     onOfflineCache: () -> Unit,
 ) {
     val installedPlugins by AuroraCoreManager.plugins.collectAsStateWithLifecycle()
     val pluginUpdates by AuroraCoreManager.updateCount.collectAsStateWithLifecycle()
+    val unreadSubCount = remember(installedPlugins) { AuroraCoreManager.unreadSubscriptionCount() }
     LazyColumn(
         contentPadding = PaddingValues(
             start = 24.dp,
@@ -822,6 +861,40 @@ private fun SettingsOverview(
                     value = if (pluginUpdates > 0) "有 $pluginUpdates 项更新" else "${installedPlugins.size} 个",
                     onClick = onPluginManager,
                     modifier = Modifier.testTag("settings-plugin-manager"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Explore, contentDescription = null) },
+                    title = "全品类发现广场",
+                    supporting = "视频 · 短视频 · 图库 · 资讯 · 音声 · 小说 · 游戏",
+                    value = "${installedPlugins.count { !it.metadataOnly && !it.reverseSearchOnly }} 源",
+                    onClick = onDiscoveryPlaza,
+                    modifier = Modifier.testTag("settings-discovery-plaza"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Notifications, contentDescription = null) },
+                    title = "订阅与追更",
+                    supporting = "60 分钟周期轮询 · 退避去重与追更书架",
+                    value = if (unreadSubCount > 0) "未读 $unreadSubCount" else "管理",
+                    onClick = onSubscriptions,
+                    modifier = Modifier.testTag("settings-subscriptions"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Forum, contentDescription = null) },
+                    title = "AI 酒馆",
+                    supporting = "V2/PNG 角色卡 · 世界书 · OpenAI 兼容对话",
+                    onClick = onAiTavern,
+                    modifier = Modifier.testTag("settings-ai-tavern"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Security, contentDescription = null) },
+                    title = "加密备份与并发",
+                    supporting = "零知识 .ngbak 云端同步与三级下载并发",
+                    onClick = onBackupSync,
+                    modifier = Modifier.testTag("settings-backup-sync"),
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsNavigationRow(
@@ -1451,8 +1524,13 @@ private fun OfflineCachePage(
     onRemoveComic: (String) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableStateOf(OfflineMediaTab.VIDEO) }
     var statusFilter by rememberSaveable { mutableStateOf(OfflineStatusFilter.ALL) }
+    var exportStatusMsg by remember { mutableStateOf<String?>(null) }
+    var recordingsRefreshTick by remember { mutableStateOf(0) }
+    val concurrency = remember { AuroraCoreManager.getDownloadConcurrency() }
+    val liveRecordings = remember(recordingsRefreshTick) { LiveHlsRecorder.listRecordings(context) }
     val totalStorageBytes = downloadedBytes + comicDownloadedBytes
 
     val filteredVideos = remember(cachedVideos, statusFilter) {
@@ -1494,6 +1572,38 @@ private fun OfflineCachePage(
         listTag = "offline-cache-page",
         showBackButton = showBackButton,
     ) {
+        item {
+            SettingsCard {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        "三级下载并发：${concurrency.first} 站 / ${concurrency.second} 任务 / ${concurrency.third} 页",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    exportStatusMsg?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (liveRecordings.isNotEmpty()) {
+                        Text("直播分段录制（${liveRecordings.size} 卷）", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        liveRecordings.take(5).forEach { rec ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    "${rec.name} · ${formatBytes(rec.sizeBytes)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = {
+                                    LiveHlsRecorder.deleteRecording(rec.absolutePath)
+                                    recordingsRefreshTick += 1
+                                }) { Text("删除") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item {
             Card(
                 colors = CardDefaults.cardColors(
@@ -1834,6 +1944,33 @@ private fun OfflineCachePage(
                                 onOpenComic(chapter)
                             }
                         },
+                        onExportCbz = {
+                            val pages = ComicDownloadManager.getInstance(context).getLocalPagePaths(chapter.comicId, chapter.chapterId)
+                            if (pages.isEmpty()) {
+                                exportStatusMsg = "未找到本地章节图片"
+                            } else {
+                                val outFile = java.io.File(context.getExternalFilesDir(null) ?: context.cacheDir, "${chapter.comicTitle}_${chapter.chapterTitle}.cbz".replace(Regex("[/\\\\:*?\"<>|]"), "_"))
+                                val xml = "<ComicInfo><Title>${chapter.chapterTitle}</Title><Series>${chapter.comicTitle}</Series><PageCount>${pages.size}</PageCount></ComicInfo>"
+                                val res = AuroraCoreManager.exportCbz(pages, xml, outFile.absolutePath)
+                                exportStatusMsg = res.fold(
+                                    onSuccess = { "已导出 CBZ：${outFile.name} (${formatBytes(it)})" },
+                                    onFailure = { "CBZ 导出失败：${it.message}" },
+                                )
+                            }
+                        },
+                        onExportPdf = {
+                            val pages = ComicDownloadManager.getInstance(context).getLocalPagePaths(chapter.comicId, chapter.chapterId)
+                            if (pages.isEmpty()) {
+                                exportStatusMsg = "未找到本地章节图片"
+                            } else {
+                                val outFile = java.io.File(context.getExternalFilesDir(null) ?: context.cacheDir, "${chapter.comicTitle}_${chapter.chapterTitle}.pdf".replace(Regex("[/\\\\:*?\"<>|]"), "_"))
+                                val res = AuroraCoreManager.exportPdfFromImages(pages, outFile)
+                                exportStatusMsg = res.fold(
+                                    onSuccess = { "已导出 PDF：${outFile.name} (${formatBytes(it)})" },
+                                    onFailure = { "PDF 导出失败：${it.message}" },
+                                )
+                            }
+                        },
                         onRetry = { onRetryComic(chapter.id) },
                         onRemove = { onRemoveComic(chapter.id) },
                         modifier = Modifier.animateItem(),
@@ -1848,6 +1985,8 @@ private fun OfflineCachePage(
 private fun OfflineComicChapterRow(
     chapter: DownloadedComicChapter,
     onOpen: () -> Unit,
+    onExportCbz: () -> Unit = {},
+    onExportPdf: () -> Unit = {},
     onRetry: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1910,6 +2049,10 @@ private fun OfflineComicChapterRow(
                             .padding(top = 8.dp),
                     )
                 }
+            }
+            if (chapter.status == ComicDownloadStatus.COMPLETED) {
+                TextButton(onClick = onExportCbz, modifier = Modifier.heightIn(min = 48.dp)) { Text("CBZ") }
+                TextButton(onClick = onExportPdf, modifier = Modifier.heightIn(min = 48.dp)) { Text("PDF") }
             }
             if (chapter.status == ComicDownloadStatus.FAILED) {
                 IconButton(onClick = onRetry) {

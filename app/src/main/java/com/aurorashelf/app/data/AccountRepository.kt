@@ -270,6 +270,8 @@ class AccountRepository internal constructor(
             .getOrDefault(AccountState.SignedOut)
     }
 
+    internal fun currentBearerToken(): String? = loadToken()
+
     internal fun loadToken(): String? {
         synchronized(sessionLock) {
             val encrypted = preferences.getString(KEY_TOKEN_ENC, null)

@@ -58,6 +58,7 @@ public enum OfflineStatusFilter: String, CaseIterable, Identifiable {
 public struct OfflineDownloadsScreen: View {
     @ObservedObject private var downloadManager = OfflineDownloadManager.shared
     @ObservedObject private var comicDownloadManager = ComicDownloadManager.shared
+    @ObservedObject private var liveRecorder = LiveHlsRecorder.shared
     @ObservedObject private var locManager = LocalizationManager.shared
     public let showCloseButton: Bool
     public let onPlayVideo: (VideoItem) -> Void
@@ -68,6 +69,8 @@ public struct OfflineDownloadsScreen: View {
     @State private var showingClearAlert = false
     @State private var editMode: EditMode = .inactive
     @State private var selectedItemIDs = Set<String>()
+    @State private var exportMessage: String?
+    @State private var recordingsTick = 0
 
     public init(
         initialTab: OfflineTab = .video,
@@ -532,6 +535,29 @@ public struct OfflineDownloadsScreen: View {
     private var comicDownloadsListView: some View {
         List(selection: $selectedItemIDs) {
             Section {
+                let conc = AuroraCoreManager.shared.getDownloadConcurrency()
+                Text("Concurrency: \(conc.0) sites / \(conc.1) tasks / \(conc.2) pages")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AuroraColor.brandLabel)
+                if let msg = exportMessage {
+                    Text(msg).font(.caption).foregroundStyle(AuroraColor.textSecondary)
+                }
+                let recs = liveRecorder.listRecordings()
+                if !recs.isEmpty {
+                    ForEach(recs.prefix(5)) { rec in
+                        HStack {
+                            Text("\(rec.name) · \(ByteCountFormatter.string(fromByteCount: rec.sizeBytes, countStyle: .file))")
+                                .font(.caption)
+                                .lineLimit(1)
+                            Spacer()
+                            Button("common.delete".localized, role: .destructive) {
+                                liveRecorder.deleteRecording(at: rec.path)
+                                recordingsTick += 1
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
                 HStack {
                     Image(systemName: "book.fill")
                         .foregroundStyle(AuroraColor.brandLabel)
@@ -648,9 +674,18 @@ public struct OfflineDownloadsScreen: View {
             Spacer()
 
             if item.status.isCompleted {
-                Image(systemName: "book.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(AuroraColor.brandLabel)
+                HStack(spacing: 6) {
+                    Button("CBZ") {
+                        exportComicChapter(item, asPdf: false)
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.caption2.weight(.bold))
+                    Button("PDF") {
+                        exportComicChapter(item, asPdf: true)
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.caption2.weight(.bold))
+                }
             } else if case .failed = item.status {
                 Button {
                     comicDownloadManager.retryDownload(id: item.id)
@@ -666,6 +701,42 @@ public struct OfflineDownloadsScreen: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private func exportComicChapter(_ item: DownloadedComicChapter, asPdf: Bool) {
+        let paths = comicDownloadManager.localPagePaths(comicId: item.comicId, chapterId: item.chapterId, sourceId: item.sourceId)
+        guard !paths.isEmpty else {
+            exportMessage = "No local pages found"
+            return
+        }
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let safeName = "\(item.comicTitle)_\(item.chapterTitle)".components(separatedBy: CharacterSet.alphanumerics.inverted).joined(separator: "_")
+        if asPdf {
+            let outURL = docs.appendingPathComponent("\(safeName).pdf")
+            let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 792, height: 1024))
+            do {
+                try renderer.writePDF(to: outURL) { ctx in
+                    for p in paths {
+                        if let img = UIImage(contentsOfFile: p) {
+                            ctx.beginPage(withBounds: CGRect(origin: .zero, size: img.size), pageInfo: [:])
+                            img.draw(in: CGRect(origin: .zero, size: img.size))
+                        }
+                    }
+                }
+                exportMessage = "Exported PDF: \(outURL.lastPathComponent)"
+            } catch {
+                exportMessage = "PDF failed: \(error.localizedDescription)"
+            }
+        } else {
+            let outURL = docs.appendingPathComponent("\(safeName).cbz")
+            let xml = "<ComicInfo><Title>\(item.chapterTitle)</Title><Series>\(item.comicTitle)</Series><PageCount>\(paths.count)</PageCount></ComicInfo>"
+            switch AuroraCoreManager.shared.exportCbz(pagePaths: paths, comicInfoXml: xml, outputPath: outURL.path) {
+            case .success(let bytes):
+                exportMessage = "Exported CBZ: \(outURL.lastPathComponent) (\(bytes / 1024) KB)"
+            case .failure(let err):
+                exportMessage = "CBZ failed: \(err.localizedDescription)"
+            }
+        }
     }
 
     private func openOfflineComic(_ item: DownloadedComicChapter) {

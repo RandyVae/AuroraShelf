@@ -37,6 +37,8 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
         SourceResilienceBootstrap.initialize(this)
         // 初始化 AuroraCore Rust 共享核心（QuickJS 沙盒 / 4 通道插件仓 / 内容屏蔽 / 离线路由）
         AuroraCoreManager.initialize(this)
+        // 注册 60 分钟周期订阅与追更后台检查任务（Android JobScheduler）
+        com.aurorashelf.app.core.SubscriptionSyncJobService.schedule(this)
         // 初始化匿名/实名使用遥测与各板块停留采集器（非阻塞后台上报）
         TelemetryManager.initialize(this)
         // Install the process-wide cover memory/disk cache before any cover request can start.

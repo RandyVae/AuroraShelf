@@ -59,7 +59,14 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>fetch</string>
 	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.aurorashelf.app.subscription-refresh</string>
+	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>用于选择图片进行以图搜图或导入角色卡。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于将您选择的论坛帖子原图保存到系统相册。</string>
 	<key>NSAppTransportSecurity</key>

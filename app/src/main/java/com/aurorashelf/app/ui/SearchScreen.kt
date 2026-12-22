@@ -35,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tag
@@ -119,7 +121,28 @@ internal fun SearchScreen(
     }
     var selectedSectionFilter by rememberSaveable { mutableStateOf("全部") }
     var showSourceExclusionDialog by remember { mutableStateOf(false) }
+    var showReverseSearchDialog by remember { mutableStateOf(false) }
+    var showRankingsDialog by remember { mutableStateOf(false) }
     var verifyTargetSection by remember { mutableStateOf<SiteSearchSectionState?>(null) }
+
+    if (showReverseSearchDialog) {
+        ReverseImageSearchDialog(
+            onDismiss = { showReverseSearchDialog = false },
+            onSearchKeyword = { kw ->
+                onQuery(kw)
+                onSearch()
+            },
+        )
+    }
+    if (showRankingsDialog) {
+        CrossSiteRankingsDialog(
+            onDismiss = { showRankingsDialog = false },
+            onSearchKeyword = { kw ->
+                onQuery(kw)
+                onSearch()
+            },
+        )
+    }
 
     val availableSectionNames = remember(sections) {
         if (sections.isEmpty()) listOf("全部")
@@ -193,6 +216,24 @@ internal fun SearchScreen(
                                     Text(label)
                                 },
                                 leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                            AssistChip(
+                                onClick = {
+                                    AuroraHaptics.tap(haptic)
+                                    showReverseSearchDialog = true
+                                },
+                                label = { Text("以图搜图") },
+                                leadingIcon = { Icon(Icons.Default.ImageSearch, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                            AssistChip(
+                                onClick = {
+                                    AuroraHaptics.tap(haptic)
+                                    showRankingsDialog = true
+                                },
+                                label = { Text("跨站榜单") },
+                                leadingIcon = { Icon(Icons.Default.Leaderboard, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                 modifier = Modifier.heightIn(min = 48.dp),
                             )
                             if (totalBlocked > 0 || revealBlocked) {

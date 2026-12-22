@@ -49,6 +49,8 @@ public struct SearchSheetView: View {
     @State private var isGridView: Bool = false
     @State private var selectedDetailVideo: VideoItem? = nil
     @State private var showSourceExclusionSheet: Bool = false
+    @State private var showReverseSearchSheet: Bool = false
+    @State private var showRankingsSheet: Bool = false
     @State private var verifyTargetSection: SiteSearchSectionState? = nil
 
     private var trendingKeywords: [String] {
@@ -148,6 +150,47 @@ public struct SearchSheetView: View {
                 .padding(.vertical, AuroraMetrics.spacingS)
                 .onChange(of: activeScope) { _, _ in
                     if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        submitSearch()
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        showReverseSearchSheet = true
+                    } label: {
+                        Label("rsearch.title".localized, systemImage: "photo.on.rectangle.angled")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(AuroraColor.surfaceHigh, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+
+                    Button {
+                        showRankingsSheet = true
+                    } label: {
+                        Label("rankings.title".localized, systemImage: "chart.bar.fill")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(AuroraColor.surfaceHigh, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+
+                    Spacer()
+                }
+                .padding(.horizontal, AuroraMetrics.contentInset)
+                .sheet(isPresented: $showReverseSearchSheet) {
+                    ReverseSearchSheetView { kw in
+                        query = kw
+                        submitSearch()
+                    }
+                }
+                .sheet(isPresented: $showRankingsSheet) {
+                    CrossSiteRankingsSheetView { kw in
+                        query = kw
                         submitSearch()
                     }
                 }

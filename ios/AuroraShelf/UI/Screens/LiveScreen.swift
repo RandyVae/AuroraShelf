@@ -337,7 +337,8 @@ public struct LiveHeroBanner: View {
                         aspectRatio: nil,
                         contentMode: .fill,
                         cornerRadius: 0
-                    )
+                    ),
+                    alignment: .top
                 )
                 .frame(height: heroHeight)
                 .frame(maxWidth: .infinity)

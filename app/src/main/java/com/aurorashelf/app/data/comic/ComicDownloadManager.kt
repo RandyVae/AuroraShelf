@@ -141,6 +141,16 @@ class ComicDownloadManager private constructor(appContext: Context) {
         return if (file.exists() && file.length() > 0) file else null
     }
 
+    fun getLocalPagePaths(comicId: String, chapterId: String): List<String> {
+        val chapterDir = resolveChapterDir(comicId, chapterId)
+        if (!chapterDir.exists()) return emptyList()
+        return chapterDir.listFiles()
+            .orEmpty()
+            .filter { it.isFile && it.length() > 0L && it.name.startsWith("page_") }
+            .sortedBy { f -> f.name.removePrefix("page_").substringBefore('.').toIntOrNull() ?: Int.MAX_VALUE }
+            .map { it.absolutePath }
+    }
+
     fun getLocalPages(comic: ComicSummary, chapter: ComicChapter): List<ComicPage> {
         val record = getStatus(comic.id, chapter.id) ?: return emptyList()
         val total = if (record.downloadedPages > 0) record.downloadedPages else record.totalPages

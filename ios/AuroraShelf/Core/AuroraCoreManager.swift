@@ -20,6 +20,16 @@ public struct InstalledPluginInfo: Identifiable, Hashable, Sendable {
     public let hasVideos: Bool
     public let hasChapter: Bool
     public let hasSubscriptionUpdates: Bool
+    public let hasMetadataSearch: Bool
+    public let hasRankings: Bool
+    public let hasReverseSearch: Bool
+    public let hasTextChapter: Bool
+    public let hasOnlineGame: Bool
+    public let hasGameResources: Bool
+    public let hasAlbum: Bool
+    public let metadataOnly: Bool
+    public let reverseSearchOnly: Bool
+    public let rankingsJson: String
     public let linkPatterns: [String]
     public let idPattern: String
     public let confirmationRuleJson: String?
@@ -112,12 +122,14 @@ public final class AuroraCoreManager: ObservableObject {
                 }
 
                 if let root = pluginsRoot {
-                    let sourcesDir = root.appendingPathComponent("sources", isDirectory: true)
-                    let indexURL = sourcesDir.appendingPathComponent("index.json")
-                    if let indexData = try? Data(contentsOf: indexURL),
-                       let indexJson = String(data: indexData, encoding: .utf8) {
-                        let loader = BundlePluginAssetLoader(sourcesDir: sourcesDir)
-                        _ = try? engine.loadBundledPlugins(indexJson: indexJson, loader: loader)
+                    for channel in ["sources", "metadata", "reverse-search"] {
+                        let chDir = root.appendingPathComponent(channel, isDirectory: true)
+                        let indexURL = chDir.appendingPathComponent("index.json")
+                        if let indexData = try? Data(contentsOf: indexURL),
+                           let indexJson = String(data: indexData, encoding: .utf8) {
+                            let loader = BundlePluginAssetLoader(sourcesDir: chDir)
+                            _ = try? engine.loadBundledChannel(channel: channel, indexJson: indexJson, loader: loader)
+                        }
                     }
 
                     let dictURL = root
@@ -455,6 +467,292 @@ public final class AuroraCoreManager: ObservableObject {
         }
     }
 
+    // MARK: - Phase 2–4: Subscriptions, Library Tracks & Notifications
+
+    public func upsertSubscription(source: String, dimension: String, target: String, label: String, notify: Bool) -> Result<String, Error> {
+        guard let engine = engineRef else {
+            return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
+        }
+        return Result { try engine.upsertSubscription(source: source, dimension: dimension, target: target, label: label, notify: notify) }
+    }
+
+    public func listSubscriptions() -> [[String: Any]] {
+        guard let engine = engineRef,
+              let raw = try? engine.listSubscriptionsJson(),
+              let data = raw.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return arr
+    }
+
+    public func setSubscriptionFlags(identity: String, enabled: Bool, notify: Bool) {
+        guard let engine = engineRef else { return }
+        try? engine.setSubscriptionFlags(identity: identity, enabled: enabled, notify: notify)
+    }
+
+    public func deleteSubscription(identity: String) {
+        guard let engine = engineRef else { return }
+        try? engine.deleteSubscription(identity: identity)
+    }
+
+    public func runDueSubscriptions(forceAll: Bool = true, intervalMinutes: UInt32 = 60, workerId: String = "ios-ui") async -> Result<[String: Any], Error> {
+        guard let engine = engineRef else {
+            return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
+        }
+        do {
+            let raw = try await Task.detached(priority: .utility) {
+                try engine.runDueSubscriptionsJson(forceAll: forceAll, intervalMinutes: intervalMinutes, workerId: workerId)
+            }.value
+            let obj = (raw.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+            return .success(obj)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    public func listSubscriptionEvents(unreadOnly: Bool = false, limit: UInt32 = 60) -> [[String: Any]] {
+        guard let engine = engineRef,
+              let raw = try? engine.listSubscriptionEventsJson(unreadOnly: unreadOnly, limit: limit, beforeMs: 0),
+              let data = raw.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return arr
+    }
+
+    public func unreadSubscriptionCount() -> Int {
+        guard let engine = engineRef else { return 0 }
+        return Int(engine.unreadSubscriptionCount())
+    }
+
+    public func markSubscriptionEventRead(_ key: String) {
+        guard let engine = engineRef else { return }
+        try? engine.markSubscriptionEventRead(eventKey: key)
+    }
+
+    public func markAllSubscriptionEventsRead() {
+        guard let engine = engineRef else { return }
+        try? engine.markAllSubscriptionEventsRead()
+    }
+
+    public func popUndeliveredNotifications(limit: UInt32 = 10) async -> [[String: Any]] {
+        guard let engine = engineRef else { return [] }
+        let raw = await Task.detached(priority: .utility) {
+            (try? engine.popUndeliveredNotificationsJson(limit: limit)) ?? "[]"
+        }.value
+        guard let data = raw.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return arr
+    }
+
+    public func upsertLibraryTrack(sourceKey: String, workId: String, title: String, coverUrl: String, mediaKind: String, knownChapterCount: Int64, latestChapterId: String, latestChapterTitle: String, autoCache: Bool) {
+        guard let engine = engineRef else { return }
+        _ = try? engine.upsertLibraryTrack(
+            sourceKey: sourceKey, workId: workId, title: title, coverUrl: coverUrl, mediaKind: mediaKind,
+            knownChapterCount: knownChapterCount, latestChapterId: latestChapterId,
+            latestChapterTitle: latestChapterTitle, autoCache: autoCache
+        )
+    }
+
+    public func listLibraryTracks() -> [[String: Any]] {
+        guard let engine = engineRef,
+              let raw = try? engine.listLibraryTracksJson(),
+              let data = raw.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return arr
+    }
+
+    public func markLibraryTrackRead(_ key: String) {
+        guard let engine = engineRef else { return }
+        try? engine.markLibraryTrackRead(trackKey: key)
+    }
+
+    public func setLibraryTrackAutoCache(_ key: String, autoCache: Bool) {
+        guard let engine = engineRef else { return }
+        try? engine.setLibraryTrackAutoCache(trackKey: key, autoCache: autoCache)
+    }
+
+    // MARK: - Phase 2: Reverse Image Search
+
+    public func runReverseSearchAll(imageBase64: String, mimeType: String = "image/jpeg") async -> Result<[[String: Any]], Error> {
+        guard let engine = engineRef else {
+            return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
+        }
+        do {
+            let raw = try await Task.detached(priority: .userInitiated) {
+                try engine.runReverseSearchAllJson(imageBase64: imageBase64, mimeType: mimeType)
+            }.value
+            guard let data = raw.data(using: .utf8),
+                  let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                return .success([])
+            }
+            return .success(arr)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    // MARK: - Phase 3 & 4: HLS / Lyrics / Novels / Tavern / Downloads / CBZ / `.ngbak`
+
+    public func parseHlsMediaPlaylistJson(baseUrl: String, m3u8Text: String) -> String {
+        guard let engine = engineRef else { return "{}" }
+        return (try? engine.parseHlsMediaPlaylistJson(baseUrl: baseUrl, m3u8Text: m3u8Text)) ?? "{}"
+    }
+
+    public func parseTimedLyrics(rawText: String) -> [[String: Any]] {
+        guard let engine = engineRef else { return [] }
+        let raw = engine.parseTimedLyricsJson(rawText: rawText)
+        guard let data = raw.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return arr
+    }
+
+    public func addNovelBookmark(workKey: String, chapterId: String, chapterTitle: String, charOffset: Int64, snippet: String, note: String) {
+        guard let engine = engineRef else { return }
+        _ = try? engine.addNovelBookmark(workKey: workKey, chapterId: chapterId, chapterTitle: chapterTitle, charOffset: charOffset, snippet: snippet, note: note)
+    }
+
+    public func importTavernCardBytes(cardIdHint: String, rawBytes: Data) -> Result<[String: Any], Error> {
+        guard let engine = engineRef else {
+            return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
+        }
+        do {
+            let raw = try engine.importTavernCardBytes(cardIdHint: cardIdHint, rawBytes: rawBytes)
+            let obj = (raw.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+            return .success(obj)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    public func listTavernCards() -> [[String: Any]] {
+        guard let engine = engineRef,
+              let raw = try? engine.listTavernCardsJson(),
+              let data = raw.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return arr
+    }
+
+    public func saveTavernSession(sessionId: String, cardId: String, title: String, userName: String, messagesJson: String) {
+        guard let engine = engineRef else { return }
+        try? engine.saveTavernSession(sessionId: sessionId, cardId: cardId, title: title, userName: userName, messagesJson: messagesJson)
+    }
+
+    public func buildTavernPromptJson(cardJson: String, historyJson: String, userName: String, maxContextChars: UInt32 = 16000) -> Result<String, Error> {
+        guard let engine = engineRef else {
+            return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
+        }
+        return Result { try engine.buildTavernPromptJson(cardJson: cardJson, historyJson: historyJson, userName: userName, maxContextChars: maxContextChars) }
+    }
+
+    public func getDownloadConcurrency() -> (Int, Int, Int) {
+        guard let engine = engineRef,
+              let data = engine.getDownloadConcurrencyJson().data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return (3, 2, 4)
+        }
+        return (
+            (obj["maxActiveSites"] as? Int) ?? 3,
+            (obj["maxTasksPerSite"] as? Int) ?? 2,
+            (obj["maxPagesPerComic"] as? Int) ?? 4
+        )
+    }
+
+    public func setDownloadConcurrency(sites: Int, tasksPerSite: Int, pagesPerComic: Int) {
+        guard let engine = engineRef else { return }
+        try? engine.setDownloadConcurrency(maxActiveSites: UInt32(max(1, min(8, sites))), maxTasksPerSite: UInt32(max(1, min(8, tasksPerSite))), maxPagesPerComic: UInt32(max(1, min(8, pagesPerComic))))
+    }
+
+    public func exportCbz(pagePaths: [String], comicInfoXml: String, outputPath: String) -> Result<UInt64, Error> {
+        guard let engine = engineRef else {
+            return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
+        }
+        return Result { try engine.exportCbzFromFiles(pagePaths: pagePaths, comicInfoXml: comicInfoXml, outputPath: outputPath) }
+    }
+
+    public func exportNgbakBytes(passphrase: String, includeCookies: Bool, hostPayloadJson: String = "{}") -> Result<Data, Error> {
+        guard let engine = engineRef else {
+            return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
+        }
+        return Result { try engine.exportNgbakBytes(passphrase: passphrase, includeCookies: includeCookies, hostPayloadJson: hostPayloadJson) }
+    }
+
+    public func importNgbakBytes(blob: Data, passphrase: String, merge: Bool) -> Result<[String: Any], Error> {
+        guard let engine = engineRef else {
+            return .failure(NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"]))
+        }
+        do {
+            let raw = try engine.importNgbakBytes(blob: blob, passphrase: passphrase, merge: merge)
+            let obj = (raw.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+            return .success(obj)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    public func uploadCloudBackup(bearerToken: String, blob: Data) async throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: "https://bananarey.us/api/backup/cloud")!)
+        req.httpMethod = "PUT"
+        req.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.httpBody = blob
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            throw NSError(domain: "CloudBackup", code: code, userInfo: [NSLocalizedDescriptionKey: "HTTP \(code)"])
+        }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    public func downloadCloudBackup(bearerToken: String) async throws -> Data {
+        var req = URLRequest(url: URL(string: "https://bananarey.us/api/backup/cloud")!)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            throw NSError(domain: "CloudBackup", code: code, userInfo: [NSLocalizedDescriptionKey: "HTTP \(code)"])
+        }
+        return data
+    }
+
+    public func deleteCloudBackup(bearerToken: String) async throws {
+        var req = URLRequest(url: URL(string: "https://bananarey.us/api/backup/cloud")!)
+        req.httpMethod = "DELETE"
+        req.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            throw NSError(domain: "CloudBackup", code: code, userInfo: [NSLocalizedDescriptionKey: "HTTP \(code)"])
+        }
+    }
+
+    public func callOpenAiCompatibleChat(endpointURL: String, apiKey: String, model: String, messagesJson: String) async throws -> String {
+        guard endpointURL.lowercased().hasPrefix("https://"), let url = URL(string: endpointURL) else {
+            throw NSError(domain: "Tavern", code: -1, userInfo: [NSLocalizedDescriptionKey: "HTTPS URL required"])
+        }
+        let msgs = (messagesJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) }) ?? []
+        let payload: [String: Any] = [
+            "model": model.isEmpty ? "gpt-4o-mini" : model,
+            "messages": msgs,
+            "stream": false,
+        ]
+        var req = URLRequest(url: url, timeoutInterval: 45)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !apiKey.isEmpty { req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            throw NSError(domain: "Tavern", code: code, userInfo: [NSLocalizedDescriptionKey: "HTTP \(code)"])
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choices = json["choices"] as? [[String: Any]],
+              let message = choices.first?["message"] as? [String: Any],
+              let content = message["content"] as? String, !content.isEmpty else {
+            throw NSError(domain: "Tavern", code: -2, userInfo: [NSLocalizedDescriptionKey: "Empty response"])
+        }
+        return content
+    }
+
     nonisolated private static func parseInstalledPlugins(from rawJson: String) -> [InstalledPluginInfo] {
         guard let data = rawJson.data(using: .utf8),
               let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
@@ -475,6 +773,11 @@ public final class AuroraCoreManager: ObservableObject {
             }
             let key = (row["key"] as? String) ?? ""
             let overrideCat = (row["categoryOverride"] as? String) ?? ""
+            var rankingsJson = "[]"
+            if let ranks = manifest["rankings"] as? [[String: Any]],
+               let rData = try? JSONSerialization.data(withJSONObject: ranks) {
+                rankingsJson = String(data: rData, encoding: .utf8) ?? "[]"
+            }
             return InstalledPluginInfo(
                 key: key,
                 name: (manifest["name"] as? String) ?? key,
@@ -493,6 +796,16 @@ public final class AuroraCoreManager: ObservableObject {
                 hasVideos: (caps["videos"] as? Bool) ?? false,
                 hasChapter: (caps["chapter"] as? Bool) ?? false,
                 hasSubscriptionUpdates: (caps["subscriptionUpdates"] as? Bool) ?? false,
+                hasMetadataSearch: (caps["metadataSearch"] as? Bool) ?? false,
+                hasRankings: (caps["rankings"] as? Bool) ?? false,
+                hasReverseSearch: (caps["reverseSearch"] as? Bool) ?? false,
+                hasTextChapter: (caps["textChapter"] as? Bool) ?? false,
+                hasOnlineGame: (caps["onlineGame"] as? Bool) ?? false,
+                hasGameResources: (caps["gameResources"] as? Bool) ?? false,
+                hasAlbum: (caps["album"] as? Bool) ?? false,
+                metadataOnly: (manifest["metadataOnly"] as? Bool) ?? false,
+                reverseSearchOnly: (manifest["reverseSearchOnly"] as? Bool) ?? false,
+                rankingsJson: rankingsJson,
                 linkPatterns: links.filter { !$0.isEmpty },
                 idPattern: (manifest["idPattern"] as? String) ?? "",
                 confirmationRuleJson: confirmationJson

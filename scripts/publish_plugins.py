@@ -111,15 +111,19 @@ def build_channel_entries(channel: str) -> tuple[list[dict], list[Path]]:
 
 
 def write_bundled_index() -> None:
-    sources_entries, _ = build_channel_entries("sources")
-    index = {
-        "name": "Netgrey 官方源（内置种子）",
-        "apiVersion": CONTRACT["pluginProtocol"]["apiVersion"],
-        "sources": sources_entries,
-    }
-    out = PLUGINS_DIR / "sources" / "index.json"
-    out.write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"[OK] Wrote {out.relative_to(ROOT)} ({len(sources_entries)} bundled plugins)")
+    for channel in ("sources", "metadata", "reverse-search", "tag-translations"):
+        entries, _ = build_channel_entries(channel)
+        payload_key = "dictionaries" if channel == "tag-translations" else "sources"
+        label = "Netgrey 官方源（内置种子）" if channel == "sources" else f"Netgrey {channel}（内置种子）"
+        index = {
+            "name": label,
+            "apiVersion": CONTRACT["pluginProtocol"]["apiVersion"],
+            "channel": channel,
+            payload_key: entries,
+        }
+        out = PLUGINS_DIR / channel / "index.json"
+        out.write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"[OK] Wrote {out.relative_to(ROOT)} ({len(entries)} bundled item(s))")
 
 
 def build_dist(check_only: bool) -> None:

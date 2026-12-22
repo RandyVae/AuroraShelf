@@ -350,30 +350,42 @@ mod tests {
     }
 
     #[test]
-    fn inspects_all_five_starter_plugins_and_url_polyfill_in_quickjs() {
-        let starters = [
-            ("jable", include_str!("../../../plugins/sources/jable.js")),
-            ("nhentai", include_str!("../../../plugins/sources/nhentai.js")),
-            ("wnacg", include_str!("../../../plugins/sources/wnacg.js")),
-            ("metadata-javdb", include_str!("../../../plugins/metadata/javdb_meta.js")),
-            ("trace_moe", include_str!("../../../plugins/reverse-search/trace_moe.js")),
-        ];
-        for (expected_key, script) in starters {
-            let manifest = SourceRuntime::inspect_script(
-                Some(expected_key),
-                script,
-                InvocationBudget::new(Duration::from_secs(5)),
-            )
-            .unwrap_or_else(|e| panic!("QuickJS inspect failed for {expected_key}: {e:?}"));
-            assert_eq!(manifest["key"].as_str(), Some(expected_key));
+    fn inspects_all_bundled_plugins_and_polyfills_in_quickjs() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+        let mut count = 0usize;
+        let mut seen = std::collections::BTreeSet::new();
+        for ch in ["sources", "metadata", "reverse-search"] {
+            let dir = base.join(ch);
+            let mut entries: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap_or_else(|e| panic!("missing {dir:?}: {e}"))
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("js"))
+                .collect();
+            entries.sort();
+            for path in entries {
+                let script = std::fs::read_to_string(&path).unwrap();
+                let manifest = SourceRuntime::inspect_script(
+                    None,
+                    &script,
+                    InvocationBudget::new(Duration::from_secs(5)),
+                )
+                .unwrap_or_else(|e| panic!("QuickJS inspect failed for {path:?}: {e:?}"));
+                let key = manifest["key"].as_str().expect("missing key").to_owned();
+                assert!(seen.insert(key.clone()), "duplicate key {key}");
+                count += 1;
+            }
         }
+        assert!(count >= 45, "expected full catalog of plugins, got {count}");
 
-        // Verify URL + URLSearchParams polyfill directly inside QuickJS
+        // Verify URL + URLSearchParams + btoa/atob polyfills directly inside QuickJS
         let probe = r#"
         (function () {
           var u = new URL("/search/?q=1", "https://www.wnacg.com");
           u.searchParams.append("p", "2");
           if (u.href !== "https://www.wnacg.com/search/?q=1&p=2") throw new Error("bad href: " + u.href);
+          var enc = btoa("aurora");
+          if (atob(enc) !== "aurora") throw new Error("bad b64: " + enc);
           Aurora.register({
             key: "url_check", name: "URL Check", version: "1.0.0", minAppVersion: "2.19.0",
             type: "comic", category: "doujin", homepage: u.origin, domains: ["www.wnacg.com"],
@@ -386,7 +398,7 @@ mod tests {
             probe,
             InvocationBudget::new(Duration::from_secs(5)),
         )
-        .expect("URL polyfill test failed inside QuickJS");
+        .expect("URL/base64 polyfill test failed inside QuickJS");
         assert_eq!(m["homepage"].as_str(), Some("https://www.wnacg.com"));
     }
 }

@@ -97,7 +97,7 @@ object UnifiedSourceRegistry {
                 enabled = true,
             )
         }
-        AuroraCoreManager.plugins.value.filter { it.enabled && it.hasSearch }.forEach { plugin ->
+        AuroraCoreManager.plugins.value.filter { it.enabled && it.hasSearch && !it.metadataOnly && !it.reverseSearchOnly }.forEach { plugin ->
             val domain = when (plugin.type) {
                 "comic" -> UnifiedSourceDomain.COMIC
                 "video" -> UnifiedSourceDomain.VIDEO

@@ -1,0 +1,16 @@
+{
+  "name": "Netgrey tag-translations（内置种子）",
+  "apiVersion": 1,
+  "channel": "tag-translations",
+  "dictionaries": [
+    {
+      "key": "zh-Hans-core",
+      "name": "zh-Hans-core",
+      "file": "zh-Hans-core.json",
+      "entryCount": 280,
+      "sha256": "dcff8a664497de8af8dc1f1bd02bb9093b83c13d5e05ff1b3944ecf739e5f935",
+      "url": "https://raw.githubusercontent.com/RandyVae/AuroraShelf/plugins-tag-translations/zh-Hans-core.json",
+      "mirrorUrl": "https://bananarey.us/plugins/tag-translations/zh-Hans-core.json"
+    }
+  ]
+}

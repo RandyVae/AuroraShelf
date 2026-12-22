@@ -20,6 +20,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.aurora_core.AuroraCoreEngine
@@ -45,6 +49,16 @@ data class InstalledPluginInfo(
     val hasVideos: Boolean,
     val hasChapter: Boolean,
     val hasSubscriptionUpdates: Boolean,
+    val hasMetadataSearch: Boolean = false,
+    val hasRankings: Boolean = false,
+    val hasReverseSearch: Boolean = false,
+    val hasTextChapter: Boolean = false,
+    val hasOnlineGame: Boolean = false,
+    val hasGameResources: Boolean = false,
+    val hasAlbum: Boolean = false,
+    val metadataOnly: Boolean = false,
+    val reverseSearchOnly: Boolean = false,
+    val rankingsJson: String = "[]",
     val linkPatterns: List<String>,
     val idPattern: String,
     val confirmationRuleJson: String?,
@@ -70,6 +84,9 @@ data class ThirdPartyRepoEntry(
     val sha256: String,
     val url: String,
 )
+
+internal fun JSONObject.optNonNullString(key: String, fallback: String = ""): String =
+    if (isNull(key)) fallback else optString(key, fallback)
 
 /**
  * Thread-safe Android host manager for the clean-room Rust `AuroraCoreEngine`.
@@ -123,20 +140,22 @@ object AuroraCoreManager {
                     pendingMirrorsJson = null
                 }
 
-                // Seed bundled starter plugins from assets/plugins/sources/index.json
-                runCatching {
-                    val indexJson = appContext.assets.open("plugins/sources/index.json")
-                        .bufferedReader(Charsets.UTF_8)
-                        .use { it.readText() }
-                    val loader = object : BundledAssetLoader {
-                        override fun loadAsset(name: String): ByteArray? = runCatching {
-                            appContext.assets.open("plugins/sources/$name").use { it.readBytes() }
-                        }.getOrNull()
+                // Seed all 3 script channels (sources, metadata, reverse-search)
+                for (channel in listOf("sources", "metadata", "reverse-search")) {
+                    runCatching {
+                        val indexJson = appContext.assets.open("plugins/$channel/index.json")
+                            .bufferedReader(Charsets.UTF_8)
+                            .use { it.readText() }
+                        val loader = object : BundledAssetLoader {
+                            override fun loadAsset(name: String): ByteArray? = runCatching {
+                                appContext.assets.open("plugins/$channel/$name").use { it.readBytes() }
+                            }.getOrNull()
+                        }
+                        val seeded = engine.loadBundledChannel(channel, indexJson, loader)
+                        Log.i(TAG, "seeded bundled channel=$channel count=$seeded")
+                    }.onFailure { err ->
+                        Log.w(TAG, "failed to seed bundled channel=$channel", err)
                     }
-                    val seeded = engine.loadBundledPlugins(indexJson, loader)
-                    Log.i(TAG, "seeded bundled plugins count=$seeded")
-                }.onFailure { err ->
-                    Log.w(TAG, "failed to seed bundled plugins", err)
                 }
 
                 // Load bundled tag translation dictionary
@@ -377,6 +396,299 @@ object AuroraCoreManager {
         scope.launch { runCatching { engine.clearSearchHistory(bucket) } }
     }
 
+    // ---- Phase 2–4: Subscriptions & Series Tracking ----
+
+    fun upsertSubscription(source: String, dimension: String, target: String, label: String, notify: Boolean): Result<String> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { engine.upsertSubscription(source, dimension, target, label, notify) }
+    }
+
+    fun listSubscriptionsJson(): String =
+        engineRef?.let { runCatching { it.listSubscriptionsJson() }.getOrNull() } ?: "[]"
+
+    fun setSubscriptionFlags(identity: String, enabled: Boolean, notify: Boolean): Result<Unit> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { engine.setSubscriptionFlags(identity, enabled, notify) }
+    }
+
+    fun deleteSubscription(identity: String): Result<Unit> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { engine.deleteSubscription(identity) }
+    }
+
+    fun runDueSubscriptions(forceAll: Boolean = true, intervalMinutes: Int = 60, workerId: String = "android-ui"): Result<JSONObject> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { JSONObject(engine.runDueSubscriptionsJson(forceAll, intervalMinutes.toUInt(), workerId)) }
+    }
+
+    fun listSubscriptionEventsJson(unreadOnly: Boolean = false, limit: Int = 60, beforeMs: Long = 0L): String =
+        engineRef?.let { runCatching { it.listSubscriptionEventsJson(unreadOnly, limit.toUInt(), beforeMs) }.getOrNull() } ?: "[]"
+
+    fun unreadSubscriptionCount(): Int =
+        engineRef?.let { runCatching { it.unreadSubscriptionCount().toInt() }.getOrDefault(0) } ?: 0
+
+    fun markSubscriptionEventRead(eventKey: String) {
+        engineRef?.let { runCatching { it.markSubscriptionEventRead(eventKey) } }
+    }
+
+    fun markAllSubscriptionEventsRead() {
+        engineRef?.let { runCatching { it.markAllSubscriptionEventsRead() } }
+    }
+
+    fun popUndeliveredNotificationsJson(limit: Int = 10): String =
+        engineRef?.let { runCatching { it.popUndeliveredNotificationsJson(limit.toUInt()) }.getOrNull() } ?: "[]"
+
+    fun upsertLibraryTrack(
+        sourceKey: String,
+        workId: String,
+        title: String,
+        coverUrl: String,
+        mediaKind: String,
+        knownChapterCount: Long,
+        latestChapterId: String,
+        latestChapterTitle: String,
+        autoCache: Boolean,
+    ): Result<String> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching {
+            engine.upsertLibraryTrack(
+                sourceKey, workId, title, coverUrl, mediaKind,
+                knownChapterCount, latestChapterId, latestChapterTitle, autoCache,
+            )
+        }
+    }
+
+    fun listLibraryTracksJson(): String =
+        engineRef?.let { runCatching { it.listLibraryTracksJson() }.getOrNull() } ?: "[]"
+
+    fun removeLibraryTrack(trackKey: String) {
+        engineRef?.let { runCatching { it.removeLibraryTrack(trackKey) } }
+    }
+
+    fun markLibraryTrackRead(trackKey: String) {
+        engineRef?.let { runCatching { it.markLibraryTrackRead(trackKey) } }
+    }
+
+    fun setLibraryTrackAutoCache(trackKey: String, autoCache: Boolean) {
+        engineRef?.let { runCatching { it.setLibraryTrackAutoCache(trackKey, autoCache) } }
+    }
+
+    // ---- Phase 2: Multi-Engine Reverse Search (with EXIF-stripped JPEG resize) ----
+
+    fun stripExifAndEncodeJpegBase64(context: Context, uri: android.net.Uri, maxEdge: Int = 1280): Result<String> = runCatching {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("无法读取图片")
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / sample > maxEdge * 2 || bounds.outHeight / sample > maxEdge * 2) sample *= 2
+        val rawBmp = android.graphics.BitmapFactory.decodeByteArray(
+            bytes, 0, bytes.size,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
+        ) ?: throw IllegalStateException("图片解码失败")
+        val scale = minOf(1f, maxEdge.toFloat() / maxOf(rawBmp.width, rawBmp.height).coerceAtLeast(1))
+        val scaled = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(
+                rawBmp, (rawBmp.width * scale).toInt().coerceAtLeast(1), (rawBmp.height * scale).toInt().coerceAtLeast(1), true,
+            )
+        } else {
+            rawBmp
+        }
+        val out = java.io.ByteArrayOutputStream()
+        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, out)
+        if (scaled !== rawBmp) scaled.recycle()
+        rawBmp.recycle()
+        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    fun runReverseSearchAllJson(imageBase64: String, mimeType: String = "image/jpeg"): Result<JSONArray> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { JSONArray(engine.runReverseSearchAllJson(imageBase64, mimeType)) }
+    }
+
+    // ---- Phase 3 & 4: HLS / Lyrics / Novels / Tavern / Downloads / CBZ / PDF / `.ngbak` ----
+
+    fun parseHlsMediaPlaylistJson(baseUrl: String, m3u8Text: String): String =
+        engineRef?.let { runCatching { it.parseHlsMediaPlaylistJson(baseUrl, m3u8Text) }.getOrNull() } ?: "{}"
+
+    fun parseTimedLyricsJson(rawText: String): String =
+        engineRef?.let { runCatching { it.parseTimedLyricsJson(rawText) }.getOrNull() } ?: "[]"
+
+    fun saveNovelProgress(
+        sourceKey: String, workId: String, title: String, chapterId: String,
+        chapterTitle: String, chapterIndex: Long, charOffset: Long,
+    ) {
+        engineRef?.let {
+            runCatching { it.saveNovelProgress(sourceKey, workId, title, chapterId, chapterTitle, chapterIndex, charOffset) }
+        }
+    }
+
+    fun listRecentNovelsJson(limit: Int = 30): String =
+        engineRef?.let { runCatching { it.listRecentNovelsJson(limit.toUInt()) }.getOrNull() } ?: "[]"
+
+    fun addNovelBookmark(
+        workKey: String, chapterId: String, chapterTitle: String,
+        charOffset: Long, snippet: String, note: String,
+    ): Result<String> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { engine.addNovelBookmark(workKey, chapterId, chapterTitle, charOffset, snippet, note) }
+    }
+
+    fun listNovelBookmarksJson(workKey: String? = null): String =
+        engineRef?.let { runCatching { it.listNovelBookmarksJson(workKey) }.getOrNull() } ?: "[]"
+
+    fun deleteNovelBookmark(bookmarkId: String) {
+        engineRef?.let { runCatching { it.deleteNovelBookmark(bookmarkId) } }
+    }
+
+    fun importTavernCardBytes(cardIdHint: String, rawBytes: ByteArray): Result<JSONObject> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { JSONObject(engine.importTavernCardBytes(cardIdHint, rawBytes)) }
+    }
+
+    fun listTavernCardsJson(): String =
+        engineRef?.let { runCatching { it.listTavernCardsJson() }.getOrNull() } ?: "[]"
+
+    fun deleteTavernCard(cardId: String) {
+        engineRef?.let { runCatching { it.deleteTavernCard(cardId) } }
+    }
+
+    fun saveTavernSession(sessionId: String, cardId: String, title: String, userName: String, messagesJson: String) {
+        engineRef?.let { runCatching { it.saveTavernSession(sessionId, cardId, title, userName, messagesJson) } }
+    }
+
+    fun listTavernSessionsJson(cardId: String? = null): String =
+        engineRef?.let { runCatching { it.listTavernSessionsJson(cardId) }.getOrNull() } ?: "[]"
+
+    fun deleteTavernSession(sessionId: String) {
+        engineRef?.let { runCatching { it.deleteTavernSession(sessionId) } }
+    }
+
+    fun buildTavernPromptJson(cardJson: String, historyJson: String, userName: String, maxChars: Int = 16000): Result<String> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { engine.buildTavernPromptJson(cardJson, historyJson, userName, maxChars.toUInt()) }
+    }
+
+    fun getDownloadConcurrency(): Triple<Int, Int, Int> {
+        val raw = engineRef?.let { runCatching { it.getDownloadConcurrencyJson() }.getOrNull() } ?: "{}"
+        val o = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+        return Triple(
+            o.optInt("maxActiveSites", 3).coerceIn(1, 8),
+            o.optInt("maxTasksPerSite", 2).coerceIn(1, 8),
+            o.optInt("maxPagesPerComic", 4).coerceIn(1, 8),
+        )
+    }
+
+    fun setDownloadConcurrency(sites: Int, tasksPerSite: Int, pagesPerComic: Int) {
+        engineRef?.let {
+            runCatching { it.setDownloadConcurrency(sites.toUInt(), tasksPerSite.toUInt(), pagesPerComic.toUInt()) }
+        }
+    }
+
+    fun exportCbz(pagePaths: List<String>, comicInfoXml: String, outputPath: String): Result<Long> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { engine.exportCbzFromFiles(pagePaths, comicInfoXml, outputPath).toLong() }
+    }
+
+    fun importCbz(cbzPath: String, destDir: String): Result<JSONObject> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { JSONObject(engine.importCbzToDir(cbzPath, destDir)) }
+    }
+
+    fun exportPdfFromImages(imagePaths: List<String>, outputFile: File): Result<Long> = runCatching {
+        val pdf = android.graphics.pdf.PdfDocument()
+        try {
+            imagePaths.forEachIndexed { idx, path ->
+                val bmp = android.graphics.BitmapFactory.decodeFile(path) ?: return@forEachIndexed
+                val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(bmp.width.coerceAtLeast(1), bmp.height.coerceAtLeast(1), idx + 1).create()
+                val page = pdf.startPage(pageInfo)
+                page.canvas.drawBitmap(bmp, 0f, 0f, null)
+                pdf.finishPage(page)
+                bmp.recycle()
+            }
+            outputFile.outputStream().use { pdf.writeTo(it) }
+            outputFile.length()
+        } finally {
+            pdf.close()
+        }
+    }
+
+    fun exportNgbakBytes(passphrase: String, includeCookies: Boolean, hostPayloadJson: String = "{}"): Result<ByteArray> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { engine.exportNgbakBytes(passphrase, includeCookies, hostPayloadJson) }
+    }
+
+    fun importNgbakBytes(blob: ByteArray, passphrase: String, merge: Boolean): Result<JSONObject> {
+        val engine = engineRef ?: return Result.failure(IllegalStateException("AuroraCore 尚未就绪"))
+        return runCatching { JSONObject(engine.importNgbakBytes(blob, passphrase, merge)) }
+    }
+
+    fun uploadCloudBackup(bearerToken: String, ngbakBytes: ByteArray): Result<JSONObject> = runCatching {
+        val client = OkHttpClient.Builder().build()
+        val body = ngbakBytes.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = Request.Builder()
+            .url("https://bananarey.us/api/backup/cloud")
+            .header("Authorization", "Bearer $bearerToken")
+            .put(body)
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("云端备份上传失败 HTTP ${resp.code}")
+            JSONObject(raw)
+        }
+    }
+
+    fun downloadCloudBackup(bearerToken: String): Result<ByteArray> = runCatching {
+        val client = OkHttpClient.Builder().build()
+        val req = Request.Builder()
+            .url("https://bananarey.us/api/backup/cloud")
+            .header("Authorization", "Bearer $bearerToken")
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("云端备份拉取失败 HTTP ${resp.code}")
+            resp.body?.bytes() ?: throw IllegalStateException("空响应")
+        }
+    }
+
+    fun deleteCloudBackup(bearerToken: String): Result<Unit> = runCatching {
+        val client = OkHttpClient.Builder().build()
+        val req = Request.Builder()
+            .url("https://bananarey.us/api/backup/cloud")
+            .header("Authorization", "Bearer $bearerToken")
+            .delete()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("云端备份删除失败 HTTP ${resp.code}")
+        }
+    }
+
+    fun callOpenAiCompatibleChat(endpointUrl: String, apiKey: String, model: String, messagesJson: String): Result<String> = runCatching {
+        require(endpointUrl.startsWith("https://", ignoreCase = true)) { "仅允许 HTTPS 接口地址" }
+        val payload = JSONObject()
+            .put("model", model.ifBlank { "gpt-4o-mini" })
+            .put("messages", JSONArray(messagesJson))
+            .put("stream", false)
+        val client = OkHttpClient.Builder().build()
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = Request.Builder()
+            .url(endpointUrl)
+            .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+            .post(body)
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("模型接口返回 HTTP ${resp.code}")
+            val json = JSONObject(raw)
+            json.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("模型返回内容为空")
+        }
+    }
+
     private fun parseInstalledPlugins(rawJson: String): List<InstalledPluginInfo> {
         val arr = JSONArray(rawJson)
         return buildList {
@@ -389,25 +701,35 @@ object AuroraCoreManager {
                 val confObj = manifest.optJSONObject("network")?.optJSONObject("confirmation")
                 add(
                     InstalledPluginInfo(
-                        key = row.optString("key"),
-                        name = manifest.optString("name", row.optString("key")),
-                        version = row.optString("version"),
-                        origin = row.optString("origin"),
-                        type = manifest.optString("type", "comic"),
-                        category = row.optString("categoryOverride").ifBlank { manifest.optString("category", "other") },
-                        description = manifest.optString("description"),
+                        key = row.optNonNullString("key"),
+                        name = manifest.optNonNullString("name", row.optNonNullString("key")),
+                        version = row.optNonNullString("version"),
+                        origin = row.optNonNullString("origin"),
+                        type = manifest.optNonNullString("type", "comic"),
+                        category = row.optNonNullString("categoryOverride").ifBlank { manifest.optNonNullString("category", "other") },
+                        description = manifest.optNonNullString("description"),
                         enabled = row.optBoolean("enabled", true),
-                        domains = List(domainsArr.length()) { idx -> domainsArr.optString(idx) }.filter { it.isNotBlank() },
-                        homepage = manifest.optString("homepage"),
-                        sha256 = row.optString("sha256"),
+                        domains = List(domainsArr.length()) { idx -> domainsArr.optString(idx) }.filter { it.isNotBlank() && it != "null" },
+                        homepage = manifest.optNonNullString("homepage"),
+                        sha256 = row.optNonNullString("sha256"),
                         hasSearch = caps.optBoolean("search", false),
                         hasFeed = caps.optBoolean("feed", false),
                         hasDetail = caps.optBoolean("detail", false),
                         hasVideos = caps.optBoolean("videos", false),
                         hasChapter = caps.optBoolean("chapter", false),
                         hasSubscriptionUpdates = caps.optBoolean("subscriptionUpdates", false),
-                        linkPatterns = List(linksArr.length()) { idx -> linksArr.optString(idx) }.filter { it.isNotBlank() },
-                        idPattern = manifest.optString("idPattern"),
+                        hasMetadataSearch = caps.optBoolean("metadataSearch", false),
+                        hasRankings = caps.optBoolean("rankings", false),
+                        hasReverseSearch = caps.optBoolean("reverseSearch", false),
+                        hasTextChapter = caps.optBoolean("textChapter", false),
+                        hasOnlineGame = caps.optBoolean("onlineGame", false),
+                        hasGameResources = caps.optBoolean("gameResources", false),
+                        hasAlbum = caps.optBoolean("album", false),
+                        metadataOnly = manifest.optBoolean("metadataOnly", false),
+                        reverseSearchOnly = manifest.optBoolean("reverseSearchOnly", false),
+                        rankingsJson = (manifest.optJSONArray("rankings") ?: JSONArray()).toString(),
+                        linkPatterns = List(linksArr.length()) { idx -> linksArr.optString(idx) }.filter { it.isNotBlank() && it != "null" },
+                        idPattern = manifest.optNonNullString("idPattern"),
                         confirmationRuleJson = confObj?.toString(),
                     ),
                 )

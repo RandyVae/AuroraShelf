@@ -26,6 +26,11 @@ public final class AccountService: ObservableObject {
         return !token.isEmpty
     }
 
+    public var currentBearerToken: String? {
+        guard let token, !token.isEmpty else { return nil }
+        return token
+    }
+
     private init() {
         session = .shared
         token = KeychainTokenStore.load()

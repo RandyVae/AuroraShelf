@@ -1,3 +1,6 @@
+pub mod subscriptions;
+pub use subscriptions::{AutoCacheTarget, ReverseSearchEngineResult, SubscriptionRunSummary};
+
 use aurora_domain::{contract, is_compatible, is_valid_plugin_key, SemVer};
 use aurora_net::{is_public_https_url, AuroraTransport};
 use aurora_runtime::{InvocationBudget, SourceRuntime};

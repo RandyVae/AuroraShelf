@@ -123,7 +123,12 @@ impl LiveHostCapabilities {
             }
         }
 
-        let body = args["body"].as_str().map(|s| Bytes::from(s.as_bytes().to_vec()));
+        let body = if let Some(b64) = args["bodyBase64"].as_str() {
+            let decoded = B64.decode(b64.as_bytes()).map_err(|_| RuntimeError::Config)?;
+            Some(Bytes::from(decoded))
+        } else {
+            args["body"].as_str().map(|s| Bytes::from(s.as_bytes().to_vec()))
+        };
         let req_timeout = Duration::from_millis(args["timeout"].as_u64().unwrap_or(15_000))
             .min(budget.remaining());
 

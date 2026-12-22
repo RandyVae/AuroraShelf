@@ -195,6 +195,20 @@ public final class ComicDownloadManager: ObservableObject {
     }
 
     /// 从本地磁盘直接加载已解密的离线页面图片
+    public func localPagePaths(comicId: String, chapterId: String, sourceId: String = "") -> [String] {
+        var paths: [String] = []
+        var idx = 0
+        while idx < 5000 {
+            if let url = localPageURL(comicId: comicId, chapterId: chapterId, pageIndex: idx, sourceId: sourceId) {
+                paths.append(url.path)
+                idx += 1
+            } else {
+                break
+            }
+        }
+        return paths
+    }
+
     public func localImage(comicId: String, chapterId: String, pageIndex: Int, sourceId: String = "") async -> UIImage? {
         guard let url = localPageURL(comicId: comicId, chapterId: chapterId, pageIndex: pageIndex, sourceId: sourceId) else {
             return nil

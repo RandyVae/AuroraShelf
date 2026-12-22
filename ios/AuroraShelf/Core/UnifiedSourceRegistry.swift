@@ -101,7 +101,7 @@ public enum UnifiedSourceRegistry {
             )
         }
 
-        for plugin in AuroraCoreManager.shared.plugins where plugin.enabled && plugin.hasSearch {
+        for plugin in AuroraCoreManager.shared.plugins where plugin.enabled && plugin.hasSearch && !plugin.metadataOnly && !plugin.reverseSearchOnly {
             let domain: UnifiedSourceDomain
             switch plugin.type {
             case "comic": domain = .comic

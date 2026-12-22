@@ -281,6 +281,67 @@ public struct PersonalScreen: View {
                         Divider().overlay(AuroraColor.hairline)
 
                         NavigationLink {
+                            DiscoveryPlazaView()
+                        } label: {
+                            settingRow(
+                                icon: "safari",
+                                title: "plaza.title".localized,
+                                value: "\(auroraCore.plugins.filter { !$0.metadataOnly && !$0.reverseSearchOnly }.count)",
+                                isNavigable: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+
+                        Divider().overlay(AuroraColor.hairline)
+
+                        NavigationLink {
+                            SubscriptionCenterView()
+                        } label: {
+                            let unread = auroraCore.unreadSubscriptionCount()
+                            settingRow(
+                                icon: "bell.badge",
+                                title: "sub.title".localized,
+                                value: unread > 0 ? "+\(unread)" : "",
+                                isNavigable: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+
+                        Divider().overlay(AuroraColor.hairline)
+
+                        NavigationLink {
+                            AiTavernView()
+                        } label: {
+                            settingRow(
+                                icon: "sparkles",
+                                title: "tavern.title".localized,
+                                value: "",
+                                isNavigable: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+
+                        Divider().overlay(AuroraColor.hairline)
+
+                        NavigationLink {
+                            BackupSyncView()
+                        } label: {
+                            settingRow(
+                                icon: "lock.icloud",
+                                title: "backup.title".localized,
+                                value: "",
+                                isNavigable: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+
+                        Divider().overlay(AuroraColor.hairline)
+
+                        NavigationLink {
                             WatchlistScreen(onPlayVideo: onPlayVideo)
                         } label: {
                             settingRow(
@@ -305,7 +366,7 @@ public struct PersonalScreen: View {
                             )
                             .allowsHitTesting(false)
 
-                            AirPlayRoutePicker()
+                            AirPlayRoutePicker(tint: .clear)
                                 .frame(maxWidth: .infinity, minHeight: AuroraMetrics.minTouchTarget)
                                 .opacity(0.02)
                                 .accessibilityLabel("settings.airplay_title".localized)

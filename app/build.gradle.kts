@@ -22,8 +22,8 @@ android {
         applicationId = "com.aurorashelf.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 282
-        versionName = "2.20.0"
+        versionCode = 283
+        versionName = "2.21.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

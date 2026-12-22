@@ -19,7 +19,7 @@ pub enum StorageError {
     Lock,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledPluginRow {
     pub key: String,
@@ -84,6 +84,7 @@ impl AuroraDb {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrate_v1(&conn)?;
+        migrate_v2(&conn)?;
         let db = Self {
             root,
             conn: Arc::new(Mutex::new(conn)),
@@ -467,6 +468,23 @@ impl AuroraDb {
         )?;
         Ok(())
     }
+
+    pub fn list_flags(&self) -> Result<Vec<(String, String)>, StorageError> {
+        let conn = self.conn.lock().map_err(|_| StorageError::Lock)?;
+        let mut stmt = conn.prepare("SELECT name, value FROM app_flags ORDER BY name ASC")?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub(crate) fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, StorageError>,
+    ) -> Result<T, StorageError> {
+        let mut conn = self.conn.lock().map_err(|_| StorageError::Lock)?;
+        f(&mut conn)
+    }
 }
 
 fn map_plugin_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<InstalledPluginRow> {
@@ -613,6 +631,71 @@ fn migrate_v1(conn: &Connection) -> Result<(), StorageError> {
             PRIMARY KEY (event_key, identity)
         );
         INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('version', '1');
+        ",
+    )?;
+    Ok(())
+}
+
+fn migrate_v2(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS library_tracks (
+            track_key TEXT PRIMARY KEY,
+            source_key TEXT NOT NULL,
+            work_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            cover_url TEXT NOT NULL DEFAULT '',
+            media_kind TEXT NOT NULL DEFAULT 'comic',
+            known_chapter_count INTEGER NOT NULL DEFAULT 0,
+            latest_chapter_id TEXT NOT NULL DEFAULT '',
+            latest_chapter_title TEXT NOT NULL DEFAULT '',
+            unread_chapters INTEGER NOT NULL DEFAULT 0,
+            auto_cache INTEGER NOT NULL DEFAULT 0,
+            last_checked_ms INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL,
+            UNIQUE(source_key, work_id)
+        );
+        CREATE TABLE IF NOT EXISTS novel_progress (
+            work_key TEXT PRIMARY KEY,
+            source_key TEXT NOT NULL,
+            work_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            chapter_id TEXT NOT NULL,
+            chapter_title TEXT NOT NULL DEFAULT '',
+            chapter_index INTEGER NOT NULL DEFAULT 0,
+            char_offset INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS novel_bookmarks (
+            bookmark_id TEXT PRIMARY KEY,
+            work_key TEXT NOT NULL,
+            chapter_id TEXT NOT NULL,
+            chapter_title TEXT NOT NULL,
+            char_offset INTEGER NOT NULL DEFAULT 0,
+            snippet TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_novel_bookmarks_work ON novel_bookmarks (work_key, created_at DESC);
+        CREATE TABLE IF NOT EXISTS tavern_cards (
+            card_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            creator TEXT NOT NULL DEFAULT '',
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            avatar_b64 TEXT NOT NULL DEFAULT '',
+            card_json TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tavern_sessions (
+            session_id TEXT PRIMARY KEY,
+            card_id TEXT NOT NULL REFERENCES tavern_cards(card_id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            user_name TEXT NOT NULL DEFAULT 'User',
+            messages_json TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tavern_sessions_card ON tavern_sessions (card_id, updated_at DESC);
+        INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', '2');
         ",
     )?;
     Ok(())

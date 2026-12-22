@@ -41,6 +41,10 @@ LEGACY_PROVISIONED_UDIDS_FILE = f'{LEGACY_WEB_DIR}/provisioned_udids.json'
 APP_PROVISIONED_UDIDS_FILE = f'{LEGACY_WEB_DIR}/app/provisioned_udids.json'
 CONFIG_FILE = '/etc/netgrey-ota/api_config.json'
 TF_CONFIG_FILE = '/etc/netgrey-ota/testflight_invite_config.json'
+CLOUD_BACKUP_DIR = f'{STATE_DIR}/cloud_backups'
+CLOUD_BACKUP_MAX_BYTES = 10 * 1024 * 1024
+USER_ID_RE = re.compile(r'^[A-Za-z0-9_-]{8,32}$')
+POCKETBASE_REFRESH_URL = 'http://127.0.0.1:8090/api/collections/users/auth-refresh'
 ALLOWED_ORIGIN = 'https://bananarey.us'
 OTA_PUBLIC_URL = f'{ALLOWED_ORIGIN}/app/'
 
@@ -228,6 +232,67 @@ def sanitize_device_field(value, default='', max_len=64):
     if not cleaned:
         return default[:max_len]
     return cleaned[:max_len]
+
+
+def verify_pocketbase_bearer(auth_header):
+    raw = (auth_header or '').strip()
+    if not raw.startswith('Bearer '):
+        return None
+    token = raw[7:].strip()
+    if not token or len(token) > 4096:
+        return None
+    req = urllib.request.Request(
+        POCKETBASE_REFRESH_URL,
+        data=b'{}',
+        method='POST',
+        headers={
+            'Authorization': f'Bearer {token}',
+            'Content-Type': 'application/json',
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            if resp.status != 200:
+                return None
+            payload = json.loads(resp.read().decode('utf-8'))
+            rec = payload.get('record') if isinstance(payload, dict) else None
+            uid = str((rec or {}).get('id') or '').strip()
+            if USER_ID_RE.match(uid):
+                return uid
+            return None
+    except Exception:
+        return None
+
+
+def cloud_backup_path(user_id):
+    if not USER_ID_RE.match(str(user_id or '')):
+        raise ValueError('invalid user_id')
+    os.makedirs(CLOUD_BACKUP_DIR, mode=0o700, exist_ok=True)
+    return os.path.join(CLOUD_BACKUP_DIR, f'{user_id}.ngbak.json')
+
+
+def store_cloud_backup(user_id, raw_bytes):
+    if len(raw_bytes) > CLOUD_BACKUP_MAX_BYTES:
+        return 413, {'ok': False, 'error': '备份文件超过 10 MiB 上限'}
+    try:
+        obj = json.loads(raw_bytes.decode('utf-8'))
+    except Exception:
+        return 400, {'ok': False, 'error': '备份内容必须是合法的 JSON 信封'}
+    if not isinstance(obj, dict) or obj.get('format') != 'ngbak' or not isinstance(obj.get('ciphertext'), str) or not obj['ciphertext']:
+        return 400, {'ok': False, 'error': '仅接受端到端加密的 .ngbak 信封（format=ngbak）'}
+    target = cloud_backup_path(user_id)
+    target_dir = os.path.dirname(target)
+    fd, tmp_path = tempfile.mkstemp(prefix='.ngbak_', suffix='.tmp', dir=target_dir)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(raw_bytes)
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, target)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
+    return 200, {'ok': True, 'bytes': len(raw_bytes), 'updated_at': int(time.time())}
 
 
 def get_tf_config():
@@ -1066,17 +1131,62 @@ class OTAHandler(http.server.BaseHTTPRequestHandler):
             return None
         return data
 
+    def handle_cloud_backup_write(self, client_ip):
+        uid = verify_pocketbase_bearer(self.headers.get('Authorization'))
+        if not uid:
+            self.send_json(401, {'ok': False, 'error': '请先登录 Netgrey 账号后再执行云端加密备份'})
+            return
+        if is_rate_limited(f'cloud_backup_write:{uid}', limit=20, window_seconds=600):
+            self.send_json(429, {'ok': False, 'error': '云端备份过于频繁，请稍后再试'})
+            return
+        status, raw_body = self.read_bounded_body(CLOUD_BACKUP_MAX_BYTES)
+        if status == 413:
+            self.send_json(413, {'ok': False, 'error': '备份文件超过 10 MiB 上限'})
+            return
+        if status != 200 or raw_body is None:
+            self.send_json(400, {'ok': False, 'error': '无效的请求体'})
+            return
+        code, result = store_cloud_backup(uid, raw_body)
+        self.send_json(code, result)
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header('Access-Control-Allow-Origin', ALLOWED_ORIGIN)
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Token')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Token')
         self.send_header('Vary', 'Origin')
+        self.end_headers()
+
+    def do_PUT(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == '/api/backup/cloud':
+            self.handle_cloud_backup_write(self.get_client_ip())
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def do_DELETE(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == '/api/backup/cloud':
+            uid = verify_pocketbase_bearer(self.headers.get('Authorization'))
+            if not uid:
+                self.send_json(401, {'ok': False, 'error': '请先登录 Netgrey 账号'})
+                return
+            path = cloud_backup_path(uid)
+            if os.path.exists(path):
+                os.unlink(path)
+            self.send_json(200, {'ok': True, 'deleted': True})
+            return
+        self.send_response(404)
         self.end_headers()
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         client_ip = self.get_client_ip()
+
+        if parsed.path == '/api/backup/cloud':
+            self.handle_cloud_backup_write(client_ip)
+            return
 
         if parsed.path == '/api/udid/enroll':
             if is_rate_limited(f'udid_enroll:{client_ip}', limit=10, window_seconds=600):
@@ -1349,6 +1459,26 @@ class OTAHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         client_ip = self.get_client_ip()
+
+        if parsed.path == '/api/backup/cloud':
+            uid = verify_pocketbase_bearer(self.headers.get('Authorization'))
+            if not uid:
+                self.send_json(401, {'ok': False, 'error': '请先登录 Netgrey 账号后再拉取云端备份'})
+                return
+            path = cloud_backup_path(uid)
+            if not os.path.exists(path):
+                self.send_json(404, {'ok': False, 'error': '云端暂无加密备份'})
+                return
+            with open(path, 'rb') as f:
+                blob = f.read()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Length', str(len(blob)))
+            self.end_headers()
+            self.wfile.write(blob)
+            return
 
         if parsed.path == '/api/udid/enroll.mobileconfig':
             if is_rate_limited(f'udid_mobileconfig:{client_ip}', limit=20, window_seconds=600):

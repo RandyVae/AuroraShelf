@@ -29,6 +29,7 @@ public struct LivePlayerView: View {
     @State private var activeStreamRequestID = UUID()
     private static var streamContextCache: [String: (url: URL, timestamp: Date)] = [:]
     @State private var showRoomChat = false
+    @ObservedObject private var liveRecorder = LiveHlsRecorder.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -324,6 +325,18 @@ public struct LivePlayerView: View {
 
                     GlassEffectContainer(spacing: 8) {
                         HStack(spacing: 8) {
+                            if let hls = stream.hlsStreamUrl, hls.lowercased().hasPrefix("https://") {
+                                controlCircleButton(
+                                    systemImage: liveRecorder.isRecording ? "stop.circle.fill" : "record.circle",
+                                    label: liveRecorder.isRecording ? "Stop Recording" : "Record Live"
+                                ) {
+                                    if liveRecorder.isRecording {
+                                        liveRecorder.stop()
+                                    } else {
+                                        liveRecorder.start(title: stream.username, playlistURL: hls)
+                                    }
+                                }
+                            }
                             controlCircleButton(
                                 systemImage: "bubble.left.and.bubble.right",
                                 label: "live.open_chat_a11y".localized
