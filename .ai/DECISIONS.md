@@ -1,5 +1,16 @@
 # Existing Architectural Decisions
 
+## Settings-Only Source Pickers, X/Telegram/Reddit Plugin Repairs & Localized Auth CTA Matching (v2.22.2 Build 289)
+
+Date: 2026-12-23
+
+Status: Implemented, verified (52/52 plugins, 4/4 plugin SHA-256 parity across local/`plugins-sources`/mirror, Android unit/lint/16 KB V2+V3 signed APK + `FullSystemSourceProbeTest` 19/19 video / 10/11 comic / 2/2 live, iOS Release 0 warnings + `UniversalVideoEngineTests` 48/48 + `PluginFusionTests` 5/5 + iPad `SwipeBackTests` PASS + `LiveVideoSourceAuditTests` 4/4, serial Release QA across iPhone 18 Pro, temp iPad Pro 13-inch M5, and Android `netgrey_phone`, Visual QA Auditor 25/25 `VERDICT: PASS`), and shipped via Web OTA, TestFlight Build 289, Git `be83d1b` / tag `v2.22.2`, and GitHub Release.
+
+Decisions:
+1. **Settings-Only Comic/Live/Forum Source Selection**: Remove inline source switchers from Comics, Live, and Forum main tabs on iOS, iPadOS, and Android while keeping the Video Home channel strip intact. Consolidate all four source pickers inside Settings/Library and persist Forum source selection across sessions (`KEY_FORUM_SOURCE_ID` on Android; `aurora_selected_forum_source_id` on iOS).
+2. **X / Telegram / Reddit Plugin Fixes & Dual-Active Sync**: Upgrade `x_creator.js` (`v1.2.0`) to read public creator media via `api.fxtwitter.com` without mandatory login, upgrade `telegram_channel.js` (`v1.1.0`) out of `SUBSCRIPTION_GUIDED_PLUGIN_KEYS` with `telegram.me`/`telesco.pe` domains, background/video thumb extraction, cursor pagination, and `?embed=1` detail parsing, and upgrade `reddit_media.js` (`v1.1.0`) with login config, gallery extraction, JSON + `<shreddit-post>` dual parser, and honest `AUTH_REQUIRED` surfacing when anonymous access is blocked. Forward `opts.params` in `tools/plugin-runner/run.mjs`. Publish atomically to `plugins-sources` (`f22f359`) and `bananarey.us/plugins/sources/`.
+3. **Localized Auth CTA Detection & Empty-Hero/Card Spacing**: Because `parsePluginError` unwraps `AUTH_REQUIRED` into clean localized Chinese copy without keeping the English code prefix, extend `PluginSourceBridge.isConfirmationOrAuthError` on both platforms to recognize localized auth/verification phrases (`去验证`, `站点验证`, `同步会话`, `匿名访问`, `登录`), unwrap `PluginActionRequiredError` in `ForumSourceCatalog.swift` via `ForumFetchError.pluginAction`, promote `Verify / Login` as the primary CTA alongside secondary `Retry`, increase empty-hero top spacer (`60pt` -> `118pt`) across `ForumScreen`/`ComicsScreen`/`LiveScreen`, and top-align `ForumFeaturedCard` fallback titles (`lineLimit(2)`, `padding(.bottom, 36)`) to prevent badge collisions.
+
 ## Persistent `PlayerUIView`, Scope-Aware Search Hints & Zero-Clip Polish (v2.22.1 Build 288)
 
 Date: 2026-12-23

@@ -1,4 +1,29 @@
-## 最新交接：2026-12-23 — 细节打磨、iPad `PlayerUIView` 单实例旋转修复与全通道上线 · v2.22.1 (Build 288)
+## 最新交接：2026-12-23 — 源切换收口至设置、X/Telegram/Reddit 插件修复与双活同步、全通道上线 · v2.22.2 (Build 289)
+
+### 本次完成
+1. **源切换统一收口至「设置」**：移除 Android 与 iOS/iPadOS 漫画、直播、论坛主页源切换条（视频首页频道列维持不变），双端齐备 4 项源选择器及论坛源持久化。
+2. **三大论坛/创作者插件修复与双活同步（`plugins-sources` @ `f22f359`）**：
+   - `x_creator.js` `v1.2.0`（`api.fxtwitter.com` 公开媒体流、搜索、分页、推文详情）；
+   - `telegram_channel.js` `v1.1.0`（移出引导拦截、`telegram.me`/`telesco.pe`、缩略图/背景图、游标分页、`?embed=1` 详情）；
+   - `reddit_media.js` `v1.1.0`（会话登录、`gallery_data`/`media_metadata`、JSON/`<shreddit-post>` 双解析、诚实 `AUTH_REQUIRED`）；
+   - `tools/plugin-runner/run.mjs` 透传 `opts.params`；`plugins-sources` 分支与 `bananarey.us/plugins/sources/` 原子同步，4 个关键文件三端 SHA-256 100% 一致。
+3. **双端鉴权 CTA 与排版缺陷修复**：
+   - `PluginSourceBridge.swift` / `PluginSourceBridge.kt` 的 `isConfirmationOrAuthError` 补充中文鉴权关键词匹配；`ForumSourceCatalog.swift` 新增 `ForumFetchError.pluginAction` 去除「无法连接论坛：」前缀；
+   - `ForumScreen.swift` / `ComicsScreen.swift` / `LiveScreen.swift` 无 Hero 顶部占位高度 `60pt` → `118pt`；`ForumFeaturedCard` 无封面渐变文字顶对齐 `lineLimit(2)` + `padding(.bottom, 36)` 避开来源徽章；`ForumScreen.swift` 鉴权错误态主次按钮分级。
+4. **验证与 Visual QA**：
+   - 插件 `--validate-all` `52/52`、`publish_plugins.py` `40`/`6`/`6`/`1`；
+   - Android 单测/`lintDebug`/`lintVitalRelease`/16 KB `zipalign`/V2+V3 签名 APK（`150M`）、`FullSystemSourceProbeTest`（`19/19` 视频、`10/11` 漫画、`2/2` 直播）；
+   - iOS Release 0 警告、`UniversalVideoEngineTests` `48/48`、`PluginFusionTests` `5/5`、`SwipeBackTests` 旋转单实例 `PASS`、`LiveVideoSourceAuditTests` `4/4`；
+   - 三端串行 Release 验收 + Visual QA 子代理审查全部 **`25/25`** 截图：**`VERDICT: PASS`**，`AndroidRuntime:E` 为空。
+5. **全通道发布（`v2.22.2 Build 289`）**：
+   - Web OTA `https://bananarey.us/app/`（`HTTP 200`、`Netgrey.apk` `150M`、`Netgrey.ipa` `139M`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G`/`49%`）；
+   - TestFlight Build `289`（`Upload succeeded.`）；
+   - Git `be83d1b` / tag `v2.22.2`（GitHub Release 附件上传完毕后核对链接）。
+6. **已知非阻塞项与上游限制**：
+   - iOS 冷启动时 `ForumRepository.init()` 先于 `AuroraCore` 异步插件清单完成，可能导致此前选中的插件论坛源回退显示为 `All Boards`（后续可选监听插件加载完成后重恢复）。
+   - Reddit 在当前网络限制匿名访问，需在内置浏览器登录同步会话后浏览；`jable`/`supjav_com` CF、`myfans_creator` 403、`iwara_tv` BLOCKED、`哔咔` 需鉴权均诚实呈现；PocketBase SMTP 待 Randy 提供真实凭据。
+
+## 历史交接：2026-12-23 — 细节打磨、iPad `PlayerUIView` 单实例旋转修复与全通道上线 · v2.22.1 (Build 288)
 
 ### 本次完成
 1. **代码与插件打磨（commit `4ed4fac`，19 个文件）**：

@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.22.1 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.22.2 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,7 +23,7 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `4ed4fac`（2026-12-23），未提交 4 个文件
+- Git：`main` @ `be83d1b`（2026-12-23），未提交 4 个文件
 - 权威记忆文件：
   - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-23（今天）
   - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-23（今天）
@@ -32,19 +32,21 @@
   - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（59 天前）
   - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-23（今天）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-23 12:02 by `sync.py`
+- 最后同步：2026-12-23 19:29 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-23 · Build 288 / v2.22.1）：已完成 `v2.22.0` 融合后的全部细节打磨与存量回归修复（commit `4ed4fac` / tag `v2.22.1`）。核心改动：(1) 修复存量 iPad 旋转单实例回归：`AuroraPlayerSurface.swift` 支持 `player: AVPlayer?`，`VideoDetailPlaybackScreen.swift` 保持单一 `PlayerUIView` 实例（`SwipeBackTests/testVideoDetailRotatesFromPortraitToLandscapePreservesSinglePlayerSurface` 实测 **PASS 2.014s**）；(2) `SearchSheetView.swift` 按当前范围动态显示真实来源数（切到漫画显示 `Comics · 22`），`PluginManagerView.swift` 代理列按钮本地化为 `plugins.site_settings`；(3) Android 零截断与防孤字排版：`LiveScreen.kt` 精简为 `Stripchat`/`HornyStudents`/`Cam4`（`x=126..830/1080`），`SearchScreen.kt` 5 枚芯片（`全部`/`视频`/`漫画`/`资讯`/`扩展`）单行零截断（`x=84..854/1080`），`PersonalScreen.kt` `60 分钟轮询 · 追更书架与提醒` 与 `character_tavern.js` `v1.2.1` `V2/V3 角色卡检索与导入` 均单行零孤字；(4) 更新 `UniversalVideoEngineTests.swift` 兼容动态插件来源数（`19+11=30`、可搜索 `29`），清理 `LiveVideoSourceAuditTests.swift` 不可达分支警告。验证：Android 单测/`lintDebug`/`lintVitalRelease`/16 KB `zipalign`/V3.0 签名 Release APK（`150M`）与 `FullSystemSourceProbeTest`（`19/19` 视频、`10/11` 漫画、`哔咔` 需鉴权、`2/2` 直播）；iOS Release 零警告、`UniversalVideoEngineTests` `48/48`、`LiveVideoSourceAuditTests` `4/4`（`19/19` 原生视频 AVPlayer 首帧 PASS 含 `spankbang` `1920x1080` 与 `missav` `1280x720`，`hanime1_me`/`redgifs_short` 直连 PASS，5 个 `web_embed` PASS，`huavod` 直播切片 `206`）；三端串行 Release 实测（`iPhone 18 Pro`、临时 `QA-iPad-v2221` 已销毁、Android `netgrey_phone` 已关闭，`AndroidRuntime:E` 为空）与 Visual QA 子代理审查全部 19 张截图：**0 阻塞项，`VERDICT: PASS`**。已同步上线 Web OTA（`https://bananarey.us/app/`，`HTTP 200`，`2.22.1`/`Build 288`，`Netgrey.apk` `156,890,424` B、`Netgrey.ipa` `144,757,491` B、`/api/backup/cloud` 未鉴权 `401`、远端 `/` 剩 `7.5G` / `49%`）、TestFlight Build `288`（`Upload succeeded.`）、Git `4ed4fac` / tag `v2.22.1` 与 GitHub Release（香港繁体说明 + 双端安装包）。
+- 当前阶段（2026-12-23 · Build 289 / v2.22.2）：已完成漫画/直播/论坛源切换统一收口至「设置」与三大论坛/创作者插件修复（commit `be83d1b` / tag `v2.22.2`）。核心改动：(1) 移除 iOS、iPadOS 与 Android 漫画、直播及论坛主页源切换条（保留视频首页频道列），双端「设置/资料库」齐备 4 项源选择器并新增论坛源持久化（Android `KEY_FORUM_SOURCE_ID`、iOS `aurora_selected_forum_source_id`）；(2) 修复三大插件并双活同步至 `plugins-sources`（`f22f359`）与 `bananarey.us/plugins/sources/`（`index.json`/`x_creator.js`/`telegram_channel.js`/`reddit_media.js` 三端 SHA-256 100% 一致）：`x_creator.js` `v1.2.0`（`api.fxtwitter.com` 公开媒体流、搜索、分页与详情）、`telegram_channel.js` `v1.1.0`（移出引导拦截、`telegram.me`/`telesco.pe`、缩略图/背景图、`?embed=1` 详情）、`reddit_media.js` `v1.1.0`（会话登录、`gallery_data`/`media_metadata`、JSON+`<shreddit-post>` 双解析、诚实 `AUTH_REQUIRED`）；(3) 修复 `PluginSourceBridge.isConfirmationOrAuthError`（双端）中文鉴权关键词匹配，恢复 Reddit「去验证 / 登录」CTA 并去掉 iOS「无法连接论坛：」前缀；修正 iOS `ForumScreen`/`ComicsScreen`/`LiveScreen` 无 Hero 顶部占位（`60pt` → `118pt`）与 `ForumFeaturedCard` 无封面渐变文字和左下角徽章碰撞。验证：`run.mjs --validate-all` `52/52`、`publish_plugins.py` `40`/`6`/`6`/`1`；Android 单测/`lintDebug`/`lintVitalRelease`/16 KB `zipalign`/V2+V3 签名 APK（`150M`）、`FullSystemSourceProbeTest`（`19/19` 视频、`10/11` 漫画/`哔咔` 需鉴权、`2/2` 直播）；iOS Release 零警告、`UniversalVideoEngineTests` `48/48`、`PluginFusionTests` `5/5`、`SwipeBackTests` 旋转单实例 `PASS`、`LiveVideoSourceAuditTests` `4/4`；三端串行 Release 实测（`iPhone 18 Pro`、临时 `QA-iPad-v2222` 已删、Android `netgrey_phone` 已关，`AndroidRuntime:E` 为空）与 Visual QA 子代理审查全部 `25/25` 截图：**`VERDICT: PASS`**。已同步上线 Web OTA（`https://bananarey.us/app/`，`HTTP 200`，`2.22.2`/`Build 289`，`Netgrey.apk` `150M`、`Netgrey.ipa` `139M`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G`/`49%`）、TestFlight Build `289`（`Upload succeeded.`）、Git `be83d1b` / tag `v2.22.2`。
 - 进行中：无。
-- 下一步：可选打磨（`ios_06_plugin_hub`/`ios_07_game` 英文环境下少量中文文案与 `Comics` 空态热搜词、浅粉按钮对比度、搜索结果标题双行显示、PocketBase SMTP 待 Randy 提供真实凭据配置）。
-- 阻塞：无（已如实披露上游限制：`jable`/`supjav_com` CF、`myfans_creator` 403、`iwara_tv` BLOCKED、`哔咔` 需鉴权；绝不绕过验证码或防爬门禁；PocketBase SMTP 需真实凭据）。
+- 下一步：可选排查 iOS 论坛插件源冷启动在插件列表加载前恢复 `All Boards` 的初始化时序；PocketBase SMTP 待 Randy 提供真实凭据配置。
+- 阻塞：无（如实披露上游限制：Reddit 在部分网络限制匿名访问需内置浏览器登录同步会话、`jable`/`supjav_com` CF、`myfans_creator` 403、`iwara_tv` BLOCKED、`哔咔` 需鉴权；绝不绕过验证码或防爬门禁；PocketBase SMTP 需真实凭据）。
 - 最近一次更新：2026-12-23 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-23（Antigravity）：发布 `v2.22.2 (Build 289)`，将漫画/直播/论坛源切换统一收口至「设置」并修复三大论坛/创作者插件。(1) **设置收口与持久化**：移除 iOS/iPadOS 与 Android 漫画、直播及论坛主页源切换条（保留视频首页频道列），新增 Android `SettingsRoute.FORUM_SOURCES` / `KEY_FORUM_SOURCE_ID` 与 iOS `ForumSourcePickerSheet` / `aurora_selected_forum_source_id`；(2) **三大插件修复与双活同步**：`x_creator.js` `v1.2.0` 接入 `api.fxtwitter.com` 公开媒体流免登录读取，`telegram_channel.js` `v1.1.0` 移出引导拦截并完善 `telesco.pe`、`?embed=1` 图文与游标分页，`reddit_media.js` `v1.1.0` 补齐会话登录、`gallery_data`/`media_metadata` 与 JSON/`<shreddit-post>` 双解析（遇匿名限制诚实返回 `AUTH_REQUIRED`）；同步推送 `plugins-sources`（`f22f359`）与 `bananarey.us/plugins/sources/`（4 个关键文件三端 SHA-256 完全一致）；(3) **鉴权 CTA 与排版根治**：`PluginSourceBridge.isConfirmationOrAuthError`（双端）补充中文鉴权关键词（`去验证`/`站点验证`/`同步会话`/`匿名访问`/`登录`），`ForumSourceCatalog.swift` 新增 `ForumFetchError.pluginAction` 移除多余「无法连接论坛：」前缀；iOS `ForumScreen`/`ComicsScreen`/`LiveScreen` 无 Hero 顶部占位由 `60pt` 调至 `118pt`，`ForumFeaturedCard` 渐变底图文字改为顶对齐 `lineLimit(2)` + `padding(.bottom, 36)` 避开徽章。全通道上线（OTA、TestFlight Build `289`、Git `be83d1b` / tag `v2.22.2` / GitHub Release）。
 
 - 2026-12-23（Antigravity）：完成 `v2.22.1 (Build 288)` 细节打磨并修复存量 iPad 旋转 `PlayerUIView` 单实例回归。(1) **持久化播放器视图**：将 `AuroraPlayerSurface.player` 改为 `AVPlayer?` 并在 `VideoDetailPlaybackScreen.swift` 保留 `else` 分支配合 `.opacity((player == nil || isBuffering) ? 0.01 : 1)`，避免 `player` 瞬时为空或横竖屏切换时重建 `PlayerUIView`（iPad `SwipeBackTests` 实测 `2.014s` PASS）；(2) **动态搜索提示与本地化**：`SearchSheetView` 根据 `activeScope` 显示对应源数量（`Comics · 22` 等），`PluginManagerView` 代理设置按钮改为 `plugins.site_settings`；(3) **Android 零截断与防孤字**：精简直播标签、收窄搜索芯片间距至 `6.dp` 并收短文案（5 芯片单行 `x=84..854/1080`）、精简订阅副标题与 `character_tavern.js` `v1.2.1` 简介；(4) **测试适配与 APFS 注意事项**：`UniversalVideoEngineTests` 改按 `nativeSources` + 插件数动态断言；记录 macOS 大小写不敏感 APFS 上 `AuroraShelf.app/plugins` 与 `PlugIns/AuroraShelfTests.xctest` 碰撞会导致连续两次 `xcodebuild test` 覆写测试包（运行测试前清理 `Debug-iphonesimulator/AuroraShelf.app/plugins` 可避开）。全通道同步上线（OTA、TestFlight Build `288`、Git `4ed4fac` / tag `v2.22.1` / GitHub Release）。
 
@@ -211,6 +213,8 @@
 - 最近一次更新：2026-11-08 by Antigravity (gemini-3.8-flash)
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-23（Antigravity）：发布 `v2.22.2 (Build 289)`，将漫画/直播/论坛源切换统一收口至「设置」并修复三大论坛/创作者插件。(1) **设置收口与持久化**：移除 iOS/iPadOS 与 Android 漫画、直播及论坛主页源切换条（保留视频首页频道列），新增 Android `SettingsRoute.FORUM_SOURCES` / `KEY_FORUM_SOURCE_ID` 与 iOS `ForumSourcePickerSheet` / `aurora_selected_forum_source_id`；(2) **三大插件修复与双活同步**：`x_creator.js` `v1.2.0` 接入 `api.fxtwitter.com` 公开媒体流免登录读取，`telegram_channel.js` `v1.1.0` 移出引导拦截并完善 `telesco.pe`、`?embed=1` 图文与游标分页，`reddit_media.js` `v1.1.0` 补齐会话登录、`gallery_data`/`media_metadata` 与 JSON/`<shreddit-post>` 双解析（遇匿名限制诚实返回 `AUTH_REQUIRED`）；同步推送 `plugins-sources`（`f22f359`）与 `bananarey.us/plugins/sources/`（4 个关键文件三端 SHA-256 完全一致）；(3) **鉴权 CTA 与排版根治**：`PluginSourceBridge.isConfirmationOrAuthError`（双端）补充中文鉴权关键词（`去验证`/`站点验证`/`同步会话`/`匿名访问`/`登录`），`ForumSourceCatalog.swift` 新增 `ForumFetchError.pluginAction` 移除多余「无法连接论坛：」前缀；iOS `ForumScreen`/`ComicsScreen`/`LiveScreen` 无 Hero 顶部占位由 `60pt` 调至 `118pt`，`ForumFeaturedCard` 渐变底图文字改为顶对齐 `lineLimit(2)` + `padding(.bottom, 36)` 避开徽章。全通道上线（OTA、TestFlight Build `289`、Git `be83d1b` / tag `v2.22.2` / GitHub Release）。
 
 - 2026-12-23（Antigravity）：完成 `v2.22.1 (Build 288)` 细节打磨并修复存量 iPad 旋转 `PlayerUIView` 单实例回归。(1) **持久化播放器视图**：将 `AuroraPlayerSurface.player` 改为 `AVPlayer?` 并在 `VideoDetailPlaybackScreen.swift` 保留 `else` 分支配合 `.opacity((player == nil || isBuffering) ? 0.01 : 1)`，避免 `player` 瞬时为空或横竖屏切换时重建 `PlayerUIView`（iPad `SwipeBackTests` 实测 `2.014s` PASS）；(2) **动态搜索提示与本地化**：`SearchSheetView` 根据 `activeScope` 显示对应源数量（`Comics · 22` 等），`PluginManagerView` 代理设置按钮改为 `plugins.site_settings`；(3) **Android 零截断与防孤字**：精简直播标签、收窄搜索芯片间距至 `6.dp` 并收短文案（5 芯片单行 `x=84..854/1080`）、精简订阅副标题与 `character_tavern.js` `v1.2.1` 简介；(4) **测试适配与 APFS 注意事项**：`UniversalVideoEngineTests` 改按 `nativeSources` + 插件数动态断言；记录 macOS 大小写不敏感 APFS 上 `AuroraShelf.app/plugins` 与 `PlugIns/AuroraShelfTests.xctest` 碰撞会导致连续两次 `xcodebuild test` 覆写测试包（运行测试前清理 `Debug-iphonesimulator/AuroraShelf.app/plugins` 可避开）。全通道同步上线（OTA、TestFlight Build `288`、Git `4ed4fac` / tag `v2.22.1` / GitHub Release）。
 

@@ -1,6 +1,20 @@
 # Project State
 
-## 最新工作状态（2026年12月23日 · 细节打磨＋iPad `PlayerUIView` 旋转回归修复＋全通道上线 · v2.22.1 Build 288）
+## 最新工作状态（2026年12月23日 · 漫画/直播/论坛源切换收口至设置＋三大论坛插件修复与双活同步＋鉴权按钮与排版修复＋全通道上线 · v2.22.2 Build 289）
+
+- **版本号全链路同步至 `v2.22.2 (Build 289)`**：`./scripts/publish_ota.sh --check-versions` PASS。
+- **核心改动（commit `be83d1b`，`plugins-sources` `f22f359`）**：
+  - **源切换统一收口至「设置」**：移除 Android `ComicScreen.kt` `comic-source-bar`、`LiveScreen.kt` 直播源芯片、`ForumScreen.kt` `forum-category-bar` 及 iOS `ComicsScreen.swift` `ComicPlatformsShelf`、`LiveScreen.swift` `LivePlatformsShelf`、`ForumScreen.swift` `ForumBoardsShelf`（保留视频首页频道列）；新增 Android `SettingsRoute.FORUM_SOURCES` / `ForumSourcesPage` / `KEY_FORUM_SOURCE_ID` 与 iOS `ForumSourcePickerSheet` / `aurora_selected_forum_source_id`（`12/12` 语种 `Localizable.strings` `plutil -lint` 通过）。
+  - **三大论坛/创作者插件修复与双活同步**：修复 `tools/plugin-runner/run.mjs` `opts.params` 透传；`x_creator.js` `v1.2.0` 接入 `api.fxtwitter.com` 公开媒体流、搜索、分页与推文详情；`telegram_channel.js` `v1.1.0` 移出引导拦截并补齐 `telegram.me`/`telesco.pe`、缩略图/背景图、游标分页与 `?embed=1` 图文；`reddit_media.js` `v1.1.0` 补齐登录会话、`gallery_data`/`media_metadata` 相簿与 JSON/`<shreddit-post>` 双解析（匿名受限时返回诚实 `AUTH_REQUIRED`）。`plugins-sources`（`f22f359`）与 `bananarey.us/plugins/sources/` 原子同步，`index.json`、`x_creator.js`、`telegram_channel.js`、`reddit_media.js` 三端 SHA-256 100% 一致。
+  - **双端鉴权 CTA 与排版修复**：`PluginSourceBridge.swift` / `PluginSourceBridge.kt` 的 `isConfirmationOrAuthError` 补充中文鉴权关键词（`去验证`/`站点验证`/`同步会话`/`匿名访问`/`登录`）；`ForumSourceCatalog.swift` 新增 `ForumFetchError.pluginAction` 去除「无法连接论坛：」前缀；`ForumScreen.swift`/`ComicsScreen.swift`/`LiveScreen.swift` 无 Hero 占位由 `60pt` 调至 `118pt`；`ForumFeaturedCard` 无封面渐变文字改为顶对齐 `lineLimit(2)` + `padding(.bottom, 36)` 避开来源徽章；`ForumScreen.swift` 鉴权错误态以 `Verify / Login` 为主按钮、`Retry` 为次按钮。
+- **验证与全通道发布**：
+  - 插件：`--validate-all` `52/52 PASS`，`publish_plugins.py --check` `40`/`6`/`6`/`1`。
+  - Android：单测/`lintDebug`/`lintVitalRelease`/16 KB `zipalign`/V2+V3 签名 Release APK（`150M`）、`FullSystemSourceProbeTest`（`19/19` 视频、`10/11` 漫画/`哔咔` 需鉴权、`2/2` 直播）。
+  - iOS：Release 0 警告、`UniversalVideoEngineTests` `48/48`、`PluginFusionTests` `5/5`、`SwipeBackTests` 旋转单实例 `PASS`、`LiveVideoSourceAuditTests` `4/4`。
+  - 串行 Release 模拟器实测（`iPhone 18 Pro`、临时 `QA-iPad-v2222` 已销毁、Android `netgrey_phone` 已关闭，`AndroidRuntime:E` 为空）+ Visual QA 子代理审查全部 **`25/25`** 截图：**`VERDICT: PASS`**。
+  - Web OTA `https://bananarey.us/app/`（`HTTP 200`、`2.22.2`/`Build 289`、`Netgrey.apk` `150M`、`Netgrey.ipa` `139M`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G` / `49%`）、TestFlight Build `289`（`Upload succeeded.`）、Git `be83d1b` / tag `v2.22.2`。
+
+## 历史工作状态（2026年12月23日 · 细节打磨＋iPad `PlayerUIView` 旋转回归修复＋全通道上线 · v2.22.1 Build 288）
 
 - **版本号全链路同步至 `v2.22.1 (Build 288)`**：`./scripts/publish_ota.sh --check-versions` PASS。
 - **核心打磨与修复（commit `4ed4fac`，19 个文件）**：
