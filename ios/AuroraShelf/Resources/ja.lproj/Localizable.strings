@@ -631,3 +631,8 @@
 "backup.cloud_delete" = "Delete Cloud Backup";
 "backup.login_required" = "Sign in to sync zero-knowledge encrypted backups";
 "backup.concurrency_title" = "Download Concurrency";
+
+"settings.forum_source" = "現在のフォーラムソース";
+"settings.forum_source_header" = "フォーラムソース · %d 件設定済み";
+"forum.select_source" = "フォーラムソースを選択";
+"settings.live_source_header" = "配信ソース · %d 件設定済み";

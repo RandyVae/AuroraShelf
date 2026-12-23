@@ -631,3 +631,8 @@
 "backup.cloud_delete" = "刪除雲端密文備份";
 "backup.login_required" = "登入 Netgrey 帳戶後可使用雲端加密備份同步";
 "backup.concurrency_title" = "三級下載並發限流";
+
+"settings.forum_source" = "目前論壇源";
+"settings.forum_source_header" = "論壇來源 · %d 個已配置適配";
+"forum.select_source" = "選擇論壇源";
+"settings.live_source_header" = "直播來源 · %d 個已配置適配";

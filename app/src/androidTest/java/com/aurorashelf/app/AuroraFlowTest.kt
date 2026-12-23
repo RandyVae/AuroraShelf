@@ -110,7 +110,6 @@ class AuroraFlowTest {
 
         compose.onNodeWithContentDescription("论坛").performClick()
         compose.onNodeWithTag("forum-feed").assertExists()
-        compose.onNodeWithTag("forum-category-bar").assertExists()
 
         compose.onNodeWithContentDescription("我的").performClick()
         compose.onNodeWithTag("personal-overview").assertExists()

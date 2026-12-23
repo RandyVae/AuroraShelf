@@ -22,7 +22,7 @@ object PluginSourceBridge {
     const val FRAGMENT_PREFIX = "aurora_plugin="
 
     val DEDUPLICATED_COMIC_PLUGIN_KEYS: Set<String> = setOf("ehentai_org")
-    val SUBSCRIPTION_GUIDED_PLUGIN_KEYS: Set<String> = setOf("x_creator", "telegram_channel", "fanbox_creator")
+    val SUBSCRIPTION_GUIDED_PLUGIN_KEYS: Set<String> = setOf("fanbox_creator")
     val EXTENSION_PLUGIN_TYPES: Set<String> = setOf("novel", "voice", "tavern", "game")
 
     fun pluginDomainFor(plugin: InstalledPluginInfo): UnifiedSourceDomain = when {
@@ -72,7 +72,12 @@ object PluginSourceBridge {
         return upper.contains("CONFIRM_REQUIRED") ||
             upper.contains("AUTH_REQUIRED") ||
             upper.contains("LOGIN_REQUIRED") ||
-            upper.contains("CLOUDFLARE")
+            upper.contains("CLOUDFLARE") ||
+            codeOrMessage.contains("去验证") ||
+            codeOrMessage.contains("站点验证") ||
+            codeOrMessage.contains("同步会话") ||
+            codeOrMessage.contains("匿名访问") ||
+            codeOrMessage.contains("登录")
     }
 
     fun parseFeeds(plugin: InstalledPluginInfo): List<Pair<String, String>> {
@@ -150,6 +155,27 @@ object PluginSourceBridge {
         val decodedId = runCatching { URLDecoder.decode(rawId, StandardCharsets.UTF_8.name()) }.getOrDefault(rawId)
         if (pluginKey.isBlank() || decodedId.isBlank()) return null
         return pluginKey to decodedId
+    }
+
+    fun sessionLoginUrl(plugin: InstalledPluginInfo): String = when (plugin.key.removePrefix("plugin:")) {
+        "reddit_media" -> "https://www.reddit.com/login/"
+        "x_creator" -> "https://x.com/i/flow/login"
+        else -> plugin.homepage.ifBlank {
+            plugin.domains.firstOrNull()?.let { "https://$it" } ?: "https://example.com"
+        }
+    }
+
+    fun sessionAllowedDomains(plugin: InstalledPluginInfo): List<String> {
+        val extras = when (plugin.key.removePrefix("plugin:")) {
+            "reddit_media" -> listOf(
+                "reddit.com", "www.reddit.com", "old.reddit.com",
+                "accounts.reddit.com", "oauth.reddit.com",
+                "accounts.google.com", "appleid.apple.com", "account.apple.com",
+            )
+            "x_creator" -> listOf("x.com", "twitter.com")
+            else -> emptyList()
+        }
+        return (plugin.domains + extras).map(String::trim).filter(String::isNotBlank).distinct()
     }
 
     fun findPlugin(key: String, plugins: List<InstalledPluginInfo> = AuroraCoreManager.plugins.value): InstalledPluginInfo? {

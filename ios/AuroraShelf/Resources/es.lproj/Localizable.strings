@@ -631,3 +631,8 @@
 "backup.cloud_delete" = "Delete Cloud Backup";
 "backup.login_required" = "Sign in to sync zero-knowledge encrypted backups";
 "backup.concurrency_title" = "Download Concurrency";
+
+"settings.forum_source" = "Fuente de foro actual";
+"settings.forum_source_header" = "Fuentes de foro · %d configuradas";
+"forum.select_source" = "Seleccionar fuente de foro";
+"settings.live_source_header" = "Fuentes en vivo · %d configuradas";

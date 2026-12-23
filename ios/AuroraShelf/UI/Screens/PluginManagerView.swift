@@ -271,14 +271,11 @@ public struct PluginManagerView: View {
             )
         }
         .sheet(item: $webSessionTarget) { plugin in
-            let url = plugin.homepage.isEmpty
-                ? (plugin.domains.first.map { "https://\($0)" } ?? "https://example.com")
-                : plugin.homepage
             SiteSessionWebSheet(
                 sourceKey: plugin.key,
                 sourceName: plugin.name,
-                initialUrl: url,
-                declaredDomains: plugin.domains,
+                initialUrl: PluginSourceBridge.sessionLoginURL(for: plugin),
+                declaredDomains: PluginSourceBridge.sessionAllowedDomains(for: plugin),
                 confirmationRuleJson: plugin.confirmationRuleJson,
                 onSessionSynced: { count in
                     statusMessage = "plugins.session_synced".localized(plugin.name, count)

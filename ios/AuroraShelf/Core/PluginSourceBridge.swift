@@ -19,7 +19,7 @@ public struct PluginActionRequiredError: LocalizedError, Sendable {
 public enum PluginSourceBridge {
     public static let fragmentPrefix = "aurora_plugin="
     public static let deduplicatedComicPluginKeys: Set<String> = ["ehentai_org"]
-    public static let subscriptionGuidedPluginKeys: Set<String> = ["x_creator", "telegram_channel", "fanbox_creator"]
+    public static let subscriptionGuidedPluginKeys: Set<String> = ["fanbox_creator"]
     public static let extensionPluginTypes: Set<String> = ["novel", "voice", "tavern", "game"]
 
     nonisolated(unsafe) private static var snapshotLock = NSLock()
@@ -96,6 +96,11 @@ public enum PluginSourceBridge {
             || upper.contains("AUTH_REQUIRED")
             || upper.contains("LOGIN_REQUIRED")
             || upper.contains("CLOUDFLARE")
+            || codeOrMessage.contains("去验证")
+            || codeOrMessage.contains("站点验证")
+            || codeOrMessage.contains("同步会话")
+            || codeOrMessage.contains("匿名访问")
+            || codeOrMessage.contains("登录")
     }
 
     public static func parseFeeds(for plugin: InstalledPluginInfo) -> [(key: String, label: String)] {
@@ -175,6 +180,40 @@ public enum PluginSourceBridge {
         let workId = encodedId.removingPercentEncoding ?? encodedId
         guard !key.isEmpty, !workId.isEmpty else { return nil }
         return (key, workId)
+    }
+
+    public static func sessionLoginURL(for plugin: InstalledPluginInfo) -> String {
+        switch plugin.key {
+        case "reddit_media":
+            return "https://www.reddit.com/login/"
+        case "x_creator":
+            return "https://x.com/i/flow/login"
+        default:
+            if !plugin.homepage.isEmpty { return plugin.homepage }
+            return plugin.domains.first.map { "https://\($0)" } ?? "https://example.com"
+        }
+    }
+
+    public static func sessionAllowedDomains(for plugin: InstalledPluginInfo) -> [String] {
+        let extras: [String]
+        switch plugin.key {
+        case "reddit_media":
+            extras = [
+                "reddit.com", "www.reddit.com", "old.reddit.com",
+                "accounts.reddit.com", "oauth.reddit.com",
+                "accounts.google.com", "appleid.apple.com", "account.apple.com",
+            ]
+        case "x_creator":
+            extras = ["x.com", "twitter.com"]
+        default:
+            extras = []
+        }
+        var seen = Set<String>()
+        return (plugin.domains + extras).compactMap { raw in
+            let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty, seen.insert(clean).inserted else { return nil }
+            return clean
+        }
     }
 
     public static func findPlugin(_ key: String, in plugins: [InstalledPluginInfo] = pluginsSnapshot()) -> InstalledPluginInfo? {

@@ -631,3 +631,8 @@
 "backup.cloud_delete" = "Delete Cloud Backup";
 "backup.login_required" = "Sign in to sync zero-knowledge encrypted backups";
 "backup.concurrency_title" = "Download Concurrency";
+
+"settings.forum_source" = "แหล่งฟอรัมปัจจุบัน";
+"settings.forum_source_header" = "แหล่งฟอรัม · กำหนดค่าแล้ว %d แหล่ง";
+"forum.select_source" = "เลือกแหล่งฟอรัม";
+"settings.live_source_header" = "แหล่งถ่ายทอดสด · กำหนดค่าแล้ว %d แหล่ง";

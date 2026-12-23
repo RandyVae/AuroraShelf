@@ -153,6 +153,7 @@ private enum ForumFetchError: LocalizedError, Sendable {
     case invalidURL
     case invalidResponse
     case httpStatus(Int)
+    case pluginAction(String)
     case transport(String)
 
     var errorDescription: String? {
@@ -163,6 +164,8 @@ private enum ForumFetchError: LocalizedError, Sendable {
             return "论坛返回了无法识别的数据，请稍后重试。"
         case .httpStatus(let status):
             return "论坛请求失败（HTTP \(status)），请稍后重试。"
+        case .pluginAction(let message):
+            return message
         case .transport(let message):
             return "无法连接论坛：\(message)"
         }
@@ -522,6 +525,8 @@ public final class ForumRepository: ObservableObject {
         detailCache[post.compositeID]
     }
 
+    public static let selectedBoardStorageKey = "aurora_selected_forum_source_id"
+
     private init() {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 15
@@ -531,7 +536,16 @@ public final class ForumRepository: ObservableObject {
         ]
         self.session = URLSession.permissive(configuration: config)
         self.postFetcher = nil
-        if let snapshot = SourceSnapshotStore.shared.getForumFeed(boardKey: "all"),
+        let savedBoardId = UserDefaults.standard.string(forKey: Self.selectedBoardStorageKey) ?? ""
+        if !savedBoardId.isEmpty,
+           let matched = ForumSourceCatalog.allBoards.first(where: { $0.id == savedBoardId }) {
+            self.selectedBoardFid = matched.fid
+        } else {
+            self.selectedBoardFid = nil
+        }
+        let key = selectedBoardFid.map(String.init) ?? "all"
+        if !savedBoardId.hasPrefix("plugin:"),
+           let snapshot = SourceSnapshotStore.shared.getForumFeed(boardKey: key),
            !snapshot.items.isEmpty {
             self.posts = snapshot.items
             print("[AuroraPerf] forum_swr_init count=\(snapshot.items.count) fresh=\(snapshot.isFresh)")
@@ -558,6 +572,10 @@ public final class ForumRepository: ObservableObject {
     public func selectBoard(_ fid: Int?) {
         guard selectedBoardFid != fid else { return }
         selectedBoardFid = fid
+        if postFetcher == nil {
+            let storedId = fid.flatMap { target in ForumSourceCatalog.allBoards.first(where: { $0.fid == target })?.id } ?? ""
+            UserDefaults.standard.set(storedId, forKey: Self.selectedBoardStorageKey)
+        }
         if postFetcher == nil,
            let snapshot = SourceSnapshotStore.shared.getForumFeed(boardKey: fid.map(String.init) ?? "all"),
            !snapshot.items.isEmpty {
@@ -808,6 +826,8 @@ public final class ForumRepository: ObservableObject {
                         return (fid, .success(posts))
                     } catch let error as ForumFetchError {
                         return (fid, .failure(error))
+                    } catch let error as PluginActionRequiredError {
+                        return (fid, .failure(.pluginAction(error.message)))
                     } catch {
                         return (fid, .failure(ForumFetchError.transport(error.localizedDescription)))
                     }

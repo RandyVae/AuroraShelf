@@ -141,6 +141,7 @@ private enum class SettingsRoute {
     VIDEO_SOURCES,
     COMIC_SOURCES,
     LIVE_SOURCES,
+    FORUM_SOURCES,
     PLUGIN_MANAGER,
     DISCOVERY_PLAZA,
     SUBSCRIPTIONS,
@@ -173,6 +174,7 @@ internal fun PersonalScreen(
     comicSources: List<ComicSourceInfo>,
     selectedComicSourceId: String,
     selectedLiveSourceId: String = LiveSourceCatalog.STRIPCHAT.id,
+    selectedForumSourceId: String? = null,
     comicDownloadedChapters: List<DownloadedComicChapter> = emptyList(),
     onVideo: (VideoItem) -> Unit,
     onFavorite: (VideoItem) -> Unit,
@@ -180,6 +182,7 @@ internal fun PersonalScreen(
     onSave: (String) -> Unit,
     onComicSource: (String) -> Unit,
     onLiveSource: (String) -> Unit = {},
+    onForumSource: (String?) -> Unit = {},
     onOpenCached: (VideoItem) -> Unit,
     onOpenComicDownload: (DownloadedComicChapter) -> Unit = {},
     onRemoveComicDownload: (String) -> Unit = {},
@@ -284,11 +287,13 @@ internal fun PersonalScreen(
                                 comicSources = comicSources,
                                 selectedComicSourceId = selectedComicSourceId,
                                 selectedLiveSourceId = selectedLiveSourceId,
+                                selectedForumSourceId = selectedForumSourceId,
                                 comicDownloadedChapters = comicDownloadedChapters,
                                 initialRoute = settingsInitialRoute,
                                 onSave = onSave,
                                 onComicSource = onComicSource,
                                 onLiveSource = onLiveSource,
+                                onForumSource = onForumSource,
                                 onOpenCached = onOpenCached,
                                 onOpenComicDownload = onOpenComicDownload,
                                 onRemoveComicDownload = onRemoveComicDownload,
@@ -593,11 +598,13 @@ private fun SettingsScreen(
     comicSources: List<ComicSourceInfo>,
     selectedComicSourceId: String,
     selectedLiveSourceId: String,
+    selectedForumSourceId: String?,
     comicDownloadedChapters: List<DownloadedComicChapter>,
     initialRoute: SettingsRoute = SettingsRoute.OVERVIEW,
     onSave: (String) -> Unit,
     onComicSource: (String) -> Unit,
     onLiveSource: (String) -> Unit,
+    onForumSource: (String?) -> Unit,
     onOpenCached: (VideoItem) -> Unit,
     onOpenComicDownload: (DownloadedComicChapter) -> Unit,
     onRemoveComicDownload: (String) -> Unit,
@@ -700,6 +707,12 @@ private fun SettingsScreen(
                 onBack = effectiveBack,
                 showBackButton = showBack,
             )
+            SettingsRoute.FORUM_SOURCES -> ForumSourcesPage(
+                selectedSourceId = selectedForumSourceId,
+                onSource = onForumSource,
+                onBack = effectiveBack,
+                showBackButton = showBack,
+            )
             SettingsRoute.PLUGIN_MANAGER -> PluginManagerPage(
                 onBack = effectiveBack,
                 showBackButton = showBack,
@@ -755,6 +768,7 @@ private fun SettingsScreen(
             selectedSource = ContentSourceCatalog.find(currentUrl),
             selectedComicSource = comicSources.find { it.id == selectedComicSourceId },
             selectedLiveSource = LiveSourceCatalog.find(selectedLiveSourceId),
+            selectedForumSourceId = selectedForumSourceId,
             completedCount = completedCount,
             downloadedBytes = downloadedBytes,
             completedComicCount = completedComicCount,
@@ -782,6 +796,7 @@ private fun SettingsScreen(
             onVideoSources = { route = SettingsRoute.VIDEO_SOURCES },
             onComicSources = { route = SettingsRoute.COMIC_SOURCES },
             onLiveSources = { route = SettingsRoute.LIVE_SOURCES },
+            onForumSources = { route = SettingsRoute.FORUM_SOURCES },
             onPluginManager = { route = SettingsRoute.PLUGIN_MANAGER },
             onDiscoveryPlaza = { route = SettingsRoute.DISCOVERY_PLAZA },
             onSubscriptions = { route = SettingsRoute.SUBSCRIPTIONS },
@@ -864,6 +879,7 @@ private fun SettingsOverview(
     selectedSource: ContentSource?,
     selectedComicSource: ComicSourceInfo?,
     selectedLiveSource: LiveSourceInfo?,
+    selectedForumSourceId: String?,
     completedCount: Int,
     downloadedBytes: Long,
     completedComicCount: Int,
@@ -882,6 +898,7 @@ private fun SettingsOverview(
     onVideoSources: () -> Unit,
     onComicSources: () -> Unit,
     onLiveSources: () -> Unit,
+    onForumSources: () -> Unit,
     onPluginManager: () -> Unit,
     onDiscoveryPlaza: () -> Unit,
     onSubscriptions: () -> Unit,
@@ -935,6 +952,18 @@ private fun SettingsOverview(
                     value = selectedLiveSource?.name ?: "Stripchat",
                     onClick = onLiveSources,
                     modifier = Modifier.testTag("settings-live-sources"),
+                )
+                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                val activeForumLabel = remember(selectedForumSourceId, installedPlugins) {
+                    forumSourceOptions(installedPlugins).firstOrNull { it.id == selectedForumSourceId }?.name ?: "全部原生论坛"
+                }
+                SettingsNavigationRow(
+                    icon = { Icon(Icons.Default.Forum, contentDescription = null) },
+                    title = "论坛源",
+                    supporting = "管理社区板块与资讯订阅来源",
+                    value = activeForumLabel,
+                    onClick = onForumSources,
+                    modifier = Modifier.testTag("settings-forum-sources"),
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsNavigationRow(
@@ -2454,6 +2483,144 @@ private fun LiveSourceOption(
         ) {
             Icon(
                 if (selected) Icons.Default.CheckCircle else Icons.Default.LiveTv,
+                contentDescription = null,
+                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    source.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    source.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) scheme.onPrimaryContainer.copy(alpha = 0.82f) else scheme.onSurfaceVariant,
+                )
+            }
+            if (selected) {
+                Text(
+                    "使用中",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.primary,
+                )
+            }
+        }
+    }
+}
+
+private data class ForumSourceOptionInfo(
+    val id: String?,
+    val name: String,
+    val description: String,
+)
+
+private fun forumSourceOptions(
+    plugins: List<com.aurorashelf.app.core.InstalledPluginInfo>,
+): List<ForumSourceOptionInfo> {
+    val native = listOf(
+        ForumSourceOptionInfo(null, "全部原生论坛", "合并展示草榴、达盖尔与 91 自拍论坛"),
+        ForumSourceOptionInfo("t66y", "草榴社区", "经典社区技术与综合讨论区"),
+        ForumSourceOptionInfo("t66y_16", "达盖尔的旗帜", "原创摄影与图文分享板块"),
+        ForumSourceOptionInfo("t906", "91自拍论坛", "社区主力原创与互动交流区"),
+    )
+    val pluginRows = com.aurorashelf.app.core.PluginSourceBridge.enabledForumPlugins(plugins)
+        .sortedBy { it.key }
+        .map { plugin ->
+            ForumSourceOptionInfo(
+                id = "plugin:${plugin.key}",
+                name = plugin.name,
+                description = plugin.description.ifBlank { "资讯订阅插件 · AuroraCore" },
+            )
+        }
+    return native + pluginRows
+}
+
+@Composable
+private fun ForumSourcesPage(
+    selectedSourceId: String?,
+    onSource: (String?) -> Unit,
+    onBack: () -> Unit,
+    showBackButton: Boolean = true,
+) {
+    val installedPlugins by AuroraCoreManager.plugins.collectAsStateWithLifecycle()
+    val allSources = remember(installedPlugins) { forumSourceOptions(installedPlugins) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    val filteredSources = remember(filter, allSources) {
+        allSources.filter { source ->
+            filter.isBlank() || source.name.contains(filter, ignoreCase = true) ||
+                source.description.contains(filter, ignoreCase = true)
+        }
+    }
+    SettingsSubpageScaffold(
+        title = "论坛源",
+        subtitle = "选择后立即刷新论坛与资讯内容",
+        onBack = onBack,
+        listTag = "forum-sources-page",
+        showBackButton = showBackButton,
+    ) {
+        item {
+            AuroraSearchBar(
+                query = filter,
+                onQueryChange = { filter = it },
+                placeholder = "搜索论坛或资讯源",
+                onSearch = {},
+                onClear = { filter = "" },
+            )
+        }
+        if (filteredSources.isEmpty()) {
+            item {
+                Text(
+                    "没有匹配的论坛源",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 48.dp),
+                )
+            }
+        } else {
+            items(filteredSources, key = { it.id ?: "__all__" }) { source ->
+                ForumSourceOptionCard(
+                    source = source,
+                    selected = selectedSourceId == source.id,
+                    onClick = { onSource(source.id) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForumSourceOptionCard(
+    source: ForumSourceOptionInfo,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        onClick = {
+            AuroraHaptics.segmentTick(haptic)
+            if (!selected) onClick()
+        },
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) scheme.primaryContainer else scheme.surfaceContainerLow,
+            contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+        ),
+        shape = MaterialTheme.shapes.large,
+        border = if (selected) BorderStroke(1.5.dp, scheme.primary) else null,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Icon(
+                if (selected) Icons.Default.CheckCircle else Icons.Default.Forum,
                 contentDescription = null,
                 tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
             )

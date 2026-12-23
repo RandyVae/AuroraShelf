@@ -434,16 +434,7 @@ private fun LiveFeed(
                             isScrolled = isScrolled,
                             applyBackground = false,
                         ) {
-                            val livePlugins by com.aurorashelf.app.core.AuroraCoreManager.plugins.collectAsStateWithLifecycle()
-                            val liveSources = remember(livePlugins) { LiveSourceCatalog.sources }
-                            liveSources.forEach { src ->
-                                AuroraFilterChip(
-                                    selected = state.selectedSourceId == src.id,
-                                    onClick = { onSelectSource(src.id) },
-                                    label = src.name.removeSuffix(" 直播"),
-                                )
-                            }
-                            Spacer(Modifier.width(6.dp))
+                            // Live source switching lives exclusively in Settings.
                             LiveCategory.entries.forEach { category ->
                                 AuroraFilterChip(
                                     selected = state.selectedCategory == category,

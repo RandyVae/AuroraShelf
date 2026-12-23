@@ -544,6 +544,7 @@ fun AuroraShelfApp(
                                             comicSources = comicState.sources,
                                             selectedComicSourceId = comicState.selectedSourceId,
                                             selectedLiveSourceId = liveState.selectedSourceId,
+                                            selectedForumSourceId = forumState.selectedSourceId,
                                             comicDownloadedChapters = comicDownloadedChapters,
                                             onVideo = viewModel::openVideo,
                                             onFavorite = viewModel::toggleFavorite,
@@ -551,6 +552,7 @@ fun AuroraShelfApp(
                                             onSave = viewModel::saveSourceUrl,
                                             onComicSource = comicViewModel::selectSource,
                                             onLiveSource = liveViewModel::selectSource,
+                                            onForumSource = forumViewModel::selectSource,
                                             onOpenCached = viewModel::openVideo,
                                             onOpenComicDownload = { chapter ->
                                                 comicViewModel.openDownloadedChapter(chapter)

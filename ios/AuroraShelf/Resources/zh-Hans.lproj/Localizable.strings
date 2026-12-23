@@ -631,3 +631,8 @@
 "backup.cloud_delete" = "删除云端密文备份";
 "backup.login_required" = "登录 Netgrey 账号后可同步零知识加密备份";
 "backup.concurrency_title" = "三级下载并发限流";
+
+"settings.forum_source" = "当前论坛源";
+"settings.forum_source_header" = "论坛来源 · %d 个已配置适配";
+"forum.select_source" = "选择论坛源";
+"settings.live_source_header" = "直播来源 · %d 个已配置适配";

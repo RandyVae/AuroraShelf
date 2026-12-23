@@ -644,23 +644,7 @@ private fun ComicLibrary(
                             forceDark = overlayDarkHeader,
                         )
                     }
-                    if (state.sources.size > 1) {
-                        CategoryStrip(
-                            testTag = "comic-source-bar",
-                            isScrolled = isScrolled,
-                            applyBackground = false,
-                            forceDark = overlayDarkHeader,
-                        ) {
-                            state.sources.forEach { src ->
-                                AuroraFilterChip(
-                                    selected = src.id == state.selectedSourceId,
-                                    onClick = { onSelectSource(src.id) },
-                                    label = src.name,
-                                    forceDark = overlayDarkHeader,
-                                )
-                            }
-                        }
-                    }
+                    // Comic source selection lives exclusively in Settings.
                     val categories = selectedSource?.categories.orEmpty()
                     if (categories.isNotEmpty()) {
                         CategoryStrip(
@@ -692,8 +676,8 @@ private fun ComicLibrary(
                 com.aurorashelf.app.core.SiteSessionWebSheet(
                     sourceKey = activePluginSource.key,
                     sourceName = activePluginSource.name,
-                    initialUrl = activePluginSource.homepage,
-                    declaredDomains = activePluginSource.domains,
+                    initialUrl = com.aurorashelf.app.core.PluginSourceBridge.sessionLoginUrl(activePluginSource),
+                    declaredDomains = com.aurorashelf.app.core.PluginSourceBridge.sessionAllowedDomains(activePluginSource),
                     confirmationRuleJson = activePluginSource.confirmationRuleJson,
                     onDismiss = { showPluginVerifySheet = false },
                     onSessionSynced = {

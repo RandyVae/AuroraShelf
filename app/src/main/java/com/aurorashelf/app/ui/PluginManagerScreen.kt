@@ -556,14 +556,11 @@ internal fun PluginManagerPage(
     }
 
     webSessionTarget?.let { plugin ->
-        val startUrl = plugin.homepage.ifBlank {
-            plugin.domains.firstOrNull()?.let { "https://$it" } ?: "https://example.com"
-        }
         SiteSessionWebSheet(
             sourceKey = plugin.key,
             sourceName = plugin.name,
-            initialUrl = startUrl,
-            declaredDomains = plugin.domains,
+            initialUrl = com.aurorashelf.app.core.PluginSourceBridge.sessionLoginUrl(plugin),
+            declaredDomains = com.aurorashelf.app.core.PluginSourceBridge.sessionAllowedDomains(plugin),
             confirmationRuleJson = plugin.confirmationRuleJson,
             onDismiss = { webSessionTarget = null },
             onSessionSynced = { count ->

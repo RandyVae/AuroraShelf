@@ -126,7 +126,15 @@ async function smokeOne(pluginRel, method, argsJson) {
   // Provide Node async fetch wrapper inside sandbox
   sb.auroraAsyncFetch = async (optsJson) => {
     const opts = JSON.parse(optsJson);
-    const res = await fetch(opts.url, {
+    let urlStr = String(opts.url || "");
+    if (opts.params && typeof opts.params === "object") {
+      const u = new URL(urlStr);
+      for (const [k, v] of Object.entries(opts.params)) {
+        if (v !== undefined && v !== null && v !== "") u.searchParams.set(k, String(v));
+      }
+      urlStr = u.href;
+    }
+    const res = await fetch(urlStr, {
       method: opts.method || "GET",
       headers: {
         "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",

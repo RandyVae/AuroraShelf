@@ -437,8 +437,8 @@ private fun ForumFeedPane(
                             com.aurorashelf.app.core.SiteSessionWebSheet(
                                 sourceKey = activePlugin.key,
                                 sourceName = activePlugin.name,
-                                initialUrl = activePlugin.homepage,
-                                declaredDomains = activePlugin.domains,
+                                initialUrl = com.aurorashelf.app.core.PluginSourceBridge.sessionLoginUrl(activePlugin),
+                                declaredDomains = com.aurorashelf.app.core.PluginSourceBridge.sessionAllowedDomains(activePlugin),
                                 confirmationRuleJson = activePlugin.confirmationRuleJson,
                                 onDismiss = { showVerifySheet = false },
                                 onSessionSynced = {
@@ -535,11 +535,16 @@ private fun ForumFeedPane(
                     .windowInsetsPadding(WindowInsets.statusBars),
             ) {
                 if (state.isSearchOpen) {
+                    val isPluginBoard = state.selectedSourceId?.startsWith("plugin:") == true
                     AuroraSearchBar(
                         query = state.searchQuery,
                         onQueryChange = onSearchQueryChange,
-                        placeholder = "搜索社区帖子、作者或板块",
-                        onSearch = {},
+                        placeholder = if (isPluginBoard) "搜索内容、@博主或频道名" else "搜索社区帖子、作者或板块",
+                        onSearch = {
+                            if (isPluginBoard && state.searchQuery.isNotBlank()) {
+                                onSearchPlugin(state.searchQuery)
+                            }
+                        },
                         onBack = onCloseSearch,
                         onClear = { onSearchQueryChange("") },
                         isSearching = state.isLoading,
@@ -553,43 +558,7 @@ private fun ForumFeedPane(
                             onClick = onSearch,
                         )
                     }
-                    CategoryStrip(
-                        testTag = "forum-category-bar",
-                        isScrolled = isScrolled,
-                        applyBackground = false,
-                    ) {
-                        AuroraFilterChip(
-                            selected = state.selectedSourceId == null,
-                            onClick = { onSelectSource(null) },
-                            label = "全部",
-                        )
-                        AuroraFilterChip(
-                            selected = state.selectedSourceId == "t66y",
-                            onClick = { onSelectSource("t66y") },
-                            label = "草榴社区",
-                        )
-                        AuroraFilterChip(
-                            selected = state.selectedSourceId == "t66y_16",
-                            onClick = { onSelectSource("t66y_16") },
-                            label = "达盖尔的旗帜",
-                        )
-                        AuroraFilterChip(
-                            selected = state.selectedSourceId == "t906",
-                            onClick = { onSelectSource("t906") },
-                            label = "91自拍论坛",
-                        )
-                        val forumPlugins by com.aurorashelf.app.core.AuroraCoreManager.plugins.collectAsStateWithLifecycle()
-                        val articlePlugins = remember(forumPlugins) {
-                            com.aurorashelf.app.core.PluginSourceBridge.enabledForumPlugins(forumPlugins)
-                        }
-                        articlePlugins.forEach { plugin ->
-                            AuroraFilterChip(
-                                selected = state.selectedSourceId == "plugin:${plugin.key}",
-                                onClick = { onSelectSource("plugin:${plugin.key}") },
-                                label = plugin.name,
-                            )
-                        }
-                    }
+                    // Forum source switching lives exclusively in Settings.
                 }
                 if (state.isLoading) {
                     AuroraWavyProgressBar(

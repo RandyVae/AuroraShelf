@@ -631,3 +631,8 @@
 "backup.cloud_delete" = "Delete Cloud Backup";
 "backup.login_required" = "Sign in to sync zero-knowledge encrypted backups";
 "backup.concurrency_title" = "Download Concurrency";
+
+"settings.forum_source" = "Sumber forum saat ini";
+"settings.forum_source_header" = "Sumber Forum · %d Dikonfigurasi";
+"forum.select_source" = "Pilih Sumber Forum";
+"settings.live_source_header" = "Sumber Siaran · %d Dikonfigurasi";

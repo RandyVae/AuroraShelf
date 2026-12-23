@@ -598,19 +598,10 @@ public struct ComicsScreen: View {
                     } else if repo.isLoading {
                         HeroLoadingPlaceholder()
                     } else {
-                        Spacer().frame(height: 60)
+                        Spacer().frame(height: 118)
                     }
 
-                    ComicPlatformsShelf(
-                        currentSource: repo.currentSource,
-                        onSelect: { source in
-                            cancelComicDetailsLoad()
-                            AuroraMotion.perform(AuroraMotion.smooth, reduceMotion: reduceMotion) {
-                                repo.switchSource(to: source)
-                            }
-                        }
-                    )
-
+                    // Comic source switching lives exclusively in Settings.
                     if repo.currentSource.categories.count > 1 {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: AuroraMetrics.spacingS) {
@@ -795,8 +786,8 @@ public struct ComicsScreen: View {
                 SiteSessionWebSheet(
                     sourceKey: plugin.key,
                     sourceName: plugin.name,
-                    initialUrl: plugin.homepage,
-                    declaredDomains: plugin.domains,
+                    initialUrl: PluginSourceBridge.sessionLoginURL(for: plugin),
+                    declaredDomains: PluginSourceBridge.sessionAllowedDomains(for: plugin),
                     confirmationRuleJson: plugin.confirmationRuleJson,
                     onSessionSynced: { _ in
                         showPluginVerifySheet = false

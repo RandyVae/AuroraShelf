@@ -41,7 +41,7 @@ data class ForumUiState(
 class ForumViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ForumRepository()
     private val preferences = AppPreferences(application)
-    private val mutableUiState = MutableStateFlow(ForumUiState())
+    private val mutableUiState = MutableStateFlow(ForumUiState(selectedSourceId = preferences.forumSourceId))
     val uiState: StateFlow<ForumUiState> = mutableUiState.asStateFlow()
 
     private var refreshJob: Job? = null
@@ -60,16 +60,19 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
         val state = mutableUiState.value
         if (state.page != 0 || state.isLoading || refreshJob?.isActive == true) return
         val gen = ++feedGeneration
+        val isPluginSource = state.selectedSourceId?.startsWith("plugin:") == true
         refreshJob = viewModelScope.launch {
-            val cached = withContext(Dispatchers.IO) {
-                SourceSnapshotStore.getForumFeed("all")?.items?.takeIf { it.isNotEmpty() }
-                    ?: preferences.cachedForumFirstPage()?.posts
-            }
-            if (!cached.isNullOrEmpty() && mutableUiState.value.posts.isEmpty()) {
-                mutableUiState.update {
-                    it.copy(posts = cached, canLoadMore = false, error = null, loadMoreError = null)
+            if (!isPluginSource) {
+                val cached = withContext(Dispatchers.IO) {
+                    SourceSnapshotStore.getForumFeed("all")?.items?.takeIf { it.isNotEmpty() }
+                        ?: preferences.cachedForumFirstPage()?.posts
                 }
-                logSafely { Log.i(TAG, "first-screen cache posts=${cached.size}") }
+                if (!cached.isNullOrEmpty() && mutableUiState.value.posts.isEmpty()) {
+                    mutableUiState.update {
+                        it.copy(posts = cached, canLoadMore = false, error = null, loadMoreError = null)
+                    }
+                    logSafely { Log.i(TAG, "first-screen cache posts=${cached.size}") }
+                }
             }
             performRefresh(gen)
         }
@@ -200,11 +203,13 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
     fun open(post: ForumPost) = mutableUiState.update { it.copy(selectedPost = post) }
     fun closePost() = mutableUiState.update { it.copy(selectedPost = null) }
     fun selectSource(sourceId: String?) {
+        val normalized = sourceId?.takeIf(String::isNotBlank)
+        preferences.forumSourceId = normalized
         val prev = mutableUiState.value.selectedSourceId
-        if (prev == sourceId) return
-        val switchingPluginBoundary = (prev?.startsWith("plugin:") == true) || (sourceId?.startsWith("plugin:") == true)
+        if (prev == normalized) return
+        val switchingPluginBoundary = (prev?.startsWith("plugin:") == true) || (normalized?.startsWith("plugin:") == true)
         if (!switchingPluginBoundary) {
-            mutableUiState.update { it.copy(selectedSourceId = sourceId) }
+            mutableUiState.update { it.copy(selectedSourceId = normalized) }
             return
         }
         refreshJob?.cancel()
@@ -214,7 +219,7 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
         val gen = ++feedGeneration
         mutableUiState.update {
             it.copy(
-                selectedSourceId = sourceId,
+                selectedSourceId = normalized,
                 posts = emptyList(),
                 page = 0,
                 canLoadMore = true,

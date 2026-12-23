@@ -180,6 +180,12 @@ class AppPreferences internal constructor(
             putString(KEY_LIVE_SOURCE_ID, value.takeIf(String::isNotBlank) ?: DEFAULT_LIVE_SOURCE_ID)
         }
 
+    var forumSourceId: String?
+        get() = preferences.getString(KEY_FORUM_SOURCE_ID, null)?.takeIf(String::isNotBlank)
+        set(value) = preferences.edit {
+            if (value.isNullOrBlank()) remove(KEY_FORUM_SOURCE_ID) else putString(KEY_FORUM_SOURCE_ID, value)
+        }
+
     /** Whether the player may warm detail pages / the next episode address on unmetered networks. */
     var videoPreloadEnabled: Boolean
         get() = preferences.getBoolean(KEY_VIDEO_PRELOAD_ENABLED, true)
@@ -300,6 +306,7 @@ class AppPreferences internal constructor(
         private const val KEY_SOURCE_URL = "source_url"
         private const val KEY_COMIC_SOURCE_ID = "comic_source_id"
         private const val KEY_LIVE_SOURCE_ID = "live_source_id"
+        private const val KEY_FORUM_SOURCE_ID = "forum_source_id"
         private const val KEY_FAVORITES = "favorite_ids"
         private const val KEY_HISTORY = "history_ids"
         private const val KEY_FEED_CACHE = "feed_cache"

@@ -530,18 +530,10 @@ public struct LiveScreen: View {
                     } else if repo.isLoading {
                         HeroLoadingPlaceholder()
                     } else {
-                        Spacer().frame(height: 60)
+                        Spacer().frame(height: 118)
                     }
 
-                    LivePlatformsShelf(
-                        selectedSourceID: repo.selectedSourceID,
-                        onSelect: { sourceID in
-                            AuroraMotion.perform(AuroraMotion.snappy, reduceMotion: reduceMotion) {
-                                repo.selectSource(sourceID)
-                            }
-                        }
-                    )
-
+                    // Live source switching lives exclusively in Settings.
                     if !top10Streams.isEmpty {
                         VStack(alignment: .leading, spacing: AuroraMetrics.spacingM) {
                             HStack(spacing: AuroraMetrics.spacingS) {

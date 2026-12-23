@@ -243,9 +243,12 @@ public struct ForumFeaturedCard: View {
                         Text(post.title)
                             .font(.caption.weight(.bold))
                             .foregroundStyle(.white.opacity(0.95))
-                            .padding(12)
-                            .lineLimit(3)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 12)
+                            .padding(.bottom, 36)
+                            .lineLimit(2)
                             .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                     .frame(width: cardWidth, height: coverHeight)
                 }
@@ -547,18 +550,10 @@ public struct ForumScreen: View {
                     } else if repo.isLoading {
                         HeroLoadingPlaceholder()
                     } else {
-                        Spacer().frame(height: 60)
+                        Spacer().frame(height: 118)
                     }
 
-                    ForumBoardsShelf(
-                        selectedBoardFid: repo.selectedBoardFid,
-                        onSelect: { fid in
-                            AuroraMotion.perform(AuroraMotion.smooth, reduceMotion: reduceMotion) {
-                                repo.selectBoard(fid)
-                            }
-                        }
-                    )
-
+                    // Forum source switching lives exclusively in Settings.
                     if !top10Posts.isEmpty {
                         VStack(alignment: .leading, spacing: AuroraMetrics.spacingM) {
                             HStack(spacing: AuroraMetrics.spacingS) {
@@ -661,8 +656,8 @@ public struct ForumScreen: View {
                 SiteSessionWebSheet(
                     sourceKey: plugin.key,
                     sourceName: plugin.name,
-                    initialUrl: plugin.homepage,
-                    declaredDomains: plugin.domains,
+                    initialUrl: PluginSourceBridge.sessionLoginURL(for: plugin),
+                    declaredDomains: PluginSourceBridge.sessionAllowedDomains(for: plugin),
                     confirmationRuleJson: plugin.confirmationRuleJson,
                     onSessionSynced: { _ in
                         showPluginVerifySheet = false
@@ -676,7 +671,10 @@ public struct ForumScreen: View {
     @ViewBuilder
     private var forumContent: some View {
         let activePlugin = repo.selectedBoardFid.flatMap { ForumSourceCatalog.plugin(forFid: $0) }
-        if repo.posts.isEmpty, let activePlugin, PluginSourceBridge.isSubscriptionGuidedPlugin(activePlugin.key) {
+        if repo.posts.isEmpty && repo.isLoading {
+            ProgressView("forum.loading".localized)
+                .frame(maxWidth: .infinity, minHeight: 240)
+        } else if repo.posts.isEmpty, let activePlugin, PluginSourceBridge.isSubscriptionGuidedPlugin(activePlugin.key) {
             VStack(alignment: .leading, spacing: AuroraMetrics.spacingM) {
                 Text("\(activePlugin.name) · 频道 / 博主引导")
                     .font(.headline)
@@ -709,28 +707,31 @@ public struct ForumScreen: View {
             .padding(AuroraMetrics.contentInset)
             .background(AuroraColor.surfaceCard, in: RoundedRectangle(cornerRadius: AuroraMetrics.cardRadius))
             .padding(.horizontal, AuroraMetrics.contentInset)
-        } else if repo.posts.isEmpty && repo.isLoading {
-            ProgressView("forum.loading".localized)
-                .frame(maxWidth: .infinity, minHeight: 240)
         } else if repo.posts.isEmpty, let errorMessage = repo.errorMessage {
             ContentUnavailableView {
                 Label("forum.load_failed".localized, systemImage: "wifi.exclamationmark")
             } description: {
                 Text(errorMessage)
             } actions: {
-                if activePlugin != nil,
-                   PluginSourceBridge.isConfirmationOrAuthError(errorMessage) {
+                let needsAuth = activePlugin != nil && PluginSourceBridge.isConfirmationOrAuthError(errorMessage)
+                if needsAuth {
                     Button("plugins.verify_login".localized) {
                         showPluginVerifySheet = true
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(AuroraColor.brandSolid)
+
+                    Button("common.retry".localized, systemImage: "arrow.clockwise") {
+                        repo.loadPosts()
+                    }
+                    .buttonStyle(.bordered)
+                } else {
+                    Button("common.retry".localized, systemImage: "arrow.clockwise") {
+                        repo.loadPosts()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(AuroraColor.brandSolid)
                 }
-                Button("common.retry".localized, systemImage: "arrow.clockwise") {
-                    repo.loadPosts()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(AuroraColor.brandSolid)
             }
             .frame(maxWidth: .infinity, minHeight: 280)
         } else if repo.posts.isEmpty {

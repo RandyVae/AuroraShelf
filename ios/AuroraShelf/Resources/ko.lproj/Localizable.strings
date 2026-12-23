@@ -631,3 +631,8 @@
 "backup.cloud_delete" = "Delete Cloud Backup";
 "backup.login_required" = "Sign in to sync zero-knowledge encrypted backups";
 "backup.concurrency_title" = "Download Concurrency";
+
+"settings.forum_source" = "현재 포럼 소스";
+"settings.forum_source_header" = "포럼 소스 · %d개 구성됨";
+"forum.select_source" = "포럼 소스 선택";
+"settings.live_source_header" = "방송 소스 · %d개 구성됨";

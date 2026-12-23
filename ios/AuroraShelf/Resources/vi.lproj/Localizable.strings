@@ -631,3 +631,8 @@
 "backup.cloud_delete" = "Delete Cloud Backup";
 "backup.login_required" = "Sign in to sync zero-knowledge encrypted backups";
 "backup.concurrency_title" = "Download Concurrency";
+
+"settings.forum_source" = "Nguồn diễn đàn hiện tại";
+"settings.forum_source_header" = "Nguồn diễn đàn · Đã cấu hình %d";
+"forum.select_source" = "Chọn nguồn diễn đàn";
+"settings.live_source_header" = "Nguồn phát trực tiếp · Đã cấu hình %d";

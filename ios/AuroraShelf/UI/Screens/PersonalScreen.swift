@@ -15,6 +15,7 @@ public struct PersonalScreen: View {
     @ObservedObject public var videoRepo = VideoRepository.shared
     @ObservedObject public var comicRepo = ComicRepository.shared
     @ObservedObject public var liveRepo = LiveRepository.shared
+    @ObservedObject public var forumRepo = ForumRepository.shared
     @ObservedObject private var watchlist = WatchlistStore.shared
     @ObservedObject private var locManager = LocalizationManager.shared
     @ObservedObject private var downloadManager = OfflineDownloadManager.shared
@@ -27,6 +28,8 @@ public struct PersonalScreen: View {
 
     @State private var showVideoSourcePicker: Bool = false
     @State private var showComicSourcePicker: Bool = false
+    @State private var showLiveSourcePicker: Bool = false
+    @State private var showForumSourcePicker: Bool = false
     @State private var showLanguagePicker: Bool = false
     @State private var showAccount: Bool = false
     @State private var showOpenSourceNotices: Bool = false
@@ -260,6 +263,39 @@ public struct PersonalScreen: View {
                         Divider().overlay(AuroraColor.hairline)
 
                         Button {
+                            showLiveSourcePicker = true
+                        } label: {
+                            settingRow(
+                                icon: "antenna.radiowaves.left.and.right",
+                                title: "settings.live_source".localized,
+                                value: LiveSourceCatalog.name(for: liveRepo.selectedSourceID),
+                                isNavigable: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+
+                        Divider().overlay(AuroraColor.hairline)
+
+                        Button {
+                            showForumSourcePicker = true
+                        } label: {
+                            let forumName = forumRepo.selectedBoardFid.flatMap { fid in
+                                ForumSourceCatalog.allBoards.first(where: { $0.fid == fid })?.name
+                            } ?? "forum.all_boards".localized
+                            settingRow(
+                                icon: "bubble.left.and.bubble.right",
+                                title: "settings.forum_source".localized,
+                                value: forumName,
+                                isNavigable: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+
+                        Divider().overlay(AuroraColor.hairline)
+
+                        Button {
                             activeDestination = .pluginManager
                         } label: {
                             settingRow(
@@ -383,34 +419,6 @@ public struct PersonalScreen: View {
                                 .accessibilityLabel("settings.airplay_title".localized)
                         }
                         .clipped()
-                        .hoverEffect(.highlight)
-
-                        Divider().overlay(AuroraColor.hairline)
-
-                        // 原生行内锚定菜单（在 iPad 上直接于行右侧展开，不再浮现无锚点操作弹窗）
-                        Menu {
-                            ForEach(LiveSourceCatalog.allSources) { source in
-                                Button {
-                                    liveRepo.selectSource(source.id)
-                                } label: {
-                                    HStack {
-                                        Text(LiveSourceCatalog.name(for: source.id))
-                                        if liveRepo.selectedSourceID == source.id {
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
-                                }
-                            }
-                        } label: {
-                            settingRow(
-                                icon: "antenna.radiowaves.left.and.right",
-                                title: "settings.live_source".localized,
-                                value: LiveSourceCatalog.name(for: liveRepo.selectedSourceID),
-                                isNavigable: true,
-                                trailingSymbol: "chevron.up.chevron.down"
-                            )
-                        }
-                        .buttonStyle(.plain)
                         .hoverEffect(.highlight)
 
                         Divider().overlay(AuroraColor.hairline)
@@ -573,6 +581,22 @@ public struct PersonalScreen: View {
             ComicSourcePickerSheet(selectedSource: comicRepo.currentSource) { src in
                 comicRepo.switchSource(to: src)
                 showComicSourcePicker = false
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showLiveSourcePicker) {
+            LiveSourcePickerSheet(selectedSourceID: liveRepo.selectedSourceID) { srcID in
+                liveRepo.selectSource(srcID)
+                showLiveSourcePicker = false
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showForumSourcePicker) {
+            ForumSourcePickerSheet(selectedBoardFid: forumRepo.selectedBoardFid) { fid in
+                forumRepo.selectBoard(fid)
+                showForumSourcePicker = false
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -800,6 +824,143 @@ struct ComicSourcePickerSheet: View {
             .scrollContentBackground(.hidden)
             .background(AuroraColor.canvas.ignoresSafeArea())
             .navigationTitle("comics.select_source".localized)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("common.done".localized) { dismiss() }
+                        .foregroundStyle(AuroraColor.brandLabel)
+                        .frame(minWidth: AuroraMetrics.minTouchTarget, minHeight: AuroraMetrics.minTouchTarget)
+                }
+            }
+        }
+    }
+}
+
+// 直播源切换面板
+struct LiveSourcePickerSheet: View {
+    let selectedSourceID: String
+    let onSelect: (String) -> Void
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
+    @ObservedObject private var locManager = LocalizationManager.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("settings.live_source_header".localized(LiveSourceCatalog.allSources.count)) {
+                    ForEach(LiveSourceCatalog.allSources) { src in
+                        let isSelected = src.id == selectedSourceID
+                        Button {
+                            AuroraHaptics.medium()
+                            onSelect(src.id)
+                        } label: {
+                            HStack(spacing: AuroraMetrics.spacingM) {
+                                Text(LiveSourceCatalog.name(for: src.id))
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(isSelected ? AuroraColor.brandLabel : AuroraColor.textPrimary)
+                                Spacer()
+                                if isSelected {
+                                    Image(systemName: "checkmark")
+                                        .font(.body.weight(.bold))
+                                        .foregroundStyle(AuroraColor.brandLabel)
+                                }
+                            }
+                            .frame(minHeight: AuroraMetrics.minTouchTarget)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                        .listRowBackground(AuroraColor.surface)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(AuroraColor.canvas.ignoresSafeArea())
+            .navigationTitle("live.select_source".localized)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("common.done".localized) { dismiss() }
+                        .foregroundStyle(AuroraColor.brandLabel)
+                        .frame(minWidth: AuroraMetrics.minTouchTarget, minHeight: AuroraMetrics.minTouchTarget)
+                }
+            }
+        }
+    }
+}
+
+// 论坛源切换面板
+struct ForumSourcePickerSheet: View {
+    let selectedBoardFid: Int?
+    let onSelect: (Int?) -> Void
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
+    @ObservedObject private var locManager = LocalizationManager.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("settings.forum_source_header".localized(ForumSourceCatalog.allBoards.count)) {
+                    Button {
+                        AuroraHaptics.medium()
+                        onSelect(nil)
+                    } label: {
+                        HStack(spacing: AuroraMetrics.spacingM) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("forum.all_boards".localized)
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(selectedBoardFid == nil ? AuroraColor.brandLabel : AuroraColor.textPrimary)
+                            }
+                            Spacer()
+                            if selectedBoardFid == nil {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.bold))
+                                    .foregroundStyle(AuroraColor.brandLabel)
+                            }
+                        }
+                        .frame(minHeight: AuroraMetrics.minTouchTarget)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                    .listRowBackground(AuroraColor.surface)
+
+                    ForEach(ForumSourceCatalog.allBoards) { board in
+                        let isSelected = board.fid == selectedBoardFid
+                        Button {
+                            AuroraHaptics.medium()
+                            onSelect(board.fid)
+                        } label: {
+                            HStack(spacing: AuroraMetrics.spacingM) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(board.name)
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(isSelected ? AuroraColor.brandLabel : AuroraColor.textPrimary)
+                                    Text(board.description)
+                                        .font(.caption)
+                                        .foregroundStyle(AuroraColor.textSecondary)
+                                }
+                                Spacer()
+                                if isSelected {
+                                    Image(systemName: "checkmark")
+                                        .font(.body.weight(.bold))
+                                        .foregroundStyle(AuroraColor.brandLabel)
+                                }
+                            }
+                            .frame(minHeight: AuroraMetrics.minTouchTarget)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                        .listRowBackground(AuroraColor.surface)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(AuroraColor.canvas.ignoresSafeArea())
+            .navigationTitle("forum.select_source".localized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
