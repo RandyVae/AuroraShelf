@@ -1,5 +1,17 @@
 # Existing Architectural Decisions
 
+## Persistent `PlayerUIView`, Scope-Aware Search Hints & Zero-Clip Polish (v2.22.1 Build 288)
+
+Date: 2026-12-23
+
+Status: Implemented, verified (Android unit/lint/16 KB V3.0 signed R8 APK + `FullSystemSourceProbeTest` 19/19 video / 10/11 comic / 2/2 live; iOS Release 0 warnings + `UniversalVideoEngineTests` 48/48 + `LiveVideoSourceAuditTests` 4/4 + iPad `SwipeBackTests` persistent surface PASS 2.014s; strictly serial Release simulator QA across iPhone 18 Pro, temp iPad Pro 13-inch M5, and Android `netgrey_phone`; Visual QA Auditor 19/19 `VERDICT: PASS`), and shipped via Web OTA, TestFlight Build 288, Git `4ed4fac` / tag `v2.22.1`, and GitHub Release.
+
+Decisions:
+1. **Persistent `PlayerUIView` Across Optional `AVPlayer?`**: Accept `AVPlayer?` in `AuroraPlayerSurface` and keep its view branch mounted in `VideoDetailPlaybackScreen` (hiding via opacity while buffering/nil) so SwiftUI preserves the same `PlayerUIView` identity across rotation, split/fullscreen transitions, and retries.
+2. **Scope-Aware Search Hints & Dynamic Plugin Unit Assertions**: Switch `SearchSheetView` footer source count based on `activeScope` (`Comics · 22`, etc.), localize `PluginManagerView` proxy settings via `plugins.site_settings`, and assert native invariants against `VideoSourceCatalog.nativeSources` + enabled plugin counts in `UniversalVideoEngineTests`.
+3. **Zero-Clip Chips & Zero-Orphan Wrapping**: Trim Android `LiveScreen` chip labels (`removeSuffix(" 直播")`), tighten `SearchScreen` chip spacing (`6.dp`) and labels so all 5 scope chips fit one row, and tighten `PersonalScreen` subscription subtitle plus `character_tavern.js` (`v1.2.1`) description to eliminate single-character orphan wraps.
+4. **Known APFS Case-Insensitivity Note**: On case-insensitive macOS APFS, bundled `AuroraShelf.app/plugins` shares the same directory inode as `AuroraShelf.app/PlugIns`, so consecutive `xcodebuild test` runs that re-copy `Resources/plugins` can wipe `AuroraShelfTests.xctest`; clearing `Debug-iphonesimulator/AuroraShelf.app/plugins` before a subsequent test run avoids the clobber without altering production bundle structure.
+
 ## Native 40-Plugin Fusion Across Five Core Modules & Visual QA Hardening (v2.22.0 Build 287)
 
 Date: 2026-12-23

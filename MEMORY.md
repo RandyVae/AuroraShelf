@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.22.0 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.22.1 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,28 +23,30 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `efdb4fb`（2026-12-23），未提交 4 个文件
+- Git：`main` @ `4ed4fac`（2026-12-23），未提交 4 个文件
 - 权威记忆文件：
   - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-23（今天）
   - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-23（今天）
   - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（33 天前）
   - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-23（今天）
-  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（58 天前）
+  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（59 天前）
   - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-23（今天）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-23 11:24 by `sync.py`
+- 最后同步：2026-12-23 12:02 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-23 · Build 287 / v2.22.0）：已完成 40 个 `AuroraCore` 插件向五大核心模块的原生融合（不再堆叠在独立发现广场），同步修复封面/阅读器/搜索/插件解析缺陷并通过三端串行 Release 实测及全通道上线（commit `efdb4fb` / tag `v2.22.0`）。分区结构：`11 + 11(去重) + 1 + 5 + 11 = 40`（视频 `19+11=30`、漫画图库 `11+11=22` 自动去重 `ehentai_org`、直播 `2+1` `Cam4 直播`、论坛 `5` 资讯文章插件、精简「扩展内容」仅 `11` 插件 4 类：小说/音声/AI 酒馆/游戏）。核心组件与修复：(1) 新增双端 `PluginSourceBridge`、Android `PluginVideoAdapter`/`PluginComicSource`/`PluginForumSource` 与 iOS `PluginWebVideoView`，全局注入插件 `imageHeaders`（含 `#aurora_plugin=<key>/<encodedId>` 持久化 URL 编码）；(2) 修复 `mangadex_org` `1.2.1`（补齐真实 App `User-Agent` 恢复封面 HTTP 200）、`cg51_article` `1.0.1`（跳过 `.ad-item`、提取 `.blog-background` `x-bg-loader-url` 真实封面、过滤注入广告 SEO 段落）、`rule34video_com` `1.0.2`（slug ID、跳过 `data:` 占位图、改 `webview` 避开 DDoS-Guard 伪装图）、`rou_video` `1.0.1`（SSR Seroval 列表解析 + `webVideo` 回退）、`tikporn_short` `1.0.1`（移除 404 `/latest` 副分类）；(3) 修复跨领域聚合搜索按领域路由与 iOS `SearchSheetView` 漫画搜索 350ms 防抖自动提交，修复 `PlayerOverlayBar` + `ComicReaderView` 亮页顶栏暗角/返回按钮底衬/精简页码/底部深色胶囊，Android `ComicScreen` 顶栏双排源与分类条改用 `onSizeChanged` 动态留白（实测 `87 px` 净间距零重叠），`AuroraCoreManager` 补齐 `browsePluginRaw` 解决 Swift 6 非隔离返回值错误，去重英雄区重复元数据与 `game · game` 标签。验证：Android 单测/`PluginFusionTest` `5/5`/Lint/16 KB 对齐 V3.0 签名 Release APK（`150M`）与 `FullSystemSourceProbeTest`（`19/19` 原生视频、`10/11` 漫画、`2/2` 直播）；iOS Release 零告警、6 套单测 `65` 执行 `0` 失败、`LiveVideoSourceAuditTests` `4/4`（18/19 原生 + `hanime1_me`/`redgifs_short` 真实 AVPlayer + 5 个 `web_embed` 插件，`missav` 复测 PASS）；三端串行 Release 实测（`iPhone 18 Pro`、临时 `iPad Pro 13-inch M5` 已销毁、Android `netgrey_phone` 已关闭，`AndroidRuntime:E` 为空）与 Visual QA 子代理复审 **`VERDICT: PASS`**。已同步上线 Web OTA（`https://bananarey.us/app/`，`HTTP 200`，`Netgrey.apk` `150M`、`Netgrey.ipa` `139M`、`/api/backup/cloud` 未鉴权 `401`、远端 `/` 剩 `7.5G` / `49%`）、TestFlight Build `287`（`Upload succeeded.`）、Git `efdb4fb` / tag `v2.22.0`。
+- 当前阶段（2026-12-23 · Build 288 / v2.22.1）：已完成 `v2.22.0` 融合后的全部细节打磨与存量回归修复（commit `4ed4fac` / tag `v2.22.1`）。核心改动：(1) 修复存量 iPad 旋转单实例回归：`AuroraPlayerSurface.swift` 支持 `player: AVPlayer?`，`VideoDetailPlaybackScreen.swift` 保持单一 `PlayerUIView` 实例（`SwipeBackTests/testVideoDetailRotatesFromPortraitToLandscapePreservesSinglePlayerSurface` 实测 **PASS 2.014s**）；(2) `SearchSheetView.swift` 按当前范围动态显示真实来源数（切到漫画显示 `Comics · 22`），`PluginManagerView.swift` 代理列按钮本地化为 `plugins.site_settings`；(3) Android 零截断与防孤字排版：`LiveScreen.kt` 精简为 `Stripchat`/`HornyStudents`/`Cam4`（`x=126..830/1080`），`SearchScreen.kt` 5 枚芯片（`全部`/`视频`/`漫画`/`资讯`/`扩展`）单行零截断（`x=84..854/1080`），`PersonalScreen.kt` `60 分钟轮询 · 追更书架与提醒` 与 `character_tavern.js` `v1.2.1` `V2/V3 角色卡检索与导入` 均单行零孤字；(4) 更新 `UniversalVideoEngineTests.swift` 兼容动态插件来源数（`19+11=30`、可搜索 `29`），清理 `LiveVideoSourceAuditTests.swift` 不可达分支警告。验证：Android 单测/`lintDebug`/`lintVitalRelease`/16 KB `zipalign`/V3.0 签名 Release APK（`150M`）与 `FullSystemSourceProbeTest`（`19/19` 视频、`10/11` 漫画、`哔咔` 需鉴权、`2/2` 直播）；iOS Release 零警告、`UniversalVideoEngineTests` `48/48`、`LiveVideoSourceAuditTests` `4/4`（`19/19` 原生视频 AVPlayer 首帧 PASS 含 `spankbang` `1920x1080` 与 `missav` `1280x720`，`hanime1_me`/`redgifs_short` 直连 PASS，5 个 `web_embed` PASS，`huavod` 直播切片 `206`）；三端串行 Release 实测（`iPhone 18 Pro`、临时 `QA-iPad-v2221` 已销毁、Android `netgrey_phone` 已关闭，`AndroidRuntime:E` 为空）与 Visual QA 子代理审查全部 19 张截图：**0 阻塞项，`VERDICT: PASS`**。已同步上线 Web OTA（`https://bananarey.us/app/`，`HTTP 200`，`2.22.1`/`Build 288`，`Netgrey.apk` `156,890,424` B、`Netgrey.ipa` `144,757,491` B、`/api/backup/cloud` 未鉴权 `401`、远端 `/` 剩 `7.5G` / `49%`）、TestFlight Build `288`（`Upload succeeded.`）、Git `4ed4fac` / tag `v2.22.1` 与 GitHub Release（香港繁体说明 + 双端安装包）。
 - 进行中：无。
-- 下一步：存量 iPad `SwipeBackTests/testVideoDetailRotatesFromPortraitToLandscapePreservesSinglePlayerSurface` 两处 `PlayerUIView` 引用相等断言待后续排查；Android `and_04_live.png` / `and_06_search.png` 可选紧凑芯片间距打磨；PocketBase 真实邮件验证与找回密码仍待配置 SMTP。
-- 阻塞：无（已如实披露上游反爬/授权限制：`spankbang`/`jable`/`supjav_com` CF、`myfans_creator` 403、`iwara_tv` BLOCKED、`哔咔` 需鉴权；绝不绕过验证码或防爬门禁）。
+- 下一步：可选打磨（`ios_06_plugin_hub`/`ios_07_game` 英文环境下少量中文文案与 `Comics` 空态热搜词、浅粉按钮对比度、搜索结果标题双行显示、PocketBase SMTP 待 Randy 提供真实凭据配置）。
+- 阻塞：无（已如实披露上游限制：`jable`/`supjav_com` CF、`myfans_creator` 403、`iwara_tv` BLOCKED、`哔咔` 需鉴权；绝不绕过验证码或防爬门禁；PocketBase SMTP 需真实凭据）。
 - 最近一次更新：2026-12-23 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-23（Antigravity）：完成 `v2.22.1 (Build 288)` 细节打磨并修复存量 iPad 旋转 `PlayerUIView` 单实例回归。(1) **持久化播放器视图**：将 `AuroraPlayerSurface.player` 改为 `AVPlayer?` 并在 `VideoDetailPlaybackScreen.swift` 保留 `else` 分支配合 `.opacity((player == nil || isBuffering) ? 0.01 : 1)`，避免 `player` 瞬时为空或横竖屏切换时重建 `PlayerUIView`（iPad `SwipeBackTests` 实测 `2.014s` PASS）；(2) **动态搜索提示与本地化**：`SearchSheetView` 根据 `activeScope` 显示对应源数量（`Comics · 22` 等），`PluginManagerView` 代理设置按钮改为 `plugins.site_settings`；(3) **Android 零截断与防孤字**：精简直播标签、收窄搜索芯片间距至 `6.dp` 并收短文案（5 芯片单行 `x=84..854/1080`）、精简订阅副标题与 `character_tavern.js` `v1.2.1` 简介；(4) **测试适配与 APFS 注意事项**：`UniversalVideoEngineTests` 改按 `nativeSources` + 插件数动态断言；记录 macOS 大小写不敏感 APFS 上 `AuroraShelf.app/plugins` 与 `PlugIns/AuroraShelfTests.xctest` 碰撞会导致连续两次 `xcodebuild test` 覆写测试包（运行测试前清理 `Debug-iphonesimulator/AuroraShelf.app/plugins` 可避开）。全通道同步上线（OTA、TestFlight Build `288`、Git `4ed4fac` / tag `v2.22.1` / GitHub Release）。
 
 - 2026-12-23（Antigravity）：将 40 个 `AuroraCore` JS 插件原生融合至五大核心模块（`11 + 11去重 + 1 + 5 + 11 = 40`）并发布 `v2.22.0 (Build 287)`。(1) **原生模块化桥接**：新增双端 `PluginSourceBridge`（`#aurora_plugin=<key>/<encodedId>` 持久化 URL 编码兼容 `SourceAddress` 校验与收藏/历史重启），视频 `19+11=30`、漫画图库 `11+11=22`（自动去重 `ehentai_org`）、直播 `2+1`（`Cam4 直播`）、论坛 `5` 文章插件、精简「扩展内容」仅 `11` 插件 4 类（小说/音声/AI 酒馆/游戏），插件中心补齐模块徽章；(2) **Swift 6 并发与插件封面/反爬修复**：`AuroraCoreManager` 增补 `browsePluginRaw` 返回 `Sendable` `String` 解决 `nonisolated` 调用错误；`mangadex_org` `1.2.1` 声明真实 App `User-Agent`（`Netgrey/2.22`）恢复封面 HTTP 200；`cg51_article` `1.0.1` 跳过广告并提取 `.blog-background` `x-bg-loader-url` 封面及过滤广告 SEO 段落；`rule34video_com` `1.0.2` 改 `webview` 避开 DDoS-Guard 伪装图，`rou_video` `1.0.1` 增补 SSR Seroval 解析与 `webVideo` 回退，`tikporn_short` `1.0.1` 移除 404 `/latest`；(3) **视觉验收闭环**：`ComicScreen.kt` 顶栏动态测量 `onSizeChanged`（`87 px` 净间距）、`PlayerOverlayBar` + `ComicReaderView` 深色暗角/底衬/精简页码消除亮页白胶囊与截断、`SearchSheetView` 漫画搜索 350ms 防抖自动触发；全通道同步上线（OTA、TestFlight Build `287`、Git `efdb4fb` / tag `v2.22.0`）。
 
@@ -209,6 +211,8 @@
 - 最近一次更新：2026-11-08 by Antigravity (gemini-3.8-flash)
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-23（Antigravity）：完成 `v2.22.1 (Build 288)` 细节打磨并修复存量 iPad 旋转 `PlayerUIView` 单实例回归。(1) **持久化播放器视图**：将 `AuroraPlayerSurface.player` 改为 `AVPlayer?` 并在 `VideoDetailPlaybackScreen.swift` 保留 `else` 分支配合 `.opacity((player == nil || isBuffering) ? 0.01 : 1)`，避免 `player` 瞬时为空或横竖屏切换时重建 `PlayerUIView`（iPad `SwipeBackTests` 实测 `2.014s` PASS）；(2) **动态搜索提示与本地化**：`SearchSheetView` 根据 `activeScope` 显示对应源数量（`Comics · 22` 等），`PluginManagerView` 代理设置按钮改为 `plugins.site_settings`；(3) **Android 零截断与防孤字**：精简直播标签、收窄搜索芯片间距至 `6.dp` 并收短文案（5 芯片单行 `x=84..854/1080`）、精简订阅副标题与 `character_tavern.js` `v1.2.1` 简介；(4) **测试适配与 APFS 注意事项**：`UniversalVideoEngineTests` 改按 `nativeSources` + 插件数动态断言；记录 macOS 大小写不敏感 APFS 上 `AuroraShelf.app/plugins` 与 `PlugIns/AuroraShelfTests.xctest` 碰撞会导致连续两次 `xcodebuild test` 覆写测试包（运行测试前清理 `Debug-iphonesimulator/AuroraShelf.app/plugins` 可避开）。全通道同步上线（OTA、TestFlight Build `288`、Git `4ed4fac` / tag `v2.22.1` / GitHub Release）。
 
 - 2026-12-23（Antigravity）：将 40 个 `AuroraCore` JS 插件原生融合至五大核心模块（`11 + 11去重 + 1 + 5 + 11 = 40`）并发布 `v2.22.0 (Build 287)`。(1) **原生模块化桥接**：新增双端 `PluginSourceBridge`（`#aurora_plugin=<key>/<encodedId>` 持久化 URL 编码兼容 `SourceAddress` 校验与收藏/历史重启），视频 `19+11=30`、漫画图库 `11+11=22`（自动去重 `ehentai_org`）、直播 `2+1`（`Cam4 直播`）、论坛 `5` 文章插件、精简「扩展内容」仅 `11` 插件 4 类（小说/音声/AI 酒馆/游戏），插件中心补齐模块徽章；(2) **Swift 6 并发与插件封面/反爬修复**：`AuroraCoreManager` 增补 `browsePluginRaw` 返回 `Sendable` `String` 解决 `nonisolated` 调用错误；`mangadex_org` `1.2.1` 声明真实 App `User-Agent`（`Netgrey/2.22`）恢复封面 HTTP 200；`cg51_article` `1.0.1` 跳过广告并提取 `.blog-background` `x-bg-loader-url` 封面及过滤广告 SEO 段落；`rule34video_com` `1.0.2` 改 `webview` 避开 DDoS-Guard 伪装图，`rou_video` `1.0.1` 增补 SSR Seroval 解析与 `webVideo` 回退，`tikporn_short` `1.0.1` 移除 404 `/latest`；(3) **视觉验收闭环**：`ComicScreen.kt` 顶栏动态测量 `onSizeChanged`（`87 px` 净间距）、`PlayerOverlayBar` + `ComicReaderView` 深色暗角/底衬/精简页码消除亮页白胶囊与截断、`SearchSheetView` 漫画搜索 350ms 防抖自动触发；全通道同步上线（OTA、TestFlight Build `287`、Git `efdb4fb` / tag `v2.22.0`）。
 

@@ -1,4 +1,23 @@
-## 最新交接：2026-12-23 — 40 个 `AuroraCore` 插件原生融合至五大核心模块与全通道上线 · v2.22.0 (Build 287)
+## 最新交接：2026-12-23 — 细节打磨、iPad `PlayerUIView` 单实例旋转修复与全通道上线 · v2.22.1 (Build 288)
+
+### 本次完成
+1. **代码与插件打磨（commit `4ed4fac`，19 个文件）**：
+   - iOS/iPadOS：`AuroraPlayerSurface.swift`（`AVPlayer?`）+ `VideoDetailPlaybackScreen.swift` 持久单实例 `PlayerUIView`；`SearchSheetView.swift` 动态范围源计数（`Comics · 22`）；`PluginManagerView.swift` 本地化 `plugins.site_settings`；`UniversalVideoEngineTests.swift` 插件融合动态断言；`LiveVideoSourceAuditTests.swift` 移除不可达分支警告。
+   - Android & 插件：`LiveScreen.kt` 精简标签（`Stripchat`/`HornyStudents`/`Cam4`）；`SearchScreen.kt` 5 枚标签同行零截断；`PersonalScreen.kt` 与 `character_tavern.js`（`v1.2.1`）消除单字孤行。
+2. **验证与 Visual QA**：
+   - Android：单测/Lint/16 KB `zipalign`/V3.0 签名 Release APK（`150M`）及 `FullSystemSourceProbeTest`（19/19 视频、10/11 漫画、2/2 直播）；`netgrey_phone` R8 走查零崩溃（`AndroidRuntime:E` 为空）。
+   - iOS：Release 零警告、`UniversalVideoEngineTests` 48/48、`LiveVideoSourceAuditTests` 4/4（19/19 原生视频 AVPlayer 首帧 PASS，含 `spankbang`/`missav`）、临时 iPad `SwipeBackTests/testVideoDetailRotatesFromPortraitToLandscapePreservesSinglePlayerSurface` PASS（2.014s）。
+   - 串行 Release 19 张截图 Visual QA：**0 阻塞项，`VERDICT: PASS`**。
+3. **全通道发布（`v2.22.1 Build 288`）**：
+   - Web OTA：`https://bananarey.us/app/`（`HTTP 200`、`Netgrey.apk` `156,890,424` B、`Netgrey.ipa` `144,757,491` B、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G` / `49%`）。
+   - TestFlight：Build `288`（`Upload succeeded.`）。
+   - Git / Release：`main` commit `4ed4fac`、tag `v2.22.1`、GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.1`（纯香港繁体说明 + 双端安装包）。
+4. **已知非阻塞项**：
+   - APFS 大小写不敏感导致 `AuroraShelf.app/plugins` 与 `PlugIns/AuroraShelfTests.xctest` 碰撞，连续运行两次 `xcodebuild test` 前需清理 `Debug-iphonesimulator/AuroraShelf.app/plugins`。
+   - 英文环境下插件中心/游戏 CTA 少量中文及漫画搜索热搜词、浅粉按钮对比度与搜索标题双行显示为可选后续打磨项。
+   - 上游限制：`jable`/`supjav_com` CF、`myfans_creator` 403、`iwara_tv` BLOCKED、`哔咔` 需鉴权；PocketBase SMTP 待 Randy 提供真实凭据配置。
+
+## 历史交接：2026-12-23 — 40 个 `AuroraCore` 插件原生融合至五大核心模块与全通道上线 · v2.22.0 (Build 287)
 
 ### 本次完成
 1. **原生融合架构（commit `efdb4fb`，88 个文件，+3866/-294 行）**：

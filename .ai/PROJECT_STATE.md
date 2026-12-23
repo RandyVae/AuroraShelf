@@ -1,6 +1,20 @@
 # Project State
 
-## 最新工作状态（2026年12月23日 · 40 插件原生融合至五大核心模块＋Visual QA 全闭环＋全通道上线 · v2.22.0 Build 287）
+## 最新工作状态（2026年12月23日 · 细节打磨＋iPad `PlayerUIView` 旋转回归修复＋全通道上线 · v2.22.1 Build 288）
+
+- **版本号全链路同步至 `v2.22.1 (Build 288)`**：`./scripts/publish_ota.sh --check-versions` PASS。
+- **核心打磨与修复（commit `4ed4fac`，19 个文件）**：
+  - **iPad / iOS 单实例播放器修复**：[AuroraPlayerSurface.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Player/AuroraPlayerSurface.swift) 支持 `player: AVPlayer?`；[VideoDetailPlaybackScreen.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/VideoDetailPlaybackScreen.swift) 保留持久 `PlayerUIView`（`.opacity((player == nil || isBuffering) ? 0.01 : 1)`），`SwipeBackTests/testVideoDetailRotatesFromPortraitToLandscapePreservesSinglePlayerSurface` 实测通过（2.014s）。
+  - **iOS 范围提示与本地化**：[SearchSheetView.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Search/SearchSheetView.swift) 增加 `searchScopeHintText` 按范围动态显示数量（漫画为 `Comics · 22`）；[PluginManagerView.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelf/UI/Screens/PluginManagerView.swift) 将硬编码 `Button("设置")` 替换为 `plugins.site_settings`。
+  - **Android 零截断与防孤字排版**：[LiveScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/LiveScreen.kt) 精简直播标签为 `Stripchat`/`HornyStudents`/`Cam4`；[SearchScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/SearchScreen.kt) 5 枚范围芯片（`全部`/`视频`/`漫画`/`资讯`/`扩展`）单行零截断；[PersonalScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/PersonalScreen.kt) `60 分钟轮询 · 追更书架与提醒` 与 [character_tavern.js](file:///Users/itou/Documents/ChatGPT/91pron/plugins/sources/character_tavern.js)（`v1.2.1`）`V2/V3 角色卡检索与导入` 均单行零孤字。
+  - **测试与告警整洁**：[UniversalVideoEngineTests.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelfTests/UniversalVideoEngineTests.swift) 按 `nativeSources` 与动态插件数断言（30 总数 / 29 可搜索）；[LiveVideoSourceAuditTests.swift](file:///Users/itou/Documents/ChatGPT/91pron/ios/AuroraShelfTests/LiveVideoSourceAuditTests.swift) 清理不可达三元警告。
+- **验证与全通道发布**：
+  - Android：`testDebugUnitTest`/`lintDebug`/`lintVitalRelease`/`assembleRelease` PASS、16 KB `zipalign` 与 V3.0 签名核验通过、`FullSystemSourceProbeTest` PASS（19/19 视频、10/11 漫画/`哔咔`需鉴权、2/2 直播）。
+  - iOS：Release 零警告、`UniversalVideoEngineTests` 48/48、`LiveVideoSourceAuditTests` 4/4（19/19 原生视频 AVPlayer 首帧 PASS 含 `spankbang` `1920x1080` 与 `missav` `1280x720`，`hanime1_me`/`redgifs_short` 直连 PASS，5 个 `web_embed` PASS，`huavod` 直播切片 `206`），iPad `SwipeBackTests` 旋转单实例测试 PASS。
+  - 串行 Release 模拟器实测（`iPhone 18 Pro`、临时 `QA-iPad-v2221` 已销毁、Android `netgrey_phone` 已关闭，`AndroidRuntime:E` 为空）+ Visual QA 子代理审查全部 19 张截图：**0 阻塞项，`VERDICT: PASS`**。
+  - Web OTA `https://bananarey.us/app/`（`HTTP 200`、`2.22.1`/`Build 288`、`Netgrey.apk` `156,890,424` B、`Netgrey.ipa` `144,757,491` B、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G` / `49%`）、TestFlight Build `288`（`Upload succeeded.`）、Git `4ed4fac` / tag `v2.22.1`、GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.1`（香港繁体说明 + 双端正式包）。
+
+## 历史工作状态（2026年12月23日 · 40 插件原生融合至五大核心模块＋Visual QA 全闭环＋全通道上线 · v2.22.0 Build 287）
 
 - **版本号全链路同步至 `v2.22.0 (Build 287)`**：`./scripts/publish_ota.sh --check-versions` PASS。
 - **40 插件原生融合架构（`11 + 11去重 + 1 + 5 + 11 = 40`，commit `efdb4fb`）**：
