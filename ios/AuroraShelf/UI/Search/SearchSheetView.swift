@@ -81,6 +81,19 @@ public struct SearchSheetView: View {
         VideoSourceCatalog.searchableSources.count
     }
 
+    private var searchScopeHintText: String {
+        switch activeScope {
+        case .video:
+            return "search.concurrent_hint".localized(searchableSourceCount)
+        case .comic:
+            return "\("downloads.tab_comic".localized) · \(ComicSourceCatalog.allSources.count)"
+        case .live:
+            return "\("tab.live".localized) · \(LiveSourceCatalog.allSources.count)"
+        case .forum:
+            return "\("tab.forum".localized) · \(ForumSourceCatalog.allBoards.count)"
+        }
+    }
+
     private func sourceDisplayRank(_ sourceName: String) -> Int {
         if sourceName == repo.currentSource.name { return 0 }
         if sourceName == "华视影院" { return 1 }
@@ -822,7 +835,7 @@ public struct SearchSheetView: View {
                     Image(systemName: "network")
                         .font(.caption)
                         .foregroundStyle(AuroraColor.textTertiary)
-                    Text("search.concurrent_hint".localized(searchableSourceCount))
+                    Text(searchScopeHintText)
                         .font(.caption)
                         .foregroundStyle(AuroraColor.textTertiary)
                 }

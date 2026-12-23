@@ -130,7 +130,7 @@ final class LiveVideoSourceAuditTests: XCTestCase {
                     print("LIVE_VIDEO_SOURCE \(source.id) status=UPSTREAM_BLOCKED_OR_AUTH (\(error.localizedDescription))")
                     continue
                 }
-                probes.append(Probe(sourceID: source.id, itemCount: itemCount, coverDecodedCount: coverDecodedCount, coverCheckedCount: coverCheckedCount, coverDecoded: coverDecoded, playbackKind: "none", error: "\(itemCount == 0 ? "feed" : "playback"): \(error.localizedDescription)"))
+                probes.append(Probe(sourceID: source.id, itemCount: itemCount, coverDecodedCount: coverDecodedCount, coverCheckedCount: coverCheckedCount, coverDecoded: coverDecoded, playbackKind: "none", error: "feed: \(error.localizedDescription)"))
             }
         }
 

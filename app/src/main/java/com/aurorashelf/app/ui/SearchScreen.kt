@@ -203,7 +203,7 @@ internal fun SearchScreen(
                             testTag = "search-input-field",
                         )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -212,9 +212,9 @@ internal fun SearchScreen(
                             listOf(
                                 null to "全部",
                                 UnifiedSourceDomain.VIDEO to "视频",
-                                UnifiedSourceDomain.COMIC to "漫画/图库",
-                                UnifiedSourceDomain.FORUM to "论坛资讯",
-                                UnifiedSourceDomain.PLUGIN to "扩展内容",
+                                UnifiedSourceDomain.COMIC to "漫画",
+                                UnifiedSourceDomain.FORUM to "资讯",
+                                UnifiedSourceDomain.PLUGIN to "扩展",
                             ).forEach { (domain, label) ->
                                 AuroraFilterChip(
                                     selected = selectedDomainFilter == domain,

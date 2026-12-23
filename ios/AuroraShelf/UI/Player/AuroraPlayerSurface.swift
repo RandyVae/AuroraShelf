@@ -3,13 +3,13 @@ import AVKit
 
 /// 基于原生 AVPlayerLayer 的硬件解码播放表面，支持无黑边满铺（Fill）、等比自适应（Fit）以及零延迟长按 2.0x 倍速快放手势
 public struct AuroraPlayerSurface: UIViewRepresentable {
-    public let player: AVPlayer
+    public let player: AVPlayer?
     public let videoGravity: AVLayerVideoGravity
     public let allowsPictureInPicture: Bool
     public var onLongPressBoostChanged: ((Bool) -> Void)?
 
     public init(
-        player: AVPlayer,
+        player: AVPlayer?,
         videoGravity: AVLayerVideoGravity = .resizeAspect,
         allowsPictureInPicture: Bool = true,
         onLongPressBoostChanged: ((Bool) -> Void)? = nil

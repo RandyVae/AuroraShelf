@@ -604,15 +604,15 @@ public struct VideoDetailPlaybackScreen: View {
                     if let embed = webEmbedSource {
                         PluginWebVideoView(url: embed.url, headers: embed.headers)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else if let activePlayer = player {
+                    } else {
                         AuroraPlayerSurface(
-                            player: activePlayer,
+                            player: player,
                             videoGravity: isFillMode ? .resizeAspectFill : .resizeAspect,
                             onLongPressBoostChanged: { boosting in
                                 handleSpeedBoostChanged(boosting)
                             }
                         )
-                        .opacity(isBuffering ? 0.01 : 1)
+                        .opacity((player == nil || isBuffering) ? 0.01 : 1)
                         .modifier(
                             PlayerSurfaceGestureModifier(
                                 isFullScreen: isFullScreen,

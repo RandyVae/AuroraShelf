@@ -440,7 +440,7 @@ private fun LiveFeed(
                                 AuroraFilterChip(
                                     selected = state.selectedSourceId == src.id,
                                     onClick = { onSelectSource(src.id) },
-                                    label = "源: ${src.name}",
+                                    label = src.name.removeSuffix(" 直播"),
                                 )
                             }
                             Spacer(Modifier.width(6.dp))

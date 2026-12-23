@@ -336,13 +336,13 @@ final class UniversalVideoEngineTests: XCTestCase {
     }
 
     func testEverySupportedSourceHasAnExplicitFeedAdapterAndSearchRoute() {
-        let catalogIDs = Set(VideoSourceCatalog.allSources.map(\.id))
+        let nativeIDs = Set(VideoSourceCatalog.nativeSources.map(\.id))
         XCTAssertEqual(VideoSourceCatalog.supportedSources.count, VideoSourceCatalog.allSources.count)
-        XCTAssertEqual(VideoSourceCatalog.supportedSourceIDs, catalogIDs)
+        XCTAssertEqual(VideoSourceCatalog.supportedSourceIDs, nativeIDs)
         XCTAssertTrue(VideoSourceCatalog.dedicatedAdapterSourceIDs.isDisjoint(with: VideoSourceCatalog.htmlAdapterSourceIDs))
-        XCTAssertEqual(VideoSourceCatalog.dedicatedAdapterSourceIDs.union(VideoSourceCatalog.htmlAdapterSourceIDs), catalogIDs)
+        XCTAssertEqual(VideoSourceCatalog.dedicatedAdapterSourceIDs.union(VideoSourceCatalog.htmlAdapterSourceIDs), nativeIDs)
 
-        for source in VideoSourceCatalog.allSources {
+        for source in VideoSourceCatalog.nativeSources {
             if VideoSourceCatalog.htmlAdapterSourceIDs.contains(source.id) {
                 XCTAssertNotNil(HTMLVideoSourceAdapter.feedURL(for: source, category: "全部"), source.id)
             } else {
@@ -354,7 +354,11 @@ final class UniversalVideoEngineTests: XCTestCase {
                 source.id
             )
         }
-        XCTAssertEqual(VideoSourceCatalog.searchableSources.count, 18)
+        let expectedPluginSearchCount = PluginSourceBridge.enabledVideoPlugins().filter(\.hasSearch).count
+        for source in VideoSourceCatalog.allSources where source.pluginKey != nil {
+            XCTAssertTrue(VideoSourceCatalog.isSupported(source), source.id)
+        }
+        XCTAssertEqual(VideoSourceCatalog.searchableSources.count, 18 + expectedPluginSearchCount)
         XCTAssertFalse(VideoSourceCatalog.searchableSourceIDs.contains(VideoSourceCatalog.beeg.id))
     }
 

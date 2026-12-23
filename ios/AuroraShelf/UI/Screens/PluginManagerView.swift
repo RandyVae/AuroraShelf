@@ -104,7 +104,7 @@ public struct PluginManagerView: View {
                             .foregroundStyle(AuroraColor.textSecondary)
                     }
                     Spacer()
-                    Button("设置") {
+                    Button("plugins.site_settings".localized) {
                         detectedSystemProxy = AuroraCoreManager.detectSystemProxyUrl() ?? ""
                         manualProxyInput = core.getManualProxy()
                         showProxySheet = true

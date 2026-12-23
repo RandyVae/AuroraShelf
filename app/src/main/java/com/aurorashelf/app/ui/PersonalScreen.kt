@@ -476,7 +476,7 @@ private fun PersonalOverview(
                 SettingsNavigationRow(
                     icon = { Icon(Icons.Default.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                     title = "订阅与追更",
-                    supporting = "60 分钟轮询 · 追更书架与动态提醒",
+                    supporting = "60 分钟轮询 · 追更书架与提醒",
                     value = if (unreadSubCount > 0) "未读 $unreadSubCount" else "管理",
                     onClick = onSubscriptions,
                     modifier = Modifier.testTag("personal-subscriptions-entry"),
