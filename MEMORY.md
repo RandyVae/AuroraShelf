@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.21.3 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.22.0 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,28 +23,30 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `d698f17`（2026-12-22），未提交 4 个文件
+- Git：`main` @ `efdb4fb`（2026-12-23），未提交 4 个文件
 - 权威记忆文件：
-  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-22（今天）
-  - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-22（今天）
-  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（32 天前）
-  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-22（今天）
+  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-23（今天）
+  - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-23（今天）
+  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（33 天前）
+  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-23（今天）
   - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（58 天前）
-  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-22（今天）
+  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-23（今天）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-22 22:16 by `sync.py`
+- 最后同步：2026-12-23 11:24 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-22 · Build 286 / v2.21.3）：已根治插件中心无法检查更新、全品类发现广场与订阅追更无法实际使用的系统性根因，并同步完成双活 4 通道插件修复、跨平台内核重编、三端串行 Release 实测及全通道发布（commit `d698f17` / tag `v2.21.3`）。核心修复：(1) [transport.rs](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-net/src/transport.rs) 修复 HTTP/2 伪头与连接头泄露、补齐有界 `gzip`/`deflate` 解压与 `manual_proxy`/`runtime_proxy` 分离及直连回退（`flate2` 已加入 `core/aurora-net/Cargo.toml`），[lib.rs](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-ffi/src/lib.rs) 与双端 `AuroraCoreManager` 同步系统代理（iOS 改用 CFNetwork 字符串键，双端补 IPv6 方括号）；(2) [aurora_runtime.js](file:///Users/itou/Documents/ChatGPT/91pron/plugins/runtime/aurora_runtime.js) 补齐 `innerHTML` 与 HTML 段落提取，并将 `Aurora.invoke()` `this` 绑定修正为 `activeInstance`（根治全插件 `updateSubscriptions.check` 报 `runtime error: PARSE`）；(3) [subscriptions.rs](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-hub/src/subscriptions.rs) 允许 `alist_voice` 动态校验公网 HTTPS `serverUrl`；(4) 双端对齐 36 处 `camelCase`/`snake_case` 契约并修复 16 个插件（`plugins-metadata` @ `328bd17`、`plugins-sources` @ `81e8329`、`bananarey.us/plugins/` 原子切换，4/4 通道 SHA-256 三端一致）；(5) 修复 [PersonalScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/PersonalScreen.kt) 直入插件中心返回路径、[SubscriptionCenterScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/SubscriptionCenterScreen.kt) 可见性、[Phase3And4Viewers.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/Phase3And4Viewers.kt) 状态栏/导航栏安全区 insets 与 [index.html](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/assets/www/index.html) 内置游戏版本号（`Version 2.21.3`）。验证：Rust `36/36`、插件校验 `52/52`、Android 单测/`lintVitalRelease`/16 KB 对齐 V2+V3 签名 Release APK（`150M`）与 `FullSystemSourceProbeTest`、iOS Release 与 XCTest（`14` 跑 `0` 失败、`1` 跳过）及 `LiveVideoSourceAuditTests` `4/4`、串行 Release 模拟器 E2E 与视觉复核（`Overall App-Fix Verdict: PASS`）全部通过。已同步上线 Web OTA（`https://bananarey.us/app/`，`Netgrey.apk` `156,873,423` B、`Netgrey.ipa` `144,632,693` B、`/api/backup/cloud` 未鉴权 `401`、远端 `/` 剩 `7.5G` / 49%）、TestFlight Build `286`、Git `d698f17` / tag `v2.21.3` 与 GitHub Release（香港繁体说明 + 双端正式包）。
+- 当前阶段（2026-12-23 · Build 287 / v2.22.0）：已完成 40 个 `AuroraCore` 插件向五大核心模块的原生融合（不再堆叠在独立发现广场），同步修复封面/阅读器/搜索/插件解析缺陷并通过三端串行 Release 实测及全通道上线（commit `efdb4fb` / tag `v2.22.0`）。分区结构：`11 + 11(去重) + 1 + 5 + 11 = 40`（视频 `19+11=30`、漫画图库 `11+11=22` 自动去重 `ehentai_org`、直播 `2+1` `Cam4 直播`、论坛 `5` 资讯文章插件、精简「扩展内容」仅 `11` 插件 4 类：小说/音声/AI 酒馆/游戏）。核心组件与修复：(1) 新增双端 `PluginSourceBridge`、Android `PluginVideoAdapter`/`PluginComicSource`/`PluginForumSource` 与 iOS `PluginWebVideoView`，全局注入插件 `imageHeaders`（含 `#aurora_plugin=<key>/<encodedId>` 持久化 URL 编码）；(2) 修复 `mangadex_org` `1.2.1`（补齐真实 App `User-Agent` 恢复封面 HTTP 200）、`cg51_article` `1.0.1`（跳过 `.ad-item`、提取 `.blog-background` `x-bg-loader-url` 真实封面、过滤注入广告 SEO 段落）、`rule34video_com` `1.0.2`（slug ID、跳过 `data:` 占位图、改 `webview` 避开 DDoS-Guard 伪装图）、`rou_video` `1.0.1`（SSR Seroval 列表解析 + `webVideo` 回退）、`tikporn_short` `1.0.1`（移除 404 `/latest` 副分类）；(3) 修复跨领域聚合搜索按领域路由与 iOS `SearchSheetView` 漫画搜索 350ms 防抖自动提交，修复 `PlayerOverlayBar` + `ComicReaderView` 亮页顶栏暗角/返回按钮底衬/精简页码/底部深色胶囊，Android `ComicScreen` 顶栏双排源与分类条改用 `onSizeChanged` 动态留白（实测 `87 px` 净间距零重叠），`AuroraCoreManager` 补齐 `browsePluginRaw` 解决 Swift 6 非隔离返回值错误，去重英雄区重复元数据与 `game · game` 标签。验证：Android 单测/`PluginFusionTest` `5/5`/Lint/16 KB 对齐 V3.0 签名 Release APK（`150M`）与 `FullSystemSourceProbeTest`（`19/19` 原生视频、`10/11` 漫画、`2/2` 直播）；iOS Release 零告警、6 套单测 `65` 执行 `0` 失败、`LiveVideoSourceAuditTests` `4/4`（18/19 原生 + `hanime1_me`/`redgifs_short` 真实 AVPlayer + 5 个 `web_embed` 插件，`missav` 复测 PASS）；三端串行 Release 实测（`iPhone 18 Pro`、临时 `iPad Pro 13-inch M5` 已销毁、Android `netgrey_phone` 已关闭，`AndroidRuntime:E` 为空）与 Visual QA 子代理复审 **`VERDICT: PASS`**。已同步上线 Web OTA（`https://bananarey.us/app/`，`HTTP 200`，`Netgrey.apk` `150M`、`Netgrey.ipa` `139M`、`/api/backup/cloud` 未鉴权 `401`、远端 `/` 剩 `7.5G` / `49%`）、TestFlight Build `287`（`Upload succeeded.`）、Git `efdb4fb` / tag `v2.22.0`。
 - 进行中：无。
-- 下一步：存量 iPad `SwipeBackTests/testVideoDetailRotatesFromPortraitToLandscapePreservesSinglePlayerSurface` 两处 `PlayerUIView` 对象引用相等（`===`）断言待后续排查；iOS 代理/广场/订阅页少量中英混排文案与 Android 漫画顶排胶囊紧凑间距可择机打磨；PocketBase 真实邮件验证与找回密码仍待配置 SMTP。
-- 阻塞：无（Xcode 27 `DeviceHub` 无头旋转菜单限制及 `wnacg` 403 / `spankbang` Cloudflare 反爬门禁已如实记录，不绕过）。
-- 最近一次更新：2026-12-22 by Antigravity
+- 下一步：存量 iPad `SwipeBackTests/testVideoDetailRotatesFromPortraitToLandscapePreservesSinglePlayerSurface` 两处 `PlayerUIView` 引用相等断言待后续排查；Android `and_04_live.png` / `and_06_search.png` 可选紧凑芯片间距打磨；PocketBase 真实邮件验证与找回密码仍待配置 SMTP。
+- 阻塞：无（已如实披露上游反爬/授权限制：`spankbang`/`jable`/`supjav_com` CF、`myfans_creator` 403、`iwara_tv` BLOCKED、`哔咔` 需鉴权；绝不绕过验证码或防爬门禁）。
+- 最近一次更新：2026-12-23 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-23（Antigravity）：将 40 个 `AuroraCore` JS 插件原生融合至五大核心模块（`11 + 11去重 + 1 + 5 + 11 = 40`）并发布 `v2.22.0 (Build 287)`。(1) **原生模块化桥接**：新增双端 `PluginSourceBridge`（`#aurora_plugin=<key>/<encodedId>` 持久化 URL 编码兼容 `SourceAddress` 校验与收藏/历史重启），视频 `19+11=30`、漫画图库 `11+11=22`（自动去重 `ehentai_org`）、直播 `2+1`（`Cam4 直播`）、论坛 `5` 文章插件、精简「扩展内容」仅 `11` 插件 4 类（小说/音声/AI 酒馆/游戏），插件中心补齐模块徽章；(2) **Swift 6 并发与插件封面/反爬修复**：`AuroraCoreManager` 增补 `browsePluginRaw` 返回 `Sendable` `String` 解决 `nonisolated` 调用错误；`mangadex_org` `1.2.1` 声明真实 App `User-Agent`（`Netgrey/2.22`）恢复封面 HTTP 200；`cg51_article` `1.0.1` 跳过广告并提取 `.blog-background` `x-bg-loader-url` 封面及过滤广告 SEO 段落；`rule34video_com` `1.0.2` 改 `webview` 避开 DDoS-Guard 伪装图，`rou_video` `1.0.1` 增补 SSR Seroval 解析与 `webVideo` 回退，`tikporn_short` `1.0.1` 移除 404 `/latest`；(3) **视觉验收闭环**：`ComicScreen.kt` 顶栏动态测量 `onSizeChanged`（`87 px` 净间距）、`PlayerOverlayBar` + `ComicReaderView` 深色暗角/底衬/精简页码消除亮页白胶囊与截断、`SearchSheetView` 漫画搜索 350ms 防抖自动触发；全通道同步上线（OTA、TestFlight Build `287`、Git `efdb4fb` / tag `v2.22.0`）。
 
 - 2026-12-22（Antigravity）：根治插件中心更新失败、全品类发现广场无数据与订阅追更无法检查问题，发布 `v2.21.3 (Build 286)`。(1) **HTTP/2 帧、解压与代理分离（`core/aurora-net`）**：修复 `build_wire_request` 使用 `Version::HTTP_2` 完整 URI 并剥离 HTTP/1.1 连接头（此前 4 通道更新检查与 H2 插件源报 HTTP 400）、补齐 `flate2` 有界 `gzip`/`deflate` 解压、增加 `400|421` H1 回退及 `manual_proxy`/`runtime_proxy` 分离与失效直连回退；iOS `AuroraCoreManager.swift` 改用 CFNetwork 字符串键读取系统代理，双端补 IPv6 方括号。(2) **JS 运行时 `this` 绑定与插件生态**：[aurora_runtime.js](file:///Users/itou/Documents/ChatGPT/91pron/plugins/runtime/aurora_runtime.js) 补齐 `innerHTML` 序列化与 `extractParagraphs` HTML 字符串解析，并将 `Aurora.invoke()` 从 `target.apply(owner, args)` 改为 `target.apply(activeInstance, args)`（修复 `updateSubscriptions.check` 等嵌套方法全线报 `runtime error: PARSE`）；新增 [engine.rs](file:///Users/itou/Documents/ChatGPT/91pron/core/aurora-runtime/src/engine.rs) 回归单测并重编双端 `AuroraCore`。两轮共修复 16 个非验证码插件（含 `1.2.0` 的 `cam4_live`、`character_tavern`、`mangadex_org`），推送 `plugins-metadata` @ `328bd17`、`plugins-sources` @ `81e8329` 并原子更新 `bananarey.us/plugins/`（4/4 通道 SHA-256 三端一致）。(3) **双端契约、安全区与诚实披露**：对齐 36 处 `camelCase`/`snake_case` 契约，修复 Android 直入插件中心返回路径、文章阅读器系统栏 `windowInsetsPadding` 与嵌入式游戏 HTML 版本号 `Version 2.21.3`；如实记录 `wnacg` 403 / `spankbang` Cloudflare 门禁、Xcode 27 `DeviceHub` 无头横屏旋转限制（iPad 横屏截图未验证）及存量 iPad `SwipeBackTests` 对象引用相等（`===`）断言待排查。全通道发布完成：Web OTA、TestFlight Build `286`、Git `d698f17` / tag `v2.21.3` 与 GitHub Release。
 
@@ -207,6 +209,8 @@
 - 最近一次更新：2026-11-08 by Antigravity (gemini-3.8-flash)
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-23（Antigravity）：将 40 个 `AuroraCore` JS 插件原生融合至五大核心模块（`11 + 11去重 + 1 + 5 + 11 = 40`）并发布 `v2.22.0 (Build 287)`。(1) **原生模块化桥接**：新增双端 `PluginSourceBridge`（`#aurora_plugin=<key>/<encodedId>` 持久化 URL 编码兼容 `SourceAddress` 校验与收藏/历史重启），视频 `19+11=30`、漫画图库 `11+11=22`（自动去重 `ehentai_org`）、直播 `2+1`（`Cam4 直播`）、论坛 `5` 文章插件、精简「扩展内容」仅 `11` 插件 4 类（小说/音声/AI 酒馆/游戏），插件中心补齐模块徽章；(2) **Swift 6 并发与插件封面/反爬修复**：`AuroraCoreManager` 增补 `browsePluginRaw` 返回 `Sendable` `String` 解决 `nonisolated` 调用错误；`mangadex_org` `1.2.1` 声明真实 App `User-Agent`（`Netgrey/2.22`）恢复封面 HTTP 200；`cg51_article` `1.0.1` 跳过广告并提取 `.blog-background` `x-bg-loader-url` 封面及过滤广告 SEO 段落；`rule34video_com` `1.0.2` 改 `webview` 避开 DDoS-Guard 伪装图，`rou_video` `1.0.1` 增补 SSR Seroval 解析与 `webVideo` 回退，`tikporn_short` `1.0.1` 移除 404 `/latest`；(3) **视觉验收闭环**：`ComicScreen.kt` 顶栏动态测量 `onSizeChanged`（`87 px` 净间距）、`PlayerOverlayBar` + `ComicReaderView` 深色暗角/底衬/精简页码消除亮页白胶囊与截断、`SearchSheetView` 漫画搜索 350ms 防抖自动触发；全通道同步上线（OTA、TestFlight Build `287`、Git `efdb4fb` / tag `v2.22.0`）。
 
 - 2026-12-22（Antigravity）：根治 Android 设置界面预测返回手势导致整体 UI 缩小偏移恶性缺陷（核验 iOS 无此问题），发布 `v2.21.2 (Build 285)`。(1) **根因定位**：`PredictiveBackContainer` 在提交返回前将 `progress` 推至 `1.0f`（`scale = 0.90f`、`translationX = ±36.dp`）却未在提交后归零；取消手势时 `OnBackInstance.cancel()` 取消 handler 协程导致 `animateTo(0f)` 首帧中断；`PersonalScreen` / `SettingsScreen` 及直播/论坛/漫画页将常驻总览或 `AuroraPullToRefreshBox` 列表包在缩放容器内，返回后父页持续残留缩小偏移状态。(2) **修复与门禁**：[AppComponents.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/AppComponents.kt) 改用组合作用域 `rememberCoroutineScope()` 回弹、新增 `onProgressChange` / `keepTransformOnCommit` 与 320ms 自愈看门狗及 `<= 0.001f` 恒等变换；[PersonalScreen.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/java/com/aurorashelf/app/ui/PersonalScreen.kt) 将缩放容器收口至非 `OVERVIEW` 子路由并渲染 100% 原始尺寸非交互父页预览；持续列表改用 `BackHandler`，弹层与子页启用 `keepTransformOnCommit = true`，并由 [Android17ExpressiveComplianceTest.kt](file:///Users/itou/Documents/ChatGPT/91pron/app/src/test/java/com/aurorashelf/app/Android17ExpressiveComplianceTest.kt) `predictiveBackNeverWrapsPersistentOverviewOrPullToRefreshFeeds` 锁死回归。(3) **验证与上线**：iOS/iPadOS 核验无此问题；Android `[NAV_MODE] 2` 真实左边缘手势返回前后坐标 `0px` 偏差，三端串行视觉复核 7/7 PASS，双端全源实网探针全绿，已同步发布 OTA、TestFlight Build 285、Git `88a35e1` / tag `v2.21.2` 与 GitHub Release。
 

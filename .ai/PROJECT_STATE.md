@@ -1,6 +1,21 @@
 # Project State
 
-## 最新工作状态（2026年12月22日 · 插件中心/发现广场/订阅追更根治＋16 插件双活更新＋双端安全区与契约修复＋全通道上线 · v2.21.3 Build 286）
+## 最新工作状态（2026年12月23日 · 40 插件原生融合至五大核心模块＋Visual QA 全闭环＋全通道上线 · v2.22.0 Build 287）
+
+- **版本号全链路同步至 `v2.22.0 (Build 287)`**：`./scripts/publish_ota.sh --check-versions` PASS。
+- **40 插件原生融合架构（`11 + 11去重 + 1 + 5 + 11 = 40`，commit `efdb4fb`）**：
+  - 视频 `19 + 11 = 30`（6 直链 + 5 内嵌 `webVideo`/`webview` 播放）、漫画图库 `11 + 11 = 22`（自动去重 `ehentai_org`）、直播 `2 + 1`（`Cam4 直播`）、论坛 `5` 文章插件（`51吃瓜资讯`、`黑料不打烊`、`Reddit 订阅社区`、`Telegram 公共频道`、`X 创作者`）、精简「扩展内容」仅 `11` 插件 4 类（小说/音声/AI 酒馆/游戏）；`pixivFANBOX`/`Telegram`/`X` 使用原生创作者引导卡与站内验证入口。
+  - 新增双端 `PluginSourceBridge`、Android `PluginVideoAdapter`/`PluginComicSource`/`PluginForumSource`、iOS `PluginWebVideoView`、全局 `imageHeaders` 注入、跨领域聚合搜索与模块徽章；`AuroraCoreManager` 补充 `browsePluginRaw` 修复 Swift 6 `nonisolated` 调用错误。
+- **实网探针与 Visual QA 修复**：
+  - 修复 5 个内置插件：`mangadex_org` `1.2.1`（`imageHeaders: { "User-Agent": "Netgrey/2.22" }`）、`cg51_article` `1.0.1`（跳过 `.ad-item`、提取 `.blog-background` `x-bg-loader-url`、过滤广告 SEO 段落）、`rule34video_com` `1.0.2`（slug ID、跳过 `data:` 占位图、改 `webview` 避开 DDoS-Guard 伪装图）、`rou_video` `1.0.1`（SSR Seroval 解析 + `webVideo` 回退）、`tikporn_short` `1.0.1`（移除 404 `/latest`）。`publish_plugins.py --write-bundled-index / --build / --check` 40/40 通过。
+  - 修复 UI：`ComicScreen.kt` 顶栏 `onSizeChanged` 动态留白（`87 px` 净间距零重叠）、`PlayerOverlayBar.swift` + `ComicReaderView.swift` 高对比深色顶栏渐变/返回底衬/精简页码/底部深色胶囊、`SearchSheetView.swift` 漫画搜索 350ms 防抖自动触发、去重英雄区重复元数据与 `game · game` 标签。
+- **验证与全通道发布**：
+  - Android：`PluginFusionTest` `5/5`、全量单测/`lintDebug`/`lintVitalRelease`/16 KB `zipalign` V3.0 签名 Release APK（`150M`）、`FullSystemSourceProbeTest`（`19/19` 视频 + `19/19` `[GROW]` + `10/11` 漫画、`哔咔` 需鉴权 + `2/2` 直播）。
+  - iOS：Release 零告警、6 套单测 `65` 执行 `0` 失败（`PluginFusionTests` `5/5`）、`LiveVideoSourceAuditTests` `4/4`（18/19 原生 + `hanime1_me`/`redgifs_short` 真实 AVPlayer + 5 个 `web_embed`，`missav` 复测 PASS）。
+  - 串行 Release 模拟器实测（`iPhone 18 Pro`、临时 `iPad Pro 13-inch M5` 已删除、Android `netgrey_phone` 已关闭，`AndroidRuntime:E` 为空，`and_10_settings_back.png` 与 `and_07_profile.png` `0 / 2,473,200` px 差异）+ Visual QA 子代理复审 **`VERDICT: PASS`**。
+  - Web OTA `https://bananarey.us/app/`（`HTTP 200`、`2.22.0`/`Build 287`、`Netgrey.apk` `150M`、`Netgrey.ipa` `139M`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G` / `49%`）、TestFlight Build `287`（`Upload succeeded.`）、Git `efdb4fb` / tag `v2.22.0`。
+
+## 历史工作状态（2026年12月22日 · 插件中心/发现广场/订阅追更根治＋16 插件双活更新＋双端安全区与契约修复＋全通道上线 · v2.21.3 Build 286）
 
 - **版本号全链路同步至 `v2.21.3 (Build 286)`**：`./scripts/publish_ota.sh --check-versions` PASS；同步更新内置游戏页面 [index.html](file:///Users/itou/Documents/ChatGPT/91pron/app/src/main/assets/www/index.html) 第 40/581 行（iOS 通过符号链接共享）为 `Version 2.21.3`。
 - **三大系统性根因修复（commit `d698f17`，49 个文件）**：

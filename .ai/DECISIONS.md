@@ -1,5 +1,16 @@
 # Existing Architectural Decisions
 
+## Native 40-Plugin Fusion Across Five Core Modules & Visual QA Hardening (v2.22.0 Build 287)
+
+Date: 2026-12-23
+
+Status: Implemented, verified (Android `PluginFusionTest` 5/5 + `FullSystemSourceProbeTest` 19/19 video / 10/11 comic / 2/2 live + 16 KB V3.0 signed R8 APK; iOS Release 0 warnings + 65 unit tests / 0 failures + `LiveVideoSourceAuditTests` 4/4; strictly serial Release simulator E2E across iPhone 18 Pro, temp iPad Pro 13-inch M5, and Android `netgrey_phone`; Visual QA Auditor `VERDICT: PASS`), and shipped via Web OTA, TestFlight Build 287, and Git `efdb4fb` / tag `v2.22.0`.
+
+Decisions:
+1. **Strict Module Partition (`11 + 11 deduped + 1 + 5 + 11 = 40`)**: Fuse JS plugins directly into Netgrey's native Video (`19+11=30`), Comics (`11+11=22`, deduping `ehentai_org`), Live (`2+1`, `cam4_live`), and Forum (`5` article plugins) modules while streamlining `扩展内容` strictly to the 11 novel/voice/tavern/game plugins. Encode plugin URLs with `#aurora_plugin=<key>/<encodedId>` on the plugin `homepage` origin to satisfy `SourceAddress` validation and preserve Favorites/History across restarts.
+2. **Swift 6 Concurrency & Honest App UA Headers**: Add `AuroraCoreManager.browsePluginRaw` returning `Sendable` `String` for `nonisolated` forum/live callers. Declare honest `imageHeaders: { "User-Agent": "Netgrey/2.22" }` in `mangadex_org.js` (`1.2.1`) because `uploads.mangadex.org` serves `HTTP/2 200` to real app UAs while challenging browser-spoofed `Mozilla/5.0`. Keep `rule34video_com.js` (`1.0.2`) on `webview` mode to respect DDoS-Guard without bypassing it, add SSR Seroval parsing + `webVideo` to `rou_video.js` (`1.0.1`), remove the dead `/latest` 404 feed in `tikporn_short.js` (`1.0.1`), and parse `.blog-background[x-bg-loader-url]` while skipping `.ad-item` and injected ad paragraphs in `cg51_article.js` (`1.0.1`).
+3. **Reader Contrast, Dynamic Header Insets & Auto-Debounced Comic Search**: Strengthen `PlayerOverlayBar` dark top scrim and add dark circular/capsule backings in `ComicReaderView` with concise `X / Y` top subtitles so white manga pages maintain full legibility; measure Android `ComicScreen` 2-row overlay header via `onSizeChanged` (`87 px` clear vertical gap); add 350ms debounced auto-search and `lastSubmittedComicQuery` state in `SearchSheetView`.
+
 ## HTTP/2 Framing, Runtime Proxy Separation, QuickJS `this`-Binding & Reader Safe Areas (v2.21.3 Build 286)
 
 Date: 2026-12-22

@@ -1,4 +1,23 @@
-## 最新交接：2026-12-22 — 插件中心更新、全品类发现广场与订阅追更全链路根治及全通道上线 · v2.21.3 (Build 286)
+## 最新交接：2026-12-23 — 40 个 `AuroraCore` 插件原生融合至五大核心模块与全通道上线 · v2.22.0 (Build 287)
+
+### 本次完成
+1. **原生融合架构（commit `efdb4fb`，88 个文件，+3866/-294 行）**：
+   - 将 40 个插件拆解融入 5 大原生模块：`11` 视频（`19+11=30`）、`12` 漫画/图库（去重 `ehentai_org` 后 `11+11=22`）、`1` 直播（`Cam4 直播`）、`5` 资讯/论坛文章（`51吃瓜资讯` 等）、`11` 精简「扩展内容」（小说/音声/AI 酒馆/游戏）。
+   - 新增双端 `PluginSourceBridge`、`PluginVideoAdapter.kt`、`PluginComicSource.kt`、`PluginForumSource.kt`、`PluginWebVideoView.swift` 及 `PluginFusionTest.kt`/`PluginFusionTests.swift`。
+   - 补齐 `AuroraCoreManager.browsePluginRaw`（修复 Swift 6 `nonisolated` 返回非 `Sendable` 错误）、全局 `imageHeaders` 注入、跨领域搜索按域路由、创作者引导卡与插件中心目标模块徽章。
+2. **实网探针与 Visual QA 修复**：
+   - 插件修复：`mangadex_org.js` `1.2.1`（`imageHeaders: { "User-Agent": "Netgrey/2.22" }`）、`cg51_article.js` `1.0.1`（`.blog-background` `x-bg-loader-url` + 跳过广告 + 过滤注入 SEO 段落）、`rule34video_com.js` `1.0.2`（slug ID、跳过 `data:`、改 `webview`）、`rou_video.js` `1.0.1`（SSR Seroval + `webVideo`）、`tikporn_short.js` `1.0.1`（移除 404 `/latest`）。
+   - UI 修复：`ComicScreen.kt` 顶栏 `onSizeChanged` 动态留白（`87 px` 净间距）、`PlayerOverlayBar.swift` + `ComicReaderView.swift` 强暗角/返回底衬/精简页码/底部深色胶囊、`SearchSheetView.swift` 漫画搜索 350ms 防抖自动触发、去重英雄区重复元数据与 `game · game` 标签。
+3. **验证与全通道发布（`v2.22.0 Build 287`）**：
+   - Android：`PluginFusionTest` `5/5`、单测/Lint/16 KB 对齐 V3.0 签名 Release APK（`150M`）、`FullSystemSourceProbeTest`（`19/19` 原生视频、`10/11` 漫画、`2/2` 直播）。
+   - iOS：Release 零告警、6 套单测 `65` 跑 `0` 失败、`LiveVideoSourceAuditTests` `4/4`（`missav` 复测 PASS）。
+   - 串行 Release 模拟器 E2E（`iPhone 18 Pro`、临时 `iPad Pro 13-inch M5` 已删除、Android `netgrey_phone` 已关闭，`AndroidRuntime:E` 为空）+ Visual QA 子代理复审 **`VERDICT: PASS`**。
+   - Web OTA `https://bananarey.us/app/`（`HTTP 200`、`2.22.0`/`Build 287`、远端 `/` 剩 `7.5G` / `49%`、`/api/backup/cloud` `401`）、TestFlight Build `287`（`Upload succeeded.`）、Git `efdb4fb` / tag `v2.22.0`。
+4. **已知限制与后续待办**：
+   - 上游反爬/授权限制（不绕过）：`spankbang`/`jable`/`supjav_com` CF、`myfans_creator` 403、`iwara_tv` BLOCKED、`哔咔` 需鉴权。
+   - 存量 iPad `SwipeBackTests` 对象引用断言、Android 直播/搜索芯片紧凑排版与 PocketBase SMTP 待后续处理。
+
+## 历史交接：2026-12-22 — 插件中心更新、全品类发现广场与订阅追更全链路根治及全通道上线 · v2.21.3 (Build 286)
 
 ### 本次完成
 1. **Rust `AuroraCore` 网络、代理与主机放行修复**：
