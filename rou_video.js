@@ -20,12 +20,31 @@
         mediaKind: "video",
       });
     }
+    if (items.length === 0) {
+      const re = /id:"([a-z0-9]{10,})"(?:(?!coverImageUrl:).){0,900}name:"((?:\\.|[^"\\])+)"(?:(?!coverImageUrl:).){0,900}coverImageUrl:"(https?:\/\/[^"]+)"/g;
+      let m;
+      while ((m = re.exec(html)) !== null) {
+        const id = m[1];
+        if (seen.has(id)) continue;
+        seen.add(id);
+        let title = m[2];
+        try {
+          title = JSON.parse('"' + m[2] + '"');
+        } catch (e) {}
+        items.push({
+          id: id,
+          title: title || id,
+          cover: m[3],
+          mediaKind: "video",
+        });
+      }
+    }
     return { items: items, hasNext: items.length >= 16 };
   }
   const def = {
     key: "rou_video",
     name: "Rou.Video",
-    version: "1.0.0",
+    version: "1.0.1",
     minAppVersion: "2.20.0",
     type: "video",
     category: "adult",
@@ -65,6 +84,9 @@
       const m = /(https:\/\/[^'"\s]+\.m3u8[^'"\s]*)/.exec(html);
       if (!m) throw Aurora.error("PARSE", "未找到 Rou.Video HLS 地址");
       return [{ quality: 1080, label: "HLS", url: m[1], format: "hls", headers: { Referer: url }, preferred: true }];
+    },
+    async webVideo(id) {
+      return { url: BASE + "/v/" + encodeURIComponent(id), headers: { Referer: BASE + "/" } };
     },
   };
   Aurora.enableUpdateSubscriptions(def, { dimensions: [{ key: "search", label: "关键词", hint: "输入标题或标签" }] });

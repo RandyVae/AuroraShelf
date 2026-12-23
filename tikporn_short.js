@@ -20,7 +20,7 @@
   const def = {
     key: "tikporn_short",
     name: "TikPorn 竖屏",
-    version: "1.0.0",
+    version: "1.0.1",
     minAppVersion: "2.20.0",
     type: "video",
     category: "shortvideo",
@@ -32,7 +32,7 @@
     network: { mode: "auto", vpnHint: true },
     media: { mode: "webview", origin: BASE },
     defaultFeed: "trending",
-    feeds: [{ key: "trending", label: "推荐" }, { key: "latest", label: "最新" }],
+    feeds: [{ key: "trending", label: "推荐" }],
     async feed(key, opts) {
       const page = Math.max(1, Number((opts && opts.page) || 1));
       const path = key === "latest" ? "/latest?page=" + page : "/?page=" + page;

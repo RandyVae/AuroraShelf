@@ -10,13 +10,24 @@
       const a = c.querySelector("a[href*='/video/']");
       if (!a) continue;
       const href = a.getAttribute("href") || "";
-      const m = /\/video\/(\d+)\//.exec(href);
+      const m = /\/video\/(\d+\/[^/?#]+)/.exec(href) || /\/video\/(\d+)\//.exec(href);
       if (!m) continue;
       const img = c.querySelector("img");
+      let cover = "";
+      if (img) {
+        const attrs = ["data-rd-src", "data-rd-jpg", "data-original", "data-src", "src"];
+        for (let j = 0; j < attrs.length; j++) {
+          const val = String(img.getAttribute(attrs[j]) || "").trim();
+          if (val && !val.startsWith("data:")) {
+            cover = val;
+            break;
+          }
+        }
+      }
       items.push({
         id: m[1],
         title: Aurora.html.text(c.querySelector(".title")) || (img ? img.getAttribute("alt") : "") || m[1],
-        cover: img ? (img.getAttribute("data-original") || img.getAttribute("src") || "") : "",
+        cover: cover,
         duration: Aurora.html.text(c.querySelector(".time")),
         mediaKind: "video",
       });
@@ -26,7 +37,7 @@
   const def = {
     key: "rule34video_com",
     name: "Rule34Video",
-    version: "1.0.0",
+    version: "1.0.2",
     minAppVersion: "2.20.0",
     type: "video",
     category: "anime",
@@ -36,7 +47,7 @@
     domains: ["rule34video.com"],
     imageHeaders: { Referer: BASE + "/" },
     network: { mode: "auto", vpnHint: true },
-    media: { mode: "native", origin: BASE },
+    media: { mode: "webview", origin: BASE },
     defaultFeed: "latest",
     feeds: [
       { key: "latest", label: "最新" },
@@ -56,18 +67,15 @@
       return { items: parsed.items, page: page, hasNext: parsed.hasNext };
     },
     async detail(id) {
-      const url = BASE + "/video/" + encodeURIComponent(id) + "/";
+      const url = BASE + "/video/" + String(id).replace(/^\/+|\/+$/g, "") + "/";
       const html = await this.http.text(url);
       const doc = Aurora.html.parse(html);
       const tags = doc.querySelectorAll(".tags a").map(function (a) { return Aurora.html.text(a); }).filter(Boolean);
       return { id: String(id), title: Aurora.html.text(doc.querySelector("h1.title_video, h1")) || String(id), cover: "", url: url, tags: tags, chapters: null, singleChapterId: "_", mediaKind: "video" };
     },
-    async videos(id) {
-      const url = BASE + "/video/" + encodeURIComponent(id) + "/";
-      const html = await this.http.text(url);
-      const mp4 = /(https:\/\/rule34video\.com\/get_file\/[^'"\s]+\.mp4[^'"\s]*)/.exec(html);
-      if (!mp4) throw Aurora.error("PARSE", "未找到 MP4 播放地址");
-      return [{ quality: 720, label: "MP4", url: mp4[1], format: "mp4", headers: { Referer: url }, preferred: true }];
+    async webVideo(id) {
+      const url = BASE + "/video/" + String(id).replace(/^\/+|\/+$/g, "") + "/";
+      return { url: url, headers: { Referer: BASE + "/" } };
     },
   };
   Aurora.enableUpdateSubscriptions(def, { dimensions: [{ key: "search", label: "标签搜索", hint: "输入角色或标签" }] });

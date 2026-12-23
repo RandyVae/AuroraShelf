@@ -36,7 +36,7 @@
   const def = {
     key: "mangadex_org",
     name: "MangaDex",
-    version: "1.2.0",
+    version: "1.2.1",
     minAppVersion: "2.20.0",
     type: "comic",
     category: "mainstream",
@@ -44,6 +44,7 @@
     description: "MangaDex 官方 v5 API 多语言漫画聚合",
     homepage: "https://mangadex.org",
     domains: ["api.mangadex.org", "uploads.mangadex.org", "mangadex.org"],
+    imageHeaders: { "User-Agent": "Netgrey/2.22" },
     linkPatterns: ["mangadex\\.org/title/([0-9a-f-]{36})"],
     network: { mode: "auto" },
     defaultFeed: "popular",
