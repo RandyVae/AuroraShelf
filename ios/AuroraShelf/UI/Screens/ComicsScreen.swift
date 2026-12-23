@@ -109,6 +109,13 @@ public struct ComicVisualSpec: Sendable {
                 accentColor: Color(rgb: 0xBAE6FD)
             )
         default:
+            if id.hasPrefix("plugin:") {
+                return ComicVisualSpec(
+                    iconName: "photo.stack.fill",
+                    gradientColors: [Color(rgb: 0x0F766E), Color(rgb: 0x2563EB)],
+                    accentColor: Color(rgb: 0x60A5FA)
+                )
+            }
             return ComicVisualSpec(
                 iconName: "book.fill",
                 gradientColors: [Color(rgb: 0x263238), Color(rgb: 0x37474F)],
@@ -122,6 +129,7 @@ public struct ComicVisualSpec: Sendable {
 public struct ComicPlatformsShelf: View {
     public let currentSource: ComicSourceDefinition
     public let onSelect: (ComicSourceDefinition) -> Void
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
     @ObservedObject private var locManager = LocalizationManager.shared
 
     public init(
@@ -459,7 +467,7 @@ public struct ComicHeroBanner: View {
                 .padding(.vertical, 2)
                 .background(Color.purple.opacity(0.85), in: Capsule())
 
-            if !comic.author.isEmpty {
+            if !comic.author.isEmpty && comic.author != sourceName {
                 Text(comic.author)
                     .font(.caption.bold())
                     .foregroundStyle(AuroraColor.textPrimary)
@@ -523,6 +531,7 @@ public struct ComicHeroBanner: View {
 
 public struct ComicsScreen: View {
     @ObservedObject public var repo = ComicRepository.shared
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
     @ObservedObject private var comicDownloadManager = ComicDownloadManager.shared
     @ObservedObject private var locManager = LocalizationManager.shared
     public let onOpenSearch: () -> Void
@@ -539,6 +548,8 @@ public struct ComicsScreen: View {
     @State private var selectedComicForRetry: ComicItem?
     @State private var isScrolled: Bool = false
     @State private var showDownloadCenter = false
+    @State private var showPluginVerifySheet = false
+    @State private var guidedCreatorInput = ""
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -778,10 +789,27 @@ public struct ComicsScreen: View {
                 }
             }
         }
+        .sheet(isPresented: $showPluginVerifySheet) {
+            if let pluginKey = repo.currentSource.pluginKey,
+               let plugin = PluginSourceBridge.findPlugin(pluginKey, in: auroraCore.plugins) {
+                SiteSessionWebSheet(
+                    sourceKey: plugin.key,
+                    sourceName: plugin.name,
+                    initialUrl: plugin.homepage,
+                    declaredDomains: plugin.domains,
+                    confirmationRuleJson: plugin.confirmationRuleJson,
+                    onSessionSynced: { _ in
+                        showPluginVerifySheet = false
+                        repo.loadComics(for: repo.currentSource)
+                    }
+                )
+            }
+        }
         .onChange(of: repo.currentSource.id) { _, _ in
             cancelComicDetailsLoad()
             detailError = nil
             selectedComicForRetry = nil
+            guidedCreatorInput = ""
         }
         .onChange(of: repo.selectedCategory) { _, _ in
             cancelComicDetailsLoad()
@@ -855,6 +883,42 @@ public struct ComicsScreen: View {
                 .tint(AuroraColor.brandSolid)
             }
             .frame(maxWidth: .infinity, minHeight: 300)
+        } else if PluginSourceBridge.isSubscriptionGuidedPlugin(repo.currentSource.id) && repo.comics.isEmpty {
+            VStack(alignment: .leading, spacing: AuroraMetrics.spacingM) {
+                Text("\(repo.currentSource.name) · 创作者引导")
+                    .font(.headline)
+                    .foregroundStyle(AuroraColor.textPrimary)
+                Text("该来源没有公共首页流，请输入创作者 ID 搜索，或先完成站点登录同步会话。")
+                    .font(.subheadline)
+                    .foregroundStyle(AuroraColor.textSecondary)
+                TextField("创作者 ID 或关键词", text: $guidedCreatorInput)
+                    .textFieldStyle(.roundedBorder)
+                HStack(spacing: 12) {
+                    Button("搜索创作者") {
+                        let kw = guidedCreatorInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !kw.isEmpty else { return }
+                        Task {
+                            if let items = try? await repo.searchComics(query: kw, source: repo.currentSource, page: 1) {
+                                repo.comics = items
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(AuroraColor.brandSolid)
+                    .disabled(guidedCreatorInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if let pluginKey = repo.currentSource.pluginKey,
+                       PluginSourceBridge.findPlugin(pluginKey, in: auroraCore.plugins) != nil {
+                        Button("plugins.verify_login".localized) {
+                            showPluginVerifySheet = true
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+            .padding(AuroraMetrics.contentInset)
+            .background(AuroraColor.surfaceCard, in: RoundedRectangle(cornerRadius: AuroraMetrics.cardRadius))
+            .padding(.horizontal, AuroraMetrics.contentInset)
         } else if repo.isLoading && repo.comics.isEmpty {
             ProgressView("comics.loading".localized)
                 .frame(maxWidth: .infinity, minHeight: 240)
@@ -864,6 +928,15 @@ public struct ComicsScreen: View {
             } description: {
                 Text(errorMessage)
             } actions: {
+                if let pluginKey = repo.currentSource.pluginKey,
+                   PluginSourceBridge.isConfirmationOrAuthError(errorMessage),
+                   PluginSourceBridge.findPlugin(pluginKey, in: auroraCore.plugins) != nil {
+                    Button("plugins.verify_login".localized) {
+                        showPluginVerifySheet = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(AuroraColor.brandSolid)
+                }
                 Button("common.retry".localized, systemImage: "arrow.clockwise") {
                     repo.loadComics(for: repo.currentSource)
                 }

@@ -92,13 +92,15 @@ public struct ComicSourceDefinition: Identifiable, Hashable, Sendable {
     public let description: String
     public let baseUrl: String
     public let categories: [String]
+    public let pluginKey: String?
     
-    public init(id: String, name: String, description: String, baseUrl: String, categories: [String]) {
+    public init(id: String, name: String, description: String, baseUrl: String, categories: [String], pluginKey: String? = nil) {
         self.id = id
         self.name = name
         self.description = description
         self.baseUrl = baseUrl
         self.categories = categories
+        self.pluginKey = pluginKey
     }
 }
 
@@ -211,12 +213,32 @@ public enum ComicSourceCatalog {
         categories: ["全部", "排行榜", "禁漫", "一般向", "BL向", "全彩", "韩漫", "日漫"]
     )
     
-    // 活跃漫画源（2026-12-02 暂时下架 ikmmh：上游 psl.2cycomic.com 持续 HTTP 502 / TLS EOF）
-    public static let allSources: [ComicSourceDefinition] = [
+    // 原生 11 个活跃漫画源（2026-12-02 暂时下架 ikmmh：上游 psl.2cycomic.com 持续 HTTP 502 / TLS EOF）
+    public static let nativeSources: [ComicSourceDefinition] = [
         baozi, jm, picacg, komiic, dongman91,
         eightMuses, gedeComix, copycomic, ehentai,
         jcomic, manwa
     ]
+
+    public static var pluginComicSources: [ComicSourceDefinition] {
+        PluginSourceBridge.enabledComicPlugins().map { plugin in
+            let feeds = PluginSourceBridge.parseFeeds(for: plugin)
+            let categories = feeds.isEmpty ? ["最新"] : feeds.map(\.label)
+            return ComicSourceDefinition(
+                id: "plugin:\(plugin.key)",
+                name: plugin.name,
+                description: plugin.description.isEmpty ? "插件漫画/图库源 · AuroraCore" : plugin.description,
+                baseUrl: plugin.homepage,
+                categories: categories,
+                pluginKey: plugin.key
+            )
+        }
+    }
+
+    // 合并原生 11 源与已启用的漫画/图库/插画插件源（自动去重 ehentai_org）
+    public static var allSources: [ComicSourceDefinition] {
+        nativeSources + pluginComicSources
+    }
 
     /// Explicit adapters exist for all entries; JM and Picacg still require credentials/config.
     public static let supportedSourceIDs: Set<String> = [
@@ -226,11 +248,11 @@ public enum ComicSourceCatalog {
     ]
 
     public static var supportedSources: [ComicSourceDefinition] {
-        allSources.filter { supportedSourceIDs.contains($0.id) }
+        allSources.filter { isSupported($0) }
     }
 
     public static func isSupported(_ source: ComicSourceDefinition) -> Bool {
-        supportedSourceIDs.contains(source.id)
+        source.pluginKey != nil || supportedSourceIDs.contains(source.id)
     }
     
     public static func find(by id: String) -> ComicSourceDefinition {

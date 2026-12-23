@@ -164,7 +164,11 @@ public final class AggregateSearchEngine: ObservableObject {
         tagSuggestions = AuroraCoreManager.shared.suggestTags(query: trimmed, limit: 10)
     }
 
-    public func start(query: String, excludedKeys: Set<String> = []) {
+    public func start(
+        query: String,
+        domainFilter: UnifiedSourceDomain? = .video,
+        excludedKeys: Set<String> = []
+    ) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         cancel()
         guard !trimmed.isEmpty else {
@@ -179,7 +183,7 @@ public final class AggregateSearchEngine: ObservableObject {
         let targets = allTargets
             .filter { $0.enabled }
             .filter { !excludedKeys.contains($0.key) }
-            .filter { $0.domain == .video || $0.isJsPlugin }
+            .filter { domainFilter == nil ? true : ($0.domain == domainFilter) }
 
         guard !targets.isEmpty else {
             sections = []
@@ -357,12 +361,18 @@ public final class AggregateSearchEngine: ObservableObject {
             let pluginInfo = AuroraCoreManager.shared.plugins.first(where: { $0.key == rawKey })
             let items: [VideoItem] = rawItems.compactMap { row in
                 guard let id = row["id"] as? String, !id.isEmpty else { return nil }
+                let encodedUrl = PluginSourceBridge.encodePluginURL(
+                    pluginKey: rawKey,
+                    workId: id,
+                    rawUrl: row["url"] as? String,
+                    homepage: pluginInfo?.homepage ?? ""
+                )
                 return VideoItem(
                     id: "plugin:\(rawKey):\(id)",
                     title: (row["title"] as? String) ?? id,
                     subtitle: (row["subtitle"] as? String) ?? pluginInfo?.name ?? rawKey,
                     coverUrl: (row["cover"] as? String) ?? "",
-                    playbackUrl: (row["url"] as? String) ?? pluginInfo?.homepage ?? "",
+                    playbackUrl: encodedUrl,
                     duration: (row["duration"] as? String) ?? "",
                     tags: (row["tags"] as? [String]) ?? [],
                     category: pluginInfo?.category ?? "plugin",

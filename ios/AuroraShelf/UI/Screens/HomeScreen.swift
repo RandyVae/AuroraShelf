@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct HomeScreen: View {
     @ObservedObject public var repo = VideoRepository.shared
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
     @ObservedObject private var account = AccountService.shared
     @ObservedObject private var locManager = LocalizationManager.shared
     public let onPlayVideo: (VideoItem) -> Void
@@ -18,6 +19,7 @@ public struct HomeScreen: View {
     @State private var pullOffsetY: CGFloat = 0
     @State private var selectedDetailVideo: VideoItem? = nil
     @State private var selectedCategoryForDetail: String? = nil
+    @State private var showPluginVerifySheet: Bool = false
 
     private func playVideo(_ video: VideoItem) {
         onPlayVideo(video)
@@ -180,6 +182,15 @@ public struct HomeScreen: View {
                                 } description: {
                                     Text(feedError)
                                 } actions: {
+                                    if let pluginKey = repo.currentSource.pluginKey,
+                                       PluginSourceBridge.isConfirmationOrAuthError(feedError),
+                                       PluginSourceBridge.findPlugin(pluginKey, in: auroraCore.plugins) != nil {
+                                        Button("plugins.verify_login".localized) {
+                                            showPluginVerifySheet = true
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(AuroraColor.brandSolid)
+                                    }
                                     Button("common.retry".localized, systemImage: "arrow.clockwise") {
                                         repo.loadFeed(for: repo.currentSource, category: repo.currentCategory)
                                     }
@@ -360,6 +371,22 @@ public struct HomeScreen: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showPluginVerifySheet) {
+            if let pluginKey = repo.currentSource.pluginKey,
+               let plugin = PluginSourceBridge.findPlugin(pluginKey, in: auroraCore.plugins) {
+                SiteSessionWebSheet(
+                    sourceKey: plugin.key,
+                    sourceName: plugin.name,
+                    initialUrl: plugin.homepage,
+                    declaredDomains: plugin.domains,
+                    confirmationRuleJson: plugin.confirmationRuleJson,
+                    onSessionSynced: { _ in
+                        showPluginVerifySheet = false
+                        repo.loadFeed(for: repo.currentSource, category: repo.currentCategory)
+                    }
+                )
+            }
+        }
         .sheet(item: $selectedDetailVideo) { video in
             VideoDetailSheet(
                 video: video,
@@ -527,6 +554,7 @@ private struct AccountOnboardingCard: View {
 struct VideoSourcePickerSheet: View {
     let selectedSource: VideoSourceDefinition
     let onSelect: (VideoSourceDefinition) -> Void
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
     @ObservedObject private var locManager = LocalizationManager.shared
     @Environment(\.dismiss) private var dismiss
 

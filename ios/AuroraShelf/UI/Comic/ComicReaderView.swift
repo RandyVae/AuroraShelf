@@ -453,7 +453,7 @@ public struct ComicReaderView: View {
                         subtitle: currentChapter.map {
                             pages.isEmpty
                                 ? "reader.webtoon_flow".localized($0.title)
-                                : "\($0.title) · \("reader.page".localized(currentPageNumber, pages.count))"
+                                : "\(currentPageNumber) / \(pages.count)"
                         } ?? "reader.chapter_unavailable".localized,
                         onDismiss: {
                             dismissReader()
@@ -468,6 +468,7 @@ public struct ComicReaderView: View {
                                         .font(.subheadline.bold())
                                         .foregroundStyle(.white)
                                         .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
+                                        .background(Color.black.opacity(0.55), in: Circle())
                                         .glassEffect(.clear.interactive(), in: .circle)
                                 }
                                 .buttonStyle(.plain)
@@ -522,6 +523,7 @@ public struct ComicReaderView: View {
                                     }
                                     .font(.subheadline.bold())
                                     .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
+                                    .background(Color.black.opacity(0.55), in: Circle())
                                     .glassEffect(.clear.interactive(), in: .circle)
                                 }
                                 .accessibilityLabel("reader.offline_a11y".localized)
@@ -537,6 +539,7 @@ public struct ComicReaderView: View {
                                         .font(.subheadline.bold())
                                         .foregroundStyle(.white)
                                         .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
+                                        .background(Color.black.opacity(0.55), in: Circle())
                                         .glassEffect(.clear.interactive(), in: .circle)
                                 }
                                 .buttonStyle(.plain)
@@ -562,6 +565,7 @@ public struct ComicReaderView: View {
                                     .font(.subheadline.bold())
                                     .foregroundStyle(.white)
                                     .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
+                                    .background(Color.black.opacity(0.55), in: Circle())
                                     .glassEffect(.clear.interactive(), in: .circle)
                             }
                             .accessibilityLabel("reader.theme_a11y".localized(readerTheme.displayTitle))
@@ -586,9 +590,10 @@ public struct ComicReaderView: View {
                             Text(currentChapter.map {
                                 pages.isEmpty
                                     ? $0.title
-                                    : "\($0.title) · \("reader.page".localized(currentPageNumber, pages.count))"
+                                    : "\("reader.page".localized(currentPageNumber, pages.count)) · \($0.title)"
                             } ?? "reader.chapter_unavailable".localized)
-                                .font(.subheadline)
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
                             if zoomScale > 1.05 {
                                 Text(String(format: "%.1fx", zoomScale))
                                     .font(.caption2.monospacedDigit().bold())
@@ -600,6 +605,7 @@ public struct ComicReaderView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, AuroraMetrics.spacingL)
                         .frame(height: AuroraMetrics.minTouchTarget)
+                        .background(Color.black.opacity(0.78), in: Capsule())
                         .glassEffect(.clear.interactive(), in: .capsule)
                     }
                     .buttonStyle(.plain)

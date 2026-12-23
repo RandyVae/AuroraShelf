@@ -67,9 +67,36 @@ public enum ForumSourceCatalog {
     public static let t66y = ForumBoard(id: "t66y", fid: 100, name: "草榴技术区", description: "经典社区原创精华")
     public static let t66yDaguerre = ForumBoard(id: "t66y_16", fid: 16, name: "达盖尔的旗帜", description: "唯美摄影与图片分享")
 
-    public static let allBoards: [ForumBoard] = [
+    public static let nativeBoards: [ForumBoard] = [
         fid4, fid21, fid33, fid34, fid36, t66y, t66yDaguerre
     ]
+
+    public static let pluginFidBase = 10_000
+
+    public static var pluginBoards: [ForumBoard] {
+        let plugins = PluginSourceBridge.enabledForumPlugins()
+            .sorted { $0.key < $1.key }
+        return plugins.enumerated().map { index, plugin in
+            ForumBoard(
+                id: "plugin:\(plugin.key)",
+                fid: pluginFidBase + index,
+                name: plugin.name,
+                description: plugin.description.isEmpty ? "资讯插件 · AuroraCore" : plugin.description
+            )
+        }
+    }
+
+    public static var allBoards: [ForumBoard] {
+        nativeBoards + pluginBoards
+    }
+
+    public static func plugin(forFid fid: Int) -> InstalledPluginInfo? {
+        guard fid >= pluginFidBase else { return nil }
+        let idx = fid - pluginFidBase
+        let plugins = PluginSourceBridge.enabledForumPlugins().sorted { $0.key < $1.key }
+        guard idx >= 0 && idx < plugins.count else { return nil }
+        return plugins[idx]
+    }
 
     public static func isT66Y(fid: Int) -> Bool {
         fid == t66y.fid || fid == t66yDaguerre.fid
@@ -78,7 +105,7 @@ public enum ForumSourceCatalog {
 
 enum ForumBoardSelection {
     static func fids(for selectedFid: Int?) -> [Int] {
-        selectedFid.map { [$0] } ?? ForumSourceCatalog.allBoards.map(\.fid)
+        selectedFid.map { [$0] } ?? ForumSourceCatalog.nativeBoards.map(\.fid)
     }
 }
 
@@ -577,12 +604,60 @@ public final class ForumRepository: ObservableObject {
         }
     }
 
+    public func searchPluginBoard(fid: Int, query: String) async throws -> [ForumPostItem] {
+        guard let plugin = ForumSourceCatalog.plugin(forFid: fid) else { return [] }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let payload: [[String: Any]] = [[
+            "keyword": trimmed,
+            "page": 1,
+            "filters": [String: Any](),
+        ]]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let argsJson = String(data: data, encoding: .utf8) ?? "[]"
+        let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "search", argsJson: argsJson)
+        guard (wrapper["ok"] as? Bool) == true else {
+            throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+        }
+        return Self.mapPluginArticlePosts(plugin: plugin, fid: fid, value: wrapper["value"] as? [String: Any])
+    }
+
     public func loadDetail(for post: ForumPostItem) async throws -> ForumPostItem {
         if let cached = detailCache[post.compositeID] {
             return cached
         }
         if let ongoing = inFlightDetailTasks[post.compositeID] {
             return try await ongoing.value
+        }
+        if let decoded = PluginSourceBridge.decodePluginURL(post.threadUrl) {
+            let plugin = PluginSourceBridge.findPlugin(decoded.pluginKey, in: AuroraCoreManager.shared.plugins)
+                ?? ForumSourceCatalog.plugin(forFid: post.fid)
+            guard let plugin else { throw ForumFetchError.invalidURL }
+            let method = plugin.hasTextChapter ? "textChapter" : "detail"
+            let argsData = try JSONSerialization.data(withJSONObject: [decoded.workId])
+            let argsJson = String(data: argsData, encoding: .utf8) ?? "[]"
+            let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: method, argsJson: argsJson)
+            guard (wrapper["ok"] as? Bool) == true else {
+                throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+            }
+            let value = (wrapper["value"] as? [String: Any]) ?? [:]
+            let extracted = PluginSourceBridge.extractArticleBodyAndImages(from: value)
+            let detail = ForumPostItem(
+                id: post.id,
+                fid: post.fid,
+                boardName: post.boardName,
+                title: extracted.title.isEmpty ? post.title : extracted.title,
+                author: (value["author"] as? String) ?? post.author ?? plugin.name,
+                postTime: post.postTime,
+                replies: post.replies,
+                views: post.views,
+                previewImageUrl: extracted.images.first ?? post.previewImageUrl,
+                contentImageUrls: extracted.images,
+                contentText: extracted.text,
+                threadUrl: (value["url"] as? String).flatMap { $0.hasPrefix("http") ? $0 : nil } ?? post.threadUrl
+            )
+            detailCache[post.compositeID] = detail
+            return detail
         }
         guard let url = URL(string: post.threadUrl), url.scheme == "https",
               let host = url.host,
@@ -757,6 +832,18 @@ public final class ForumRepository: ObservableObject {
     // MARK: - 真实抓取 91 论坛与草榴帖子（含多镜像对冲 + 门户动态自愈发现）
 
     nonisolated static func fetchRealForumPosts(fid: Int, page: Int, session _: URLSession) async throws -> [ForumPostItem] {
+        if let plugin = ForumSourceCatalog.plugin(forFid: fid) {
+            let feedKey = PluginSourceBridge.parseFeeds(for: plugin).first?.key ?? "latest"
+            let payload: [Any] = [feedKey, ["page": max(1, page)]]
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            let argsJson = String(data: data, encoding: .utf8) ?? "[]"
+            let rawWrapper = try await AuroraCoreManager.shared.browsePluginRaw(key: plugin.key, method: "feed", argsJson: argsJson)
+            let wrapper = (rawWrapper.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+            guard (wrapper["ok"] as? Bool) == true else {
+                throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+            }
+            return mapPluginArticlePosts(plugin: plugin, fid: fid, value: wrapper["value"] as? [String: Any])
+        }
         if ForumSourceCatalog.isT66Y(fid: fid) {
             guard let url = ForumSourceAdapter.pageURL(fid: fid, page: page),
                   let baseUrl = url.host.map({ "https://\($0)" }) else { throw ForumFetchError.invalidURL }
@@ -825,6 +912,40 @@ public final class ForumRepository: ObservableObject {
                 return ForumPostParser.parse(html, fid: fid, baseUrl: discoveredOrigin)
             }
             throw error
+        }
+    }
+
+    nonisolated static func mapPluginArticlePosts(
+        plugin: InstalledPluginInfo,
+        fid: Int,
+        value: [String: Any]?
+    ) -> [ForumPostItem] {
+        let rows = (value?["items"] as? [[String: Any]]) ?? []
+        return rows.compactMap { row in
+            guard let id = row["id"] as? String, !id.isEmpty else { return nil }
+            let title = ((row["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? id
+            let author = ((row["author"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? plugin.name
+            let cover = (row["cover"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            let encodedUrl = PluginSourceBridge.encodePluginURL(
+                pluginKey: plugin.key,
+                workId: id,
+                rawUrl: row["url"] as? String,
+                homepage: plugin.homepage
+            )
+            return ForumPostItem(
+                id: id,
+                fid: fid,
+                boardName: plugin.name,
+                title: title,
+                author: author,
+                postTime: (row["subtitle"] as? String) ?? "",
+                replies: nil,
+                views: nil,
+                previewImageUrl: cover,
+                contentImageUrls: cover.map { [$0] } ?? [],
+                contentText: "",
+                threadUrl: encodedUrl
+            )
         }
     }
 

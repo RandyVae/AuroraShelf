@@ -97,6 +97,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -113,6 +114,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.imageLoader
 import coil3.network.NetworkHeaders
@@ -160,6 +162,7 @@ internal fun ComicScreen(
     onAuthenticate: (String, String) -> Unit,
     onSignOut: () -> Unit,
     onSettings: () -> Unit = {},
+    onSelectSource: (String) -> Unit = {},
     onDownloadChapter: ((ComicChapter) -> Unit)? = null,
     onDownloadAll: (() -> Unit)? = null,
     downloadedChapters: List<DownloadedComicChapter> = emptyList(),
@@ -225,6 +228,7 @@ internal fun ComicScreen(
                     onAuthenticate = onAuthenticate,
                     onSignOut = onSignOut,
                     onSettings = onSettings,
+                    onSelectSource = onSelectSource,
                     onOpenDownloadProgress = { showDownloadSheet = true },
                 )
             }
@@ -326,10 +330,21 @@ private fun ComicLibrary(
     onAuthenticate: (String, String) -> Unit,
     onSignOut: () -> Unit,
     onSettings: () -> Unit,
+    onSelectSource: (String) -> Unit,
     onOpenDownloadProgress: () -> Unit,
 ) {
+    var showPluginVerifySheet by remember(state.selectedSourceId) { mutableStateOf(false) }
+    var guidedCreatorInput by remember(state.selectedSourceId) { mutableStateOf("") }
+    val activePlugins by com.aurorashelf.app.core.AuroraCoreManager.plugins.collectAsStateWithLifecycle()
+    val activePluginSource = remember(state.selectedSourceId, activePlugins) {
+        if (!state.selectedSourceId.startsWith("plugin:")) null
+        else com.aurorashelf.app.core.PluginSourceBridge.findPlugin(state.selectedSourceId, activePlugins)
+    }
     val gridState = rememberLazyGridState()
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerSpacerHeight = if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } + 8.dp else 184.dp
     val prefetchContext = LocalContext.current
     LaunchedEffect(state.comics) {
         if (state.comics.isNotEmpty()) {
@@ -372,7 +387,7 @@ private fun ComicLibrary(
     AuroraPullToRefreshBox(
         isRefreshing = state.isLoading && state.comics.isNotEmpty(),
         onRefresh = onRefresh,
-        indicatorPaddingTop = 132.dp,
+        indicatorPaddingTop = headerSpacerHeight,
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
@@ -388,7 +403,7 @@ private fun ComicLibrary(
                     .testTag("comic-library-grid"),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Spacer(Modifier.height(130.dp))
+                    Spacer(Modifier.height(headerSpacerHeight))
                 }
 
                 if (selectedSource?.requiresAuthentication == true && !state.isSourceAuthenticated) {
@@ -398,6 +413,57 @@ private fun ComicLibrary(
                             error = state.authError,
                             onAuthenticate = onAuthenticate,
                         )
+                    }
+                } else if (com.aurorashelf.app.core.PluginSourceBridge.isSubscriptionGuidedPlugin(state.selectedSourceId) &&
+                    state.comics.isEmpty() && state.activeQuery.isBlank()
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(18.dp),
+                            ) {
+                                Text(
+                                    text = "${selectedSource?.name ?: "创作者订阅"} · 创作者 / 频道引导",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "该来源没有公共首页流，请输入创作者 ID 搜索，或先完成站点登录同步会话。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedTextField(
+                                    value = guidedCreatorInput,
+                                    onValueChange = { guidedCreatorInput = it },
+                                    label = { Text("创作者 ID 或关键词") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(
+                                        onClick = {
+                                            if (guidedCreatorInput.isNotBlank()) {
+                                                onQuery(guidedCreatorInput.trim())
+                                                onSearch()
+                                            }
+                                        },
+                                        enabled = guidedCreatorInput.isNotBlank(),
+                                        shape = CircleShape,
+                                    ) { Text("搜索创作者") }
+                                    if (activePluginSource != null) {
+                                        OutlinedButton(
+                                            onClick = { showPluginVerifySheet = true },
+                                            shape = CircleShape,
+                                        ) { Text("去验证 / 登录") }
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else if (state.isLoading && state.comics.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -412,7 +478,20 @@ private fun ComicLibrary(
                     }
                 } else if (state.error != null && state.comics.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        ComicError(message = state.error, onRetry = onRefresh)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ComicError(message = state.error, onRetry = onRefresh)
+                            if (activePluginSource != null && com.aurorashelf.app.core.PluginSourceBridge.isConfirmationOrAuthError(state.error)) {
+                                Button(
+                                    onClick = { showPluginVerifySheet = true },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Text("完成 ${activePluginSource.name} 站点验证 / 登录")
+                                }
+                            }
+                        }
                     }
                 } else if (state.comics.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -522,6 +601,7 @@ private fun ComicLibrary(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .onSizeChanged { if (it.height > 0) headerHeightPx = it.height }
                     .fillMaxWidth()
                     .then(headerModifier)
                     .windowInsetsPadding(WindowInsets.statusBars),
@@ -564,6 +644,23 @@ private fun ComicLibrary(
                             forceDark = overlayDarkHeader,
                         )
                     }
+                    if (state.sources.size > 1) {
+                        CategoryStrip(
+                            testTag = "comic-source-bar",
+                            isScrolled = isScrolled,
+                            applyBackground = false,
+                            forceDark = overlayDarkHeader,
+                        ) {
+                            state.sources.forEach { src ->
+                                AuroraFilterChip(
+                                    selected = src.id == state.selectedSourceId,
+                                    onClick = { onSelectSource(src.id) },
+                                    label = src.name,
+                                    forceDark = overlayDarkHeader,
+                                )
+                            }
+                        }
+                    }
                     val categories = selectedSource?.categories.orEmpty()
                     if (categories.isNotEmpty()) {
                         CategoryStrip(
@@ -590,6 +687,20 @@ private fun ComicLibrary(
                             .height(3.dp),
                     )
                 }
+            }
+            if (showPluginVerifySheet && activePluginSource != null) {
+                com.aurorashelf.app.core.SiteSessionWebSheet(
+                    sourceKey = activePluginSource.key,
+                    sourceName = activePluginSource.name,
+                    initialUrl = activePluginSource.homepage,
+                    declaredDomains = activePluginSource.domains,
+                    confirmationRuleJson = activePluginSource.confirmationRuleJson,
+                    onDismiss = { showPluginVerifySheet = false },
+                    onSessionSynced = {
+                        showPluginVerifySheet = false
+                        onRefresh()
+                    },
+                )
             }
         }
 }
@@ -1475,8 +1586,17 @@ private fun ComicReader(
                                 .data(resolved.imageUrl)
                                 .httpHeaders(
                                     NetworkHeaders.Builder()
-                                        .set("Referer", resolved.referer)
-                                        .set("User-Agent", "Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 Chrome/142 Mobile Safari/537.36")
+                                        .apply {
+                                            resolved.headers.forEach { (k, v) ->
+                                                if (k.isNotBlank() && v.isNotBlank()) set(k, v)
+                                            }
+                                            if (resolved.headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                                                set("Referer", resolved.referer)
+                                            }
+                                            if (resolved.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                                                set("User-Agent", "Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 Chrome/142 Mobile Safari/537.36")
+                                            }
+                                        }
                                         .build(),
                                 )
                                 .memoryCacheKey("${resolved.imageUrl}#segments=${resolved.verticalSegments}")
@@ -1734,8 +1854,17 @@ private fun ComicPageImage(page: ComicPage, pageNumber: Int) {
                     .data(resolved.imageUrl)
                     .httpHeaders(
                         NetworkHeaders.Builder()
-                            .set("Referer", resolved.referer)
-                            .set("User-Agent", "Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 Chrome/142 Mobile Safari/537.36")
+                            .apply {
+                                resolved.headers.forEach { (k, v) ->
+                                    if (k.isNotBlank() && v.isNotBlank()) set(k, v)
+                                }
+                                if (resolved.headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                                    set("Referer", resolved.referer)
+                                }
+                                if (resolved.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                                    set("User-Agent", "Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 Chrome/142 Mobile Safari/537.36")
+                                }
+                            }
                             .build(),
                     )
                     .memoryCacheKey("${resolved.imageUrl}#segments=${resolved.verticalSegments}")

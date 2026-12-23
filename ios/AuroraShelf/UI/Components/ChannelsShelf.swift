@@ -148,6 +148,13 @@ public struct ChannelVisualSpec: Sendable {
                 accentColor: Color(rgb: 0xFE628E)
             )
         default:
+            if id.hasPrefix("plugin:") {
+                return ChannelVisualSpec(
+                    iconName: "play.square.stack.fill",
+                    gradientColors: [Color(rgb: 0x311B92), Color(rgb: 0x6D28D9)],
+                    accentColor: Color(rgb: 0xA78BFA)
+                )
+            }
             return ChannelVisualSpec(
                 iconName: "tv.fill",
                 gradientColors: [Color(rgb: 0x2C2C2E), Color(rgb: 0x3A3A3C)],
@@ -292,6 +299,7 @@ public struct ChannelBrandCard: View {
 /// Apple TV 风格的「频道与流媒体来源（Channels & Sources）」横向货架
 public struct ChannelsShelf: View {
     @ObservedObject private var repo = VideoRepository.shared
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
     @ObservedObject private var locManager = LocalizationManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     public let onOpenSourcePicker: () -> Void

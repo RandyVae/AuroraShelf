@@ -36,6 +36,7 @@ data class PlaybackSource(
     val url: String,
     val referer: String,
     val extraHeaders: Map<String, String> = emptyMap(),
+    val isWebEmbed: Boolean = false,
 )
 data class PlaybackEpisode(val number: Int, val label: String, val pageUrl: String)
 data class HuavodTokenEntry(
@@ -52,7 +53,9 @@ class PlaybackResolver {
         require(SourceAddress.resolve(detailUrl, detailUrl) != null) { "视频页面地址无效" }
         val cached = episodeCache.get(detailUrl)
         val episodes = cached ?: (
-            if (ContentSourceCatalog.isBeeg(detailUrl) || ContentSourceCatalog.is134x(detailUrl) || ContentSourceCatalog.isFanvide(detailUrl)) {
+            if (com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(detailUrl) != null) {
+                PluginVideoAdapter.resolveEpisodes(detailUrl)
+            } else if (ContentSourceCatalog.isBeeg(detailUrl) || ContentSourceCatalog.is134x(detailUrl) || ContentSourceCatalog.isFanvide(detailUrl)) {
                 listOf(PlaybackEpisode(1, "正片", detailUrl))
             } else if (ContentSourceCatalog.isHuavod(detailUrl)) {
                 val huavodDoc = fetch(detailUrl)
@@ -112,6 +115,13 @@ class PlaybackResolver {
             if (cached != null) {
                 Log.i(TAG, "timing resolve ms=${System.currentTimeMillis() - startedAtMs} cache=hit")
                 return@withContext cached
+            }
+        }
+        if (com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(pageUrl) != null) {
+            return@withContext PluginVideoAdapter.resolvePlayback(pageUrl).also { source ->
+                if (!source.isWebEmbed) {
+                    playbackCache.put(pageUrl, source)
+                }
             }
         }
         if (ContentSourceCatalog.isBeeg(pageUrl)) {

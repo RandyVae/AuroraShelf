@@ -161,6 +161,7 @@ public final class AuroraCoreManager: ObservableObject {
                     self.adultConfirmed = adult
                     self.aggregateExcluded = excluded
                     self.plugins = parsedPlugins
+                    PluginSourceBridge.updateSnapshot(parsedPlugins)
                     self.isReady = true
                 }
             } catch {
@@ -189,6 +190,7 @@ public final class AuroraCoreManager: ObservableObject {
             let list = Self.parseInstalledPlugins(from: (try? engine.listPlugins()) ?? "[]")
             await MainActor.run {
                 self.plugins = list
+                PluginSourceBridge.updateSnapshot(list)
             }
         }
     }
@@ -200,6 +202,7 @@ public final class AuroraCoreManager: ObservableObject {
             let list = Self.parseInstalledPlugins(from: (try? engine.listPlugins()) ?? "[]")
             await MainActor.run {
                 self.plugins = list
+                PluginSourceBridge.updateSnapshot(list)
             }
         }
     }
@@ -431,15 +434,19 @@ public final class AuroraCoreManager: ObservableObject {
         }
     }
 
-    public func browsePlugin(key: String, method: String, argsJson: String) async throws -> [String: Any] {
+    public func browsePluginRaw(key: String, method: String, argsJson: String) async throws -> String {
         guard let engine = engineRef else {
             throw NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"])
         }
         let rawKey = key.hasPrefix("plugin:") ? String(key.dropFirst("plugin:".count)) : key
-        let raw = try await Task.detached(priority: .userInitiated) {
+        return try await Task.detached(priority: .userInitiated) {
             Self.syncSystemProxy(engine)
             return try engine.browsePlugin(key: rawKey, method: method, argsJson: argsJson)
         }.value
+    }
+
+    public func browsePlugin(key: String, method: String, argsJson: String) async throws -> [String: Any] {
+        let raw = try await browsePluginRaw(key: key, method: method, argsJson: argsJson)
         guard let data = raw.data(using: .utf8),
               let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return [:]

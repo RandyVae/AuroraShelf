@@ -4,6 +4,7 @@ import com.aurorashelf.app.core.AuroraCoreManager
 import com.aurorashelf.app.core.InstalledPluginInfo
 import com.aurorashelf.app.core.UnifiedSourceDomain
 import com.aurorashelf.app.core.UnifiedSourceRegistry
+import com.aurorashelf.app.core.optNonNullString
 import com.aurorashelf.app.model.ContentSourceCatalog
 import com.aurorashelf.app.model.VideoItem
 import kotlinx.coroutines.CancellationException
@@ -88,7 +89,10 @@ class AggregateSearchEngine(
             .filter { it.enabled }
             .filter { domainFilter == null || it.domain == domainFilter }
             .filter { it.key !in excludedKeys }
-            .filter { it.domain == UnifiedSourceDomain.VIDEO || it.isJsPlugin }
+            .filter {
+                if (domainFilter != null) true
+                else it.domain == UnifiedSourceDomain.VIDEO || it.domain == UnifiedSourceDomain.COMIC || it.isJsPlugin
+            }
 
         if (targets.isEmpty()) {
             _sections.value = emptyList()
@@ -214,6 +218,22 @@ class AggregateSearchEngine(
             }
             return SearchPageResult(items = items, hasNext = items.size >= 10)
         }
+        if (sourceKey.startsWith("native-comic:")) {
+            val id = sourceKey.removePrefix("native-comic:")
+            val repo = com.aurorashelf.app.data.comic.ComicRepository()
+            val items = runCatching { repo.search(id, query, page) }.getOrDefault(emptyList()).map { comic ->
+                VideoItem(
+                    id = "native-comic:${comic.sourceId}:${comic.id}",
+                    title = comic.title,
+                    author = comic.subtitle.ifBlank { id },
+                    duration = "",
+                    views = comic.sourceId,
+                    thumbnailUrl = comic.coverUrl,
+                    pageUrl = "",
+                )
+            }
+            return SearchPageResult(items = items, hasNext = items.size >= 10)
+        }
         if (sourceKey.startsWith("plugin:")) {
             val key = sourceKey.removePrefix("plugin:")
             val args = JSONArray().put(
@@ -225,10 +245,7 @@ class AggregateSearchEngine(
             ).toString()
             val wrapper = AuroraCoreManager.browsePlugin(key, "search", args).getOrThrow()
             if (!wrapper.optBoolean("ok", false)) {
-                val errObj = wrapper.optJSONObject("error")
-                val code = errObj?.optString("code").orEmpty()
-                val msg = errObj?.optString("message").orEmpty().ifBlank { code }
-                throw IllegalStateException("$code: $msg")
+                throw com.aurorashelf.app.core.PluginSourceBridge.parsePluginError(wrapper, key)
             }
             val value = wrapper.optJSONObject("value") ?: JSONObject()
             val arr = value.optJSONArray("items") ?: JSONArray()
@@ -236,18 +253,24 @@ class AggregateSearchEngine(
             val items = buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optString("id")
+                    val id = o.optNonNullString("id")
                     if (id.isBlank()) continue
-                    val base = pluginInfo?.homepage.orEmpty()
+                    val rawUrl = o.optNonNullString("url")
+                    val encodedUrl = com.aurorashelf.app.core.PluginSourceBridge.encodePluginUrl(
+                        pluginKey = key,
+                        workId = id,
+                        rawUrl = rawUrl,
+                        homepage = pluginInfo?.homepage.orEmpty(),
+                    )
                     add(
                         VideoItem(
                             id = "plugin:$key:$id",
-                            title = o.optString("title", id),
+                            title = o.optNonNullString("title", id).ifBlank { id },
                             author = pluginInfo?.name ?: key,
-                            duration = o.optString("duration"),
-                            views = o.optString("subtitle").ifBlank { pluginInfo?.name ?: key },
-                            thumbnailUrl = o.optString("cover"),
-                            pageUrl = o.optString("url").ifBlank { base },
+                            duration = o.optNonNullString("duration"),
+                            views = o.optNonNullString("subtitle").ifBlank { pluginInfo?.name ?: key },
+                            thumbnailUrl = o.optNonNullString("cover").takeIf { it.isNotBlank() },
+                            pageUrl = encodedUrl,
                         ),
                     )
                 }

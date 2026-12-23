@@ -22,7 +22,17 @@ object LiveSourceCatalog {
         baseUrl = "https://www.hornystudents.com",
     )
 
-    val sources = listOf(STRIPCHAT, HORNYSTUDENTS)
+    val nativeSources = listOf(STRIPCHAT, HORNYSTUDENTS)
+
+    val sources: List<LiveSourceInfo>
+        get() = nativeSources + com.aurorashelf.app.core.PluginSourceBridge.enabledLivePlugins().map { plugin ->
+            LiveSourceInfo(
+                id = "plugin:${plugin.key}",
+                name = plugin.name,
+                description = plugin.description.ifBlank { "插件直播源 · AuroraCore" },
+                baseUrl = plugin.homepage,
+            )
+        }
 
     fun find(id: String): LiveSourceInfo = sources.firstOrNull { it.id == id } ?: STRIPCHAT
 }

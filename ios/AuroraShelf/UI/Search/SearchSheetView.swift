@@ -42,6 +42,10 @@ public struct SearchSheetView: View {
     @State private var comicSearchResults: [ComicItem] = []
     @State private var isSearchingComics: Bool = false
     @State private var comicSearchError: String? = nil
+    @State private var lastSubmittedComicQuery: String = ""
+    @State private var comicDebounceTask: Task<Void, Never>? = nil
+    @State private var forumSearchResults: [ForumPostItem] = []
+    @State private var isSearchingForum: Bool = false
     @State private var searchTask: Task<Void, Never>?
     @FocusState private var isSearchFocused: Bool
     @AppStorage("recent_video_searches") private var recentSearchesRaw: String = ""
@@ -222,9 +226,21 @@ public struct SearchSheetView: View {
             }
             .onChange(of: query) { _, newValue in
                 aggregateEngine.updateLiveHints(for: newValue)
-                if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    comicDebounceTask?.cancel()
+                    lastSubmittedComicQuery = ""
                     searchTask?.cancel()
                     aggregateEngine.cancel()
+                } else if activeScope == .comic {
+                    comicDebounceTask?.cancel()
+                    comicDebounceTask = Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        guard !Task.isCancelled else { return }
+                        await MainActor.run {
+                            submitSearch()
+                        }
+                    }
                 }
             }
             .sheet(isPresented: $showSourceExclusionSheet) {
@@ -362,8 +378,7 @@ public struct SearchSheetView: View {
                             HStack(spacing: 8) {
                                 ForEach(aggregateEngine.workReferences, id: \.workId) { ref in
                                     Button {
-                                        query = ref.workId
-                                        submitSearch()
+                                        openWorkReference(ref)
                                     } label: {
                                         Label(
                                             "\(ref.sourceKey.replacingOccurrences(of: "plugin:", with: "")) #\(ref.workId)",
@@ -559,6 +574,16 @@ public struct SearchSheetView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
+        } else if comicSearchResults.isEmpty && lastSubmittedComicQuery != trimmed {
+            VStack(spacing: AuroraMetrics.spacingL) {
+                ProgressView()
+                    .tint(AuroraColor.brandLabel)
+                Button("tab.search".localized) {
+                    submitSearch()
+                }
+                .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if comicSearchResults.isEmpty {
             ContentUnavailableView.search(text: trimmed)
         } else {
@@ -653,13 +678,29 @@ public struct SearchSheetView: View {
     @ViewBuilder
     private var forumSearchContent: some View {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = filteredForumPosts
-        if trimmed.isEmpty {
+        let mergedMatches: [ForumPostItem] = {
+            var seen = Set<String>()
+            var out: [ForumPostItem] = []
+            for p in (filteredForumPosts + forumSearchResults) where seen.insert(p.compositeID).inserted {
+                out.append(p)
+            }
+            return out
+        }()
+        if isSearchingForum && mergedMatches.isEmpty {
+            VStack(spacing: AuroraMetrics.spacingL) {
+                ProgressView()
+                    .tint(AuroraColor.brandLabel)
+                Text("forum.loading".localized)
+                    .font(.subheadline)
+                    .foregroundStyle(AuroraColor.textSecondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if trimmed.isEmpty {
             landingExploreContent
-        } else if matches.isEmpty {
+        } else if mergedMatches.isEmpty {
             ContentUnavailableView.search(text: trimmed)
         } else {
-            List(matches) { post in
+            List(mergedMatches) { post in
                 Button {
                     onSelectForumPost?(post)
                     if !isEmbeddedInTab {
@@ -896,6 +937,57 @@ public struct SearchSheetView: View {
         recentSearchesRaw = ""
     }
 
+    private func openWorkReference(_ ref: FfiWorkReference) {
+        let rawKey = ref.sourceKey.hasPrefix("plugin:") ? String(ref.sourceKey.dropFirst("plugin:".count)) : ref.sourceKey
+        if let plugin = PluginSourceBridge.findPlugin(rawKey, in: auroraCore.plugins) {
+            let domain = PluginSourceBridge.pluginDomain(for: plugin)
+            if domain == .comic, let onSelectComic {
+                let item = ComicItem(
+                    id: ref.workId,
+                    sourceId: "plugin:\(plugin.key)",
+                    title: "\(plugin.name) #\(ref.workId)",
+                    author: plugin.name,
+                    coverUrl: ""
+                )
+                onSelectComic(item)
+                if !isEmbeddedInTab { onDismiss() }
+                return
+            }
+            if domain == .forum, let onSelectForumPost {
+                let boardFid = ForumSourceCatalog.pluginBoards.first(where: { $0.id == "plugin:\(plugin.key)" })?.fid ?? ForumSourceCatalog.pluginFidBase
+                let post = ForumPostItem(
+                    id: ref.workId,
+                    fid: boardFid,
+                    boardName: plugin.name,
+                    title: "\(plugin.name) #\(ref.workId)",
+                    author: plugin.name,
+                    threadUrl: PluginSourceBridge.encodePluginURL(pluginKey: plugin.key, workId: ref.workId, rawUrl: nil, homepage: plugin.homepage)
+                )
+                onSelectForumPost(post)
+                if !isEmbeddedInTab { onDismiss() }
+                return
+            }
+            if domain == .video {
+                let video = VideoItem(
+                    id: "plugin:\(plugin.key):\(ref.workId)",
+                    title: "\(plugin.name) #\(ref.workId)",
+                    subtitle: plugin.name,
+                    coverUrl: "",
+                    playbackUrl: PluginSourceBridge.encodePluginURL(pluginKey: plugin.key, workId: ref.workId, rawUrl: nil, homepage: plugin.homepage),
+                    duration: "",
+                    tags: [],
+                    category: plugin.category,
+                    sourceName: plugin.name
+                )
+                onPlayVideo(video)
+                if !isEmbeddedInTab { onDismiss() }
+                return
+            }
+        }
+        query = ref.workId
+        submitSearch()
+    }
+
     private func submitSearch() {
         searchTask?.cancel()
         let submittedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -906,25 +998,56 @@ public struct SearchSheetView: View {
         case .video:
             aggregateEngine.start(
                 query: submittedQuery,
+                domainFilter: .video,
                 excludedKeys: auroraCore.aggregateExcluded
             )
         case .comic:
+            comicDebounceTask?.cancel()
+            lastSubmittedComicQuery = submittedQuery
             isSearchingComics = true
             comicSearchError = nil
+            comicSearchResults = []
+            let nativeSource = comicRepo.currentSource
+            let pluginComicSources = ComicSourceCatalog.pluginComicSources.filter {
+                guard let key = $0.pluginKey else { return false }
+                return PluginSourceBridge.findPlugin(key, in: auroraCore.plugins)?.hasSearch == true
+            }
+            let targets = [nativeSource] + pluginComicSources.filter { $0.id != nativeSource.id }
             searchTask = Task {
-                do {
-                    let results = try await comicRepo.searchComics(query: submittedQuery)
-                    guard !Task.isCancelled else { return }
-                    await MainActor.run {
-                        self.comicSearchResults = results
-                        self.isSearchingComics = false
+                var merged: [ComicItem] = []
+                var seen = Set<String>()
+                var firstError: String?
+                await withTaskGroup(of: Result<[ComicItem], Error>.self) { group in
+                    for src in targets {
+                        group.addTask { [comicRepo] in
+                            do {
+                                let res = try await comicRepo.searchComics(query: submittedQuery, source: src, page: 1)
+                                return .success(res)
+                            } catch {
+                                return .failure(error)
+                            }
+                        }
                     }
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    await MainActor.run {
-                        self.comicSearchError = error.localizedDescription
-                        self.isSearchingComics = false
+                    for await outcome in group {
+                        if Task.isCancelled { return }
+                        switch outcome {
+                        case .success(let list):
+                            for item in list where seen.insert("\(item.sourceId):\(item.id)").inserted {
+                                merged.append(item)
+                            }
+                            await MainActor.run {
+                                self.comicSearchResults = merged
+                            }
+                        case .failure(let err):
+                            if firstError == nil { firstError = err.localizedDescription }
+                        }
                     }
+                }
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self.comicSearchResults = merged
+                    self.comicSearchError = merged.isEmpty ? firstError : nil
+                    self.isSearchingComics = false
                 }
             }
         case .live:
@@ -934,6 +1057,36 @@ public struct SearchSheetView: View {
         case .forum:
             if forumRepo.posts.isEmpty {
                 forumRepo.loadPosts()
+            }
+            let pluginBoards = ForumSourceCatalog.pluginBoards.filter {
+                ForumSourceCatalog.plugin(forFid: $0.fid)?.hasSearch == true
+            }
+            guard !pluginBoards.isEmpty else { return }
+            isSearchingForum = true
+            forumSearchResults = []
+            searchTask = Task {
+                var merged: [ForumPostItem] = []
+                var seen = Set<String>()
+                await withTaskGroup(of: [ForumPostItem].self) { group in
+                    for board in pluginBoards {
+                        group.addTask { [forumRepo] in
+                            (try? await forumRepo.searchPluginBoard(fid: board.fid, query: submittedQuery)) ?? []
+                        }
+                    }
+                    for await list in group {
+                        if Task.isCancelled { return }
+                        for post in list where seen.insert(post.compositeID).inserted {
+                            merged.append(post)
+                        }
+                        await MainActor.run {
+                            self.forumSearchResults = merged
+                        }
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self.isSearchingForum = false
+                }
             }
         }
     }
@@ -947,7 +1100,7 @@ private struct SearchSourceExclusionSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(UnifiedSourceRegistry.allSources().filter { $0.domain == .video || $0.isJsPlugin }) { src in
+                ForEach(UnifiedSourceRegistry.allSources()) { src in
                     Toggle(
                         "\(src.name) (\(src.domain.rawValue))",
                         isOn: Binding(

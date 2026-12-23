@@ -210,6 +210,9 @@ internal fun NativeSitePlayer(
     var recoveryStage by remember(pageUrl) { mutableIntStateOf(0) }
     var error by remember(pageUrl) { mutableStateOf<String?>(null) }
     var isLoading by remember(pageUrl) { mutableStateOf(true) }
+    var webEmbedSource by remember(pageUrl) { mutableStateOf<com.aurorashelf.app.data.PlaybackSource?>(null) }
+    var verifyPluginKey by remember(pageUrl) { mutableStateOf<String?>(null) }
+    var showVerifySheet by remember(pageUrl) { mutableStateOf(false) }
     var lastKnownPortrait by remember(pageUrl) { mutableStateOf<Boolean?>(null) }
     var subtitleMenuExpanded by remember(pageUrl) { mutableStateOf(false) }
     var subtitleOptions by remember(pageUrl) { mutableStateOf<List<SubtitleOption>>(emptyList()) }
@@ -345,8 +348,21 @@ internal fun NativeSitePlayer(
                     extraHeaders = activeOffline.extraHeaders,
                 )
             } ?: resolver.resolve(pageUrl, forceRefresh = forceRefresh, alternateLineIndex = altLineIndex)
-            Log.i(TAG, "source resolved type=${mediaType(source.url)} host=${runCatching { java.net.URI(source.url).host }.getOrNull()} refererHost=${runCatching { java.net.URI(source.referer).host }.getOrNull()} stage=$recoveryStage")
+            Log.i(TAG, "source resolved type=${if (source.isWebEmbed) "webEmbed" else mediaType(source.url)} host=${runCatching { java.net.URI(source.url).host }.getOrNull()} refererHost=${runCatching { java.net.URI(source.referer).host }.getOrNull()} stage=$recoveryStage")
             Log.i(TAG, "timing source resolved ms=${android.os.SystemClock.elapsedRealtime() - loadStartedAtMs.longValue}")
+            if (source.isWebEmbed) {
+                webEmbedSource = source
+                verifyPluginKey = null
+                player.playWhenReady = false
+                player.pause()
+                player.stop()
+                player.clearMediaItems()
+                isPlaying = false
+                isLoading = false
+                return@LaunchedEffect
+            }
+            webEmbedSource = null
+            verifyPluginKey = null
             val http = ResilientHttpDataSourceFactory(VideoRepository.USER_AGENT)
                 .setDefaultRequestProperties(
                     mutableMapOf<String, String>().apply {
@@ -396,7 +412,14 @@ internal fun NativeSitePlayer(
             if (failure is CancellationException) throw failure
             Log.e(TAG, "load failed ${failure::class.java.simpleName}: ${failure.message}", failure)
             isLoading = false
-            error = "无法获取视频地址，请检查网络或站点后重试"
+            webEmbedSource = null
+            if (failure is com.aurorashelf.app.core.PluginActionRequiredException) {
+                verifyPluginKey = failure.pluginKey
+                error = failure.message.ifBlank { "该视频源需要完成站点验证或登录" }
+            } else {
+                verifyPluginKey = null
+                error = "无法获取视频地址，请检查网络或站点后重试"
+            }
         }
     }
     LaunchedEffect(suppressPlayback, player) {
@@ -836,6 +859,65 @@ internal fun NativeSitePlayer(
                 )
             },
     ) {
+        val activeWebEmbed = webEmbedSource
+        if (activeWebEmbed != null) {
+            AndroidView(
+                factory = { viewContext ->
+                    android.webkit.WebView(viewContext).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        webViewClient = android.webkit.WebViewClient()
+                        webChromeClient = android.webkit.WebChromeClient()
+                        android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        val headers = buildMap {
+                            if (activeWebEmbed.referer.isNotBlank()) put("Referer", activeWebEmbed.referer)
+                            putAll(activeWebEmbed.extraHeaders)
+                        }
+                        if (headers.isNotEmpty()) loadUrl(activeWebEmbed.url, headers) else loadUrl(activeWebEmbed.url)
+                    }
+                },
+                update = { webView ->
+                    if (webView.url.isNullOrBlank()) {
+                        val headers = buildMap {
+                            if (activeWebEmbed.referer.isNotBlank()) put("Referer", activeWebEmbed.referer)
+                            putAll(activeWebEmbed.extraHeaders)
+                        }
+                        if (headers.isNotEmpty()) webView.loadUrl(activeWebEmbed.url, headers) else webView.loadUrl(activeWebEmbed.url)
+                    }
+                },
+                onRelease = { webView ->
+                    webView.stopLoading()
+                    webView.destroy()
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                topBarStart?.invoke()
+                FilledTonalIconButton(
+                    onClick = { fullscreenChange(!isFullscreen) },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.56f),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        contentDescription = if (isFullscreen) "退出全屏" else "全屏播放",
+                    )
+                }
+            }
+            return@Box
+        }
         AndroidView(
             factory = { viewContext ->
                 PlayerView(viewContext).apply {
@@ -897,16 +979,51 @@ internal fun NativeSitePlayer(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (offlineVideo == null) {
-                    FilledTonalButton(
-                        onClick = {
-                            AuroraHaptics.tap(haptic)
-                            shouldResume = true
-                            recoveryStage = 1
-                            attempt++
-                        },
-                        shape = CircleShape,
-                    ) { Text("重新解析并播放") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val targetKey = verifyPluginKey
+                        if (!targetKey.isNullOrBlank()) {
+                            Button(
+                                onClick = {
+                                    AuroraHaptics.tap(haptic)
+                                    showVerifySheet = true
+                                },
+                                shape = CircleShape,
+                            ) { Text("完成站点验证 / 登录") }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                AuroraHaptics.tap(haptic)
+                                shouldResume = true
+                                recoveryStage = 1
+                                attempt++
+                            },
+                            shape = CircleShape,
+                        ) { Text("重新解析并播放") }
+                    }
                 }
+            }
+        }
+        if (showVerifySheet && !verifyPluginKey.isNullOrBlank()) {
+            val verifyPlugin = remember(verifyPluginKey) {
+                com.aurorashelf.app.core.PluginSourceBridge.findPlugin(verifyPluginKey.orEmpty())
+            }
+            if (verifyPlugin != null) {
+                com.aurorashelf.app.core.SiteSessionWebSheet(
+                    sourceKey = verifyPlugin.key,
+                    sourceName = verifyPlugin.name,
+                    initialUrl = verifyPlugin.homepage.ifBlank { pageUrl.substringBefore('#') },
+                    declaredDomains = verifyPlugin.domains,
+                    confirmationRuleJson = verifyPlugin.confirmationRuleJson,
+                    onDismiss = { showVerifySheet = false },
+                    onSessionSynced = {
+                        showVerifySheet = false
+                        error = null
+                        verifyPluginKey = null
+                        shouldResume = true
+                        recoveryStage = 0
+                        attempt++
+                    },
+                )
             }
         }
 

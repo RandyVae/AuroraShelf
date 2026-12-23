@@ -24,10 +24,11 @@ public struct ReverseSearchSheetView: View {
                         .font(.footnote)
                         .foregroundStyle(AuroraColor.textSecondary)
 
+                    let running = isRunning
                     PhotosPicker(selection: $selectedItem, matching: .images) {
                         HStack {
                             Spacer()
-                            if isRunning {
+                            if running {
                                 ProgressView()
                             } else {
                                 Label("rsearch.pick_image".localized, systemImage: "photo.on.rectangle.angled")

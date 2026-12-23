@@ -59,7 +59,7 @@ internal object AllSourcePrewarmEngine {
 
     private suspend fun prewarmAllOrigins() {
         val rawOrigins = buildList {
-            ContentSourceCatalog.sources.forEach { add(it.baseUrl) }
+            ContentSourceCatalog.nativeSources.forEach { add(it.baseUrl) }
             addAll(
                 listOf(
                     "https://komiic.com/",
@@ -102,7 +102,7 @@ internal object AllSourcePrewarmEngine {
         val activeVideoUrl = AppPreferences.get(appContext).sourceUrl.trimEnd('/')
         val comicRepository = runCatching { ComicRepository(EncryptedComicAuthStore(appContext)) }.getOrNull()
         val tasks = buildList {
-            ContentSourceCatalog.sources.forEach { src ->
+            ContentSourceCatalog.nativeSources.forEach { src ->
                 if (src.baseUrl.trimEnd('/') != activeVideoUrl) {
                     add(WarmTask.Video(src))
                 }

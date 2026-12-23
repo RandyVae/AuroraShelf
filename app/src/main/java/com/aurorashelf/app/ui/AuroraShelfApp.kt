@@ -464,6 +464,7 @@ fun AuroraShelfApp(
                                                 onRetryChapter = comicViewModel::retryChapter,
                                                 onAuthenticate = comicViewModel::authenticate,
                                                 onSignOut = comicViewModel::signOut,
+                                                onSelectSource = comicViewModel::selectSource,
                                                 onSettings = {
                                                     personalRoute = PersonalRoute.SETTINGS
                                                     viewModel.selectDestination(AppDestination.ME)
@@ -526,6 +527,7 @@ fun AuroraShelfApp(
                                                 forumViewModel.updateSearchQuery("")
                                                 forumViewModel.setSearchOpen(false)
                                             },
+                                            onSearchPlugin = forumViewModel::searchActivePlugin,
                                             onSettings = {
                                                 personalRoute = PersonalRoute.SETTINGS
                                                 viewModel.selectDestination(AppDestination.ME)
@@ -603,7 +605,62 @@ fun AuroraShelfApp(
                         val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
                         val revealBlocked by viewModel.revealBlocked.collectAsStateWithLifecycle()
                         val excludedSourceKeys by viewModel.excludedSourceKeys.collectAsStateWithLifecycle()
-                        PredictiveBackContainer(
+                        val searchDomainFilter by viewModel.searchDomainFilter.collectAsStateWithLifecycle()
+                        var extensionViewerTarget by remember { mutableStateOf<Pair<com.aurorashelf.app.core.InstalledPluginInfo, org.json.JSONObject>?>(null) }
+                        val routeWorkRef: (uniffi.aurora_core.FfiWorkReference) -> Unit = { ref ->
+                            val rawKey = ref.sourceKey.removePrefix("plugin:")
+                            val plugin = com.aurorashelf.app.core.PluginSourceBridge.findPlugin(rawKey)
+                            when {
+                                plugin != null && com.aurorashelf.app.core.PluginSourceBridge.pluginDomainFor(plugin) == com.aurorashelf.app.core.UnifiedSourceDomain.COMIC -> {
+                                    comicViewModel.openExternalComic(
+                                        com.aurorashelf.app.model.ComicSummary(
+                                            sourceId = "plugin:${plugin.key}",
+                                            id = ref.workId,
+                                            title = "${plugin.name} #${ref.workId}",
+                                            subtitle = plugin.name,
+                                        ),
+                                    )
+                                    viewModel.setSearchOpen(false)
+                                    viewModel.selectDestination(AppDestination.COMICS)
+                                }
+                                plugin != null && com.aurorashelf.app.core.PluginSourceBridge.pluginDomainFor(plugin) == com.aurorashelf.app.core.UnifiedSourceDomain.FORUM -> {
+                                    forumViewModel.open(
+                                        com.aurorashelf.app.model.ForumPost(
+                                            sourceId = "plugin:${plugin.key}",
+                                            sourceName = plugin.name,
+                                            id = ref.workId,
+                                            title = "${plugin.name} #${ref.workId}",
+                                            author = plugin.name,
+                                            replyCount = 0,
+                                            updatedLabel = plugin.name,
+                                            updatedEpochSeconds = System.currentTimeMillis() / 1000L,
+                                            url = com.aurorashelf.app.core.PluginSourceBridge.encodePluginUrl(
+                                                pluginKey = plugin.key,
+                                                workId = ref.workId,
+                                                rawUrl = null,
+                                                homepage = plugin.homepage,
+                                            ),
+                                        ),
+                                    )
+                                    viewModel.setSearchOpen(false)
+                                    viewModel.selectDestination(AppDestination.FORUM)
+                                }
+                                plugin != null && com.aurorashelf.app.core.PluginSourceBridge.pluginDomainFor(plugin) == com.aurorashelf.app.core.UnifiedSourceDomain.PLUGIN -> {
+                                    extensionViewerTarget = plugin to org.json.JSONObject()
+                                        .put("id", ref.workId)
+                                        .put("title", "${plugin.name} #${ref.workId}")
+                                }
+                                else -> viewModel.openWorkReference(ref)
+                            }
+                        }
+                        if (extensionViewerTarget != null) {
+                            val (extPlugin, extRow) = extensionViewerTarget!!
+                            Phase3And4ViewerScreen(
+                                plugin = extPlugin,
+                                item = extRow,
+                                onBack = { extensionViewerTarget = null },
+                            )
+                        } else PredictiveBackContainer(
                             enabled = state.isSearchOpen && state.selectedVideo == null,
                             onBack = { viewModel.setSearchOpen(false) },
                             keepTransformOnCommit = true,
@@ -630,8 +687,86 @@ fun AuroraShelfApp(
                                 onRetrySection = viewModel::retrySearchSection,
                                 onToggleRevealBlocked = viewModel::toggleRevealBlocked,
                                 onToggleExcludedSource = viewModel::toggleExcludedSource,
-                                onOpenWorkReference = viewModel::openWorkReference,
+                                onOpenWorkReference = routeWorkRef,
                                 onClearHistory = viewModel::clearSearchHistory,
+                                selectedDomainFilter = searchDomainFilter,
+                                onDomainFilterChange = viewModel::setSearchDomainFilter,
+                                onOpenSectionItem = { section, item ->
+                                    when (section.domain) {
+                                        com.aurorashelf.app.core.UnifiedSourceDomain.VIDEO -> viewModel.openVideo(item)
+                                        com.aurorashelf.app.core.UnifiedSourceDomain.COMIC -> {
+                                            val decoded = com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(item.pageUrl)
+                                            val sourceId = when {
+                                                section.sourceKey.startsWith("native-comic:") -> section.sourceKey.removePrefix("native-comic:")
+                                                decoded != null -> "plugin:${decoded.first}"
+                                                else -> section.sourceKey
+                                            }
+                                            val workId = when {
+                                                decoded != null -> decoded.second
+                                                item.id.startsWith("native-comic:") -> item.id.substringAfterLast(':')
+                                                else -> item.id.substringAfterLast(':')
+                                            }
+                                            comicViewModel.openExternalComic(
+                                                com.aurorashelf.app.model.ComicSummary(
+                                                    sourceId = sourceId,
+                                                    id = workId,
+                                                    title = item.title,
+                                                    subtitle = item.views,
+                                                    coverUrl = item.thumbnailUrl,
+                                                ),
+                                            )
+                                            viewModel.setSearchOpen(false)
+                                            viewModel.selectDestination(AppDestination.COMICS)
+                                        }
+                                        com.aurorashelf.app.core.UnifiedSourceDomain.LIVE -> {
+                                            liveViewModel.open(
+                                                com.aurorashelf.app.model.LiveItem(
+                                                    id = item.id,
+                                                    username = item.author.ifBlank { item.title },
+                                                    thumbnailUrl = item.thumbnailUrl.orEmpty(),
+                                                    viewersCount = 0,
+                                                    countryCode = "",
+                                                    isHd = true,
+                                                    playerUrl = item.pageUrl,
+                                                ),
+                                            )
+                                            viewModel.setSearchOpen(false)
+                                            viewModel.selectDestination(AppDestination.LIVE)
+                                        }
+                                        com.aurorashelf.app.core.UnifiedSourceDomain.FORUM -> {
+                                            val decoded = com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(item.pageUrl)
+                                            val workId = decoded?.second ?: item.id.substringAfterLast(':')
+                                            forumViewModel.open(
+                                                com.aurorashelf.app.model.ForumPost(
+                                                    sourceId = section.sourceKey,
+                                                    sourceName = section.sourceName,
+                                                    id = workId,
+                                                    title = item.title,
+                                                    author = item.author,
+                                                    replyCount = 0,
+                                                    updatedLabel = section.sourceName,
+                                                    updatedEpochSeconds = System.currentTimeMillis() / 1000L,
+                                                    url = item.pageUrl,
+                                                ),
+                                            )
+                                            viewModel.setSearchOpen(false)
+                                            viewModel.selectDestination(AppDestination.FORUM)
+                                        }
+                                        com.aurorashelf.app.core.UnifiedSourceDomain.PLUGIN -> {
+                                            val plugin = com.aurorashelf.app.core.PluginSourceBridge.findPlugin(section.sourceKey)
+                                            if (plugin != null) {
+                                                val workId = com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(item.pageUrl)?.second
+                                                    ?: item.id.substringAfterLast(':')
+                                                val row = org.json.JSONObject()
+                                                    .put("id", workId)
+                                                    .put("title", item.title)
+                                                    .put("author", item.author)
+                                                    .put("cover", item.thumbnailUrl.orEmpty())
+                                                extensionViewerTarget = plugin to row
+                                            }
+                                        }
+                                    }
+                                },
                             )
                         }
                     }

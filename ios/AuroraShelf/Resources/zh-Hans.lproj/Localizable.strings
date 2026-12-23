@@ -598,7 +598,7 @@
 "plugins.cap_search" = "聚合搜索";
 "plugins.cap_subscriptions" = "支持订阅";
 
-"plaza.title" = "全品类发现广场";
+"plaza.title" = "扩展内容";
 "plaza.switch_source" = "切换源";
 "sub.title" = "订阅与追更";
 "sub.add" = "新增订阅";

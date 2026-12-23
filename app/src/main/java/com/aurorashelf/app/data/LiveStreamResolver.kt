@@ -39,6 +39,31 @@ class LiveStreamResolver internal constructor(
 
     suspend fun resolve(item: LiveItem): LiveStreamResolveResult = withContext(Dispatchers.IO) {
         try {
+            val pluginRef = com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(item.playerUrl)
+                ?: if (item.id.startsWith("plugin:")) {
+                    val parts = item.id.split(":", limit = 3)
+                    if (parts.size == 3) parts[1] to parts[2] else null
+                } else {
+                    null
+                }
+            if (pluginRef != null) {
+                val (pluginKey, roomId) = pluginRef
+                val plugin = com.aurorashelf.app.core.PluginSourceBridge.findPlugin(pluginKey)
+                    ?: return@withContext LiveStreamResolveResult.StatusError("直播插件未安装或已停用：$pluginKey")
+                val args = org.json.JSONArray().put(roomId).toString()
+                val wrapper = com.aurorashelf.app.core.AuroraCoreManager.browsePlugin(plugin.key, "videos", args).getOrElse { err ->
+                    return@withContext LiveStreamResolveResult.Failure(err)
+                }
+                if (!wrapper.optBoolean("ok", false)) {
+                    val errObj = wrapper.optJSONObject("error")
+                    val msg = errObj?.optString("message").orEmpty().ifBlank { "主播当前已离线或暂未开播" }
+                    return@withContext LiveStreamResolveResult.StatusError(msg)
+                }
+                val stream = com.aurorashelf.app.data.PluginVideoAdapter.parseDirectStream(plugin, wrapper.opt("value"))
+                    ?: return@withContext LiveStreamResolveResult.StatusError("主播当前已离线或未提供直播流")
+                return@withContext LiveStreamResolveResult.Success(stream.url, stream.referer)
+            }
+
             val isHornyStudents = item.playerUrl.contains("hornystudents.com", ignoreCase = true)
 
             // 1. Stripchat 直链解析（升级为自适应高清 _auto.m3u8 + Mouflon pkey 动态鉴权 + 切片真流核验）

@@ -73,13 +73,10 @@ import org.json.JSONObject
 
 private val PLAZA_TYPES = listOf(
     "all" to "全部",
-    "video" to "视频",
-    "comic" to "漫画/图库",
-    "article" to "资讯",
-    "voice" to "音声",
     "novel" to "小说",
-    "game" to "游戏",
+    "voice" to "音声",
     "tavern" to "AI 酒馆",
+    "game" to "游戏",
 )
 
 private val CONFIG_OR_AUTH_PLUGINS = setOf(
@@ -128,8 +125,7 @@ internal fun DiscoveryPlazaPage(
     val plugins by AuroraCoreManager.plugins.collectAsStateWithLifecycle()
     val isReady by AuroraCoreManager.isReady.collectAsStateWithLifecycle()
     val contentPlugins = remember(plugins) {
-        plugins
-            .filter { !it.metadataOnly && !it.reverseSearchOnly && it.enabled }
+        com.aurorashelf.app.core.PluginSourceBridge.enabledExtensionPlugins(plugins)
             .sortedWith(
                 compareBy<InstalledPluginInfo>(
                     { if (it.key in CONFIG_OR_AUTH_PLUGINS) 1 else 0 },
@@ -268,8 +264,8 @@ internal fun DiscoveryPlazaPage(
     }
 
     SettingsSubpageScaffold(
-        title = "全品类发现广场",
-        subtitle = "覆盖视频 / 图库 / 资讯 / 音声 / 小说 / 游戏 / AI 酒馆",
+        title = "扩展内容",
+        subtitle = "小说 · 音声 · AI 酒馆 · 游戏",
         onBack = onBack,
         listTag = "discovery-plaza-list",
         showBackButton = showBackButton,
@@ -332,7 +328,8 @@ internal fun DiscoveryPlazaPage(
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            val badge = if (needsSetup) "需配置或登录" else "${p.type} · ${p.category} · v${p.version}"
+                            val metaPrefix = if (p.type == p.category) p.type else "${p.type} · ${p.category}"
+                            val badge = if (needsSetup) "需配置或登录" else "$metaPrefix · v${p.version}"
                             Text(
                                 badge,
                                 style = MaterialTheme.typography.labelSmall,

@@ -10,12 +10,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
 
 class ComicRepository internal constructor(
-    private val sources: List<ComicSource>,
+    private val builtInSources: List<ComicSource>,
+    private val includePluginSources: Boolean = false,
 ) {
     constructor() : this(EmptyComicAuthStore)
 
     internal constructor(authStore: ComicAuthStore) : this(
-        listOf(
+        builtInSources = listOf(
             KomiicComicSource(),
             BaoziComicSource(),
             CopyComicSource(),
@@ -29,6 +30,7 @@ class ComicRepository internal constructor(
             JComicSource(),
             ManwaComicSource(),
         ),
+        includePluginSources = true,
     )
 
     private val chapterCache = object : LinkedHashMap<String, List<ComicPage>>(32, 0.75f, true) {
@@ -36,7 +38,16 @@ class ComicRepository internal constructor(
     }
     private val inFlightChapters = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<List<ComicPage>>>()
 
-    val availableSources: List<ComicSourceInfo> = sources.map(ComicSource::info)
+    private fun allSources(): List<ComicSource> =
+        if (!includePluginSources) {
+            builtInSources
+        } else {
+            builtInSources + com.aurorashelf.app.core.PluginSourceBridge.enabledComicPlugins().map(::PluginComicSource)
+        }
+
+    val nativeSources: List<ComicSourceInfo> get() = builtInSources.map(ComicSource::info)
+
+    val availableSources: List<ComicSourceInfo> get() = allSources().map(ComicSource::info)
 
     suspend fun browse(sourceId: String, categoryId: String, page: Int): List<ComicSummary> =
         source(sourceId).browse(categoryId, page)
@@ -133,6 +144,6 @@ class ComicRepository internal constructor(
         (source(sourceId) as? AuthenticatedComicSource)?.signOut()
     }
 
-    private fun source(id: String): ComicSource = sources.find { it.info.id == id }
+    private fun source(id: String): ComicSource = allSources().find { it.info.id == id }
         ?: error("未知漫画源：$id")
 }

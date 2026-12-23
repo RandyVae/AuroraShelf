@@ -11,6 +11,7 @@ data class ContentSource(
     val extractorServiceName: String? = null,
     val kioskIds: List<String> = emptyList(),
     val isDirectDomestic: Boolean = false,
+    val pluginKey: String? = null,
 )
 
 /**
@@ -102,26 +103,50 @@ object ContentSourceCatalog {
         }.sortedByDescending { it.baseUrl == XVIDEOS_BASE_URL }
     }
 
-    val sources: List<ContentSource> get() = builtInSources + pipePipeSources
+    val nativeSources: List<ContentSource> get() = builtInSources + pipePipeSources
 
-    fun find(baseUrl: String): ContentSource? = sources.firstOrNull {
-        host(it.baseUrl) == host(baseUrl) || (isMissAv(it.baseUrl) && isMissAv(baseUrl))
+    private fun pluginVideoSources(): List<ContentSource> =
+        com.aurorashelf.app.core.PluginSourceBridge.enabledVideoPlugins().map { plugin ->
+            ContentSource(
+                id = "plugin:${plugin.key}",
+                name = plugin.name,
+                description = plugin.description.ifBlank { "插件视频源 · AuroraCore" },
+                baseUrl = plugin.homepage.trimEnd('/'),
+                isDirectDomestic = false,
+                pluginKey = plugin.key,
+            )
+        }
+
+    val sources: List<ContentSource> get() = nativeSources + pluginVideoSources()
+
+    fun find(baseUrl: String): ContentSource? {
+        com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(baseUrl)?.let { (pluginKey, _) ->
+            sources.firstOrNull { it.pluginKey == pluginKey }?.let { return it }
+        }
+        return sources.firstOrNull {
+            host(it.baseUrl) == host(baseUrl) || (isMissAv(it.baseUrl) && isMissAv(baseUrl))
+        }
     }
 
     fun displayName(baseUrl: String): String = find(baseUrl)?.name ?: "自定义视频源"
 
-    fun inferSourceName(pageUrl: String): String = when {
-        find(pageUrl) != null -> find(pageUrl)!!.name
-        is91(pageUrl) -> "91视频"
-        isHuangguo(pageUrl) -> "黄果短剧"
-        isHuavod(pageUrl) -> "华视影院"
-        is91Dongman(pageUrl) -> "91动漫"
-        isBeeg(pageUrl) -> "Beeg"
-        is134x(pageUrl) -> "134X"
-        isFanvide(pageUrl) -> "fanvide"
-        isXVideos(pageUrl) -> "XVideos"
-        isMissAv(pageUrl) -> "MissAV"
-        else -> host(pageUrl) ?: "其他视频源"
+    fun inferSourceName(pageUrl: String): String {
+        com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(pageUrl)?.let { (pluginKey, _) ->
+            com.aurorashelf.app.core.PluginSourceBridge.findPlugin(pluginKey)?.let { return it.name }
+        }
+        return when {
+            find(pageUrl) != null -> find(pageUrl)!!.name
+            is91(pageUrl) -> "91视频"
+            isHuangguo(pageUrl) -> "黄果短剧"
+            isHuavod(pageUrl) -> "华视影院"
+            is91Dongman(pageUrl) -> "91动漫"
+            isBeeg(pageUrl) -> "Beeg"
+            is134x(pageUrl) -> "134X"
+            isFanvide(pageUrl) -> "fanvide"
+            isXVideos(pageUrl) -> "XVideos"
+            isMissAv(pageUrl) -> "MissAV"
+            else -> host(pageUrl) ?: "其他视频源"
+        }
     }
 
     fun is91(baseUrl: String): Boolean = host(baseUrl) in setOf("h1014.sol148.com", "91porn.com", "sol148.com")
@@ -153,6 +178,15 @@ object ContentSourceCatalog {
      */
     fun sourceCategories(baseUrl: String): List<SourceCategory> {
         val source = find(baseUrl)
+        if (source?.pluginKey != null) {
+            val plugin = com.aurorashelf.app.core.PluginSourceBridge.findPlugin(source.pluginKey)
+            val feeds = plugin?.let(com.aurorashelf.app.core.PluginSourceBridge::parseFeeds).orEmpty()
+            return if (feeds.isNotEmpty()) {
+                feeds.map { (key, label) -> SourceCategory(id = key, label = label, path = key) }
+            } else {
+                listOf(SourceCategory(id = "default", label = "推荐", path = "default"))
+            }
+        }
         if (source?.extractorServiceName != null) {
             return source.kioskIds.distinct().map { kioskId ->
                 val legacy = FeedCategory.entries.firstOrNull { it.xvideosKioskId == kioskId }

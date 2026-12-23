@@ -114,20 +114,16 @@ public struct DiscoveryPlazaView: View {
 
     private let types: [(String, String)] = [
         ("all", "全部"),
-        ("video", "视频"),
-        ("comic", "漫画/图库"),
-        ("article", "资讯"),
-        ("voice", "音声"),
         ("novel", "小说"),
-        ("game", "游戏"),
+        ("voice", "音声"),
         ("tavern", "AI 酒馆"),
+        ("game", "游戏"),
     ]
 
     public init() {}
 
     private var filteredPlugins: [InstalledPluginInfo] {
-        let base = core.plugins
-            .filter { !$0.metadataOnly && !$0.reverseSearchOnly && $0.enabled }
+        let base = PluginSourceBridge.enabledExtensionPlugins(from: core.plugins)
             .sorted { a, b in
                 let aSetup = configOrAuthPlugins.contains(a.key) ? 1 : 0
                 let bSetup = configOrAuthPlugins.contains(b.key) ? 1 : 0
@@ -192,7 +188,8 @@ public struct DiscoveryPlazaView: View {
                                 .frame(width: 32)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(plugin.name).font(.headline).foregroundStyle(AuroraColor.textPrimary)
-                                Text(needsSetup ? "需配置或登录" : "\(plugin.type) · \(plugin.category) · v\(plugin.version)")
+                                let metaPrefix = plugin.type == plugin.category ? plugin.type : "\(plugin.type) · \(plugin.category)"
+                                Text(needsSetup ? "需配置或登录" : "\(metaPrefix) · v\(plugin.version)")
                                     .font(.caption)
                                     .foregroundStyle(needsSetup ? AuroraColor.textSecondary : AuroraColor.brandLabel)
                                 if !plugin.description.isEmpty {

@@ -97,26 +97,27 @@ object UnifiedSourceRegistry {
                 enabled = true,
             )
         }
-        AuroraCoreManager.plugins.value.filter { it.enabled && it.hasSearch && !it.metadataOnly && !it.reverseSearchOnly }.forEach { plugin ->
-            val domain = when (plugin.type) {
-                "comic" -> UnifiedSourceDomain.COMIC
-                "video" -> UnifiedSourceDomain.VIDEO
-                else -> UnifiedSourceDomain.PLUGIN
+        AuroraCoreManager.plugins.value
+            .filter {
+                it.enabled && it.hasSearch && !it.metadataOnly && !it.reverseSearchOnly &&
+                    it.key !in PluginSourceBridge.DEDUPLICATED_COMIC_PLUGIN_KEYS
             }
-            list += UnifiedSourceDescriptor(
-                key = "plugin:${plugin.key}",
-                name = plugin.name,
-                domain = domain,
-                category = plugin.category,
-                isJsPlugin = true,
-                baseUrl = plugin.homepage,
-                domains = plugin.domains,
-                linkPatterns = plugin.linkPatterns,
-                idPattern = plugin.idPattern,
-                enabled = plugin.enabled,
-                confirmationRuleJson = plugin.confirmationRuleJson,
-            )
-        }
+            .forEach { plugin ->
+                val domain = PluginSourceBridge.pluginDomainFor(plugin)
+                list += UnifiedSourceDescriptor(
+                    key = "plugin:${plugin.key}",
+                    name = plugin.name,
+                    domain = domain,
+                    category = plugin.category,
+                    isJsPlugin = true,
+                    baseUrl = plugin.homepage,
+                    domains = plugin.domains,
+                    linkPatterns = plugin.linkPatterns,
+                    idPattern = plugin.idPattern,
+                    enabled = plugin.enabled,
+                    confirmationRuleJson = plugin.confirmationRuleJson,
+                )
+            }
         return list
     }
 

@@ -419,7 +419,12 @@ class ComicDownloadManager private constructor(appContext: Context) {
             .url(page.imageUrl)
             .header("User-Agent", VideoRepository.USER_AGENT)
             .apply {
-                if (page.referer.isNotBlank()) header("Referer", page.referer)
+                page.headers.forEach { (k, v) ->
+                    if (k.isNotBlank() && v.isNotBlank()) header(k, v)
+                }
+                if (page.referer.isNotBlank() && page.headers.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                    header("Referer", page.referer)
+                }
             }
             .build()
         val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")

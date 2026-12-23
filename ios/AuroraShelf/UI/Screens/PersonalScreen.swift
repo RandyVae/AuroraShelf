@@ -297,7 +297,7 @@ public struct PersonalScreen: View {
                             settingRow(
                                 icon: "safari",
                                 title: "plaza.title".localized,
-                                value: "\(auroraCore.plugins.filter { !$0.metadataOnly && !$0.reverseSearchOnly }.count)",
+                                value: "\(PluginSourceBridge.enabledExtensionPlugins(from: auroraCore.plugins).count)",
                                 isNavigable: true
                             )
                         }

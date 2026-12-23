@@ -93,24 +93,32 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(isLoading = it.posts.isEmpty(), isLoadingMore = false, error = null, loadMoreError = null, unavailableSources = emptyList())
         }
         runCatching {
-            repository.loadProgressively(1) { posts, unavailable, canLoadMore ->
-                if (feedGeneration != gen || posts.isEmpty()) return@loadProgressively
-                if (!loggedFirstResult) {
-                    loggedFirstResult = true
-                    logSafely {
-                        Log.i(TAG, "first-screen network ms=${System.currentTimeMillis() - startedAt} posts=${posts.size}")
+            val activeSourceId = mutableUiState.value.selectedSourceId
+            if (activeSourceId != null && activeSourceId.startsWith("plugin:")) {
+                val plugin = com.aurorashelf.app.core.PluginSourceBridge.findPlugin(activeSourceId)
+                    ?: throw IOException("资讯插件未安装或已停用")
+                val posts = com.aurorashelf.app.data.forum.PluginForumSource(plugin).load(1)
+                ForumPage(posts = posts, unavailableSources = emptyList(), canLoadMore = posts.size >= 10)
+            } else {
+                repository.loadProgressively(1) { posts, unavailable, canLoadMore ->
+                    if (feedGeneration != gen || posts.isEmpty()) return@loadProgressively
+                    if (!loggedFirstResult) {
+                        loggedFirstResult = true
+                        logSafely {
+                            Log.i(TAG, "first-screen network ms=${System.currentTimeMillis() - startedAt} posts=${posts.size}")
+                        }
                     }
-                }
-                mutableUiState.update {
-                    if (feedGeneration != gen) return@update it
-                    it.copy(
-                        posts = posts,
-                        page = 1,
-                        canLoadMore = canLoadMore,
-                        error = null,
-                        loadMoreError = null,
-                        unavailableSources = unavailable,
-                    )
+                    mutableUiState.update {
+                        if (feedGeneration != gen) return@update it
+                        it.copy(
+                            posts = posts,
+                            page = 1,
+                            canLoadMore = canLoadMore,
+                            error = null,
+                            loadMoreError = null,
+                            unavailableSources = unavailable,
+                        )
+                    }
                 }
             }
         }.onSuccess { page ->
@@ -127,13 +135,14 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
                     unavailableSources = page.unavailableSources,
                 )
             }
-            if (page.posts.isNotEmpty()) {
+            val isPluginBoard = mutableUiState.value.selectedSourceId?.startsWith("plugin:") == true
+            if (!isPluginBoard && page.posts.isNotEmpty()) {
                 withContext(Dispatchers.IO) {
                     SourceSnapshotStore.putForumFeed("all", page.posts)
                     preferences.saveForumFirstPage(page.posts)
                 }
             }
-            if (page.canLoadMore && page.posts.isNotEmpty()) prefetchPage(2)
+            if (!isPluginBoard && page.canLoadMore && page.posts.isNotEmpty()) prefetchPage(2)
         }.onFailure { failure ->
             if (feedGeneration == gen) handleFailure(failure)
         }
@@ -147,10 +156,20 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
         loadMoreJob?.cancel()
         loadMoreJob = viewModelScope.launch {
             mutableUiState.update { it.copy(isLoadingMore = true, loadMoreError = null) }
-            // Wait for an in-flight prefetch instead of issuing a duplicate network request.
-            prefetchJob?.join()
-            val prefetched = takeFreshPrefetched(targetPage)
-            val result = prefetched?.let { Result.success(it) } ?: runCatching { repository.load(targetPage) }
+            val activeSourceId = mutableUiState.value.selectedSourceId
+            val result = if (activeSourceId != null && activeSourceId.startsWith("plugin:")) {
+                runCatching {
+                    val plugin = com.aurorashelf.app.core.PluginSourceBridge.findPlugin(activeSourceId)
+                        ?: throw IOException("资讯插件未安装或已停用")
+                    val posts = com.aurorashelf.app.data.forum.PluginForumSource(plugin).load(targetPage)
+                    ForumPage(posts = posts, unavailableSources = emptyList(), canLoadMore = posts.size >= 10)
+                }
+            } else {
+                // Wait for an in-flight prefetch instead of issuing a duplicate network request.
+                prefetchJob?.join()
+                val prefetched = takeFreshPrefetched(targetPage)
+                prefetched?.let { Result.success(it) } ?: runCatching { repository.load(targetPage) }
+            }
             result.onSuccess { page ->
                 if (feedGeneration != gen) return@onSuccess
                 mutableUiState.update { current ->
@@ -180,7 +199,60 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
 
     fun open(post: ForumPost) = mutableUiState.update { it.copy(selectedPost = post) }
     fun closePost() = mutableUiState.update { it.copy(selectedPost = null) }
-    fun selectSource(sourceId: String?) = mutableUiState.update { it.copy(selectedSourceId = sourceId) }
+    fun selectSource(sourceId: String?) {
+        val prev = mutableUiState.value.selectedSourceId
+        if (prev == sourceId) return
+        val switchingPluginBoundary = (prev?.startsWith("plugin:") == true) || (sourceId?.startsWith("plugin:") == true)
+        if (!switchingPluginBoundary) {
+            mutableUiState.update { it.copy(selectedSourceId = sourceId) }
+            return
+        }
+        refreshJob?.cancel()
+        loadMoreJob?.cancel()
+        prefetchJob?.cancel()
+        clearPrefetched()
+        val gen = ++feedGeneration
+        mutableUiState.update {
+            it.copy(
+                selectedSourceId = sourceId,
+                posts = emptyList(),
+                page = 0,
+                canLoadMore = true,
+                isLoading = true,
+                isLoadingMore = false,
+                error = null,
+                loadMoreError = null,
+            )
+        }
+        refreshJob = viewModelScope.launch {
+            performRefresh(gen)
+        }
+    }
+
+    fun searchActivePlugin(query: String) {
+        val activeSourceId = mutableUiState.value.selectedSourceId ?: return
+        if (!activeSourceId.startsWith("plugin:")) return
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        refreshJob?.cancel()
+        loadMoreJob?.cancel()
+        val gen = ++feedGeneration
+        refreshJob = viewModelScope.launch {
+            mutableUiState.update { it.copy(isLoading = true, error = null, searchQuery = trimmed) }
+            runCatching {
+                val plugin = com.aurorashelf.app.core.PluginSourceBridge.findPlugin(activeSourceId)
+                    ?: throw IOException("资讯插件未安装或已停用")
+                com.aurorashelf.app.data.forum.PluginForumSource(plugin).search(trimmed, 1)
+            }.onSuccess { posts ->
+                if (feedGeneration != gen) return@onSuccess
+                mutableUiState.update {
+                    it.copy(posts = posts, page = 1, canLoadMore = false, isLoading = false, error = null)
+                }
+            }.onFailure { failure ->
+                if (feedGeneration == gen) handleFailure(failure)
+            }
+        }
+    }
     fun setSearchOpen(open: Boolean) = mutableUiState.update {
         it.copy(isSearchOpen = open, searchQuery = if (open) it.searchQuery else "")
     }
@@ -234,6 +306,7 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun Throwable.userMessage(): String = when (this) {
+        is com.aurorashelf.app.core.PluginActionRequiredException -> message.ifBlank { "该来源需要完成站点验证或登录" }
         is UnknownHostException -> "当前网络无法连接论坛，请检查网络或 DNS 后重试"
         is SocketTimeoutException -> "论坛响应超时，请稍后重试"
         is SSLHandshakeException -> "论坛安全连接失败，请确认系统时间和网络环境"

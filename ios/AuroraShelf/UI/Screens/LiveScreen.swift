@@ -27,6 +27,13 @@ public struct LiveVisualSpec: Sendable {
                 accentColor: Color(rgb: 0xFFA000)
             )
         default:
+            if id.hasPrefix("plugin:") {
+                return LiveVisualSpec(
+                    iconName: "dot.radiowaves.left.and.right",
+                    gradientColors: [Color(rgb: 0x9A3412), Color(rgb: 0xEA580C)],
+                    accentColor: Color(rgb: 0xFB923C)
+                )
+            }
             return LiveVisualSpec(
                 iconName: "tv.fill",
                 gradientColors: [Color(rgb: 0x1C1C1E), Color(rgb: 0x2C2C2E)],
@@ -40,6 +47,7 @@ public struct LiveVisualSpec: Sendable {
 public struct LivePlatformsShelf: View {
     public let selectedSourceID: String
     public let onSelect: (String) -> Void
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
 
     public init(
         selectedSourceID: String,

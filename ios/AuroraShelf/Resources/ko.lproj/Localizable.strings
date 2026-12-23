@@ -598,7 +598,7 @@
 "plugins.cap_search" = "통합 검색";
 "plugins.cap_subscriptions" = "구독 지원";
 
-"plaza.title" = "Discovery Plaza";
+"plaza.title" = "확장 콘텐츠";
 "plaza.switch_source" = "Switch Source";
 "sub.title" = "Subscriptions";
 "sub.add" = "Add";

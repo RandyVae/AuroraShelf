@@ -77,6 +77,13 @@ public struct ForumBoardVisualSpec: Sendable {
                 accentColor: Color(rgb: 0xFF8A65)
             )
         default:
+            if fid >= ForumSourceCatalog.pluginFidBase {
+                return ForumBoardVisualSpec(
+                    iconName: "newspaper.fill",
+                    gradientColors: [Color(rgb: 0x0F766E), Color(rgb: 0xD97706)],
+                    accentColor: Color(rgb: 0xFBBF24)
+                )
+            }
             return ForumBoardVisualSpec(
                 iconName: "bubble.left.and.bubble.right.fill",
                 gradientColors: [Color(rgb: 0x1A237E), Color(rgb: 0x283593)],
@@ -90,6 +97,7 @@ public struct ForumBoardVisualSpec: Sendable {
 public struct ForumBoardsShelf: View {
     public let selectedBoardFid: Int?
     public let onSelect: (Int?) -> Void
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
     @ObservedObject private var locManager = LocalizationManager.shared
 
     public init(
@@ -430,7 +438,7 @@ public struct ForumHeroBillboard: View {
                 .font(.caption.bold())
                 .foregroundStyle(AuroraColor.brandLabel)
 
-            if let author = post.author {
+            if let author = post.author, !author.isEmpty, author != post.boardName {
                 Text("•")
                     .foregroundStyle(AuroraColor.textTertiary)
                 Text(author)
@@ -489,10 +497,13 @@ public struct ForumHeroBillboard: View {
 
 public struct ForumScreen: View {
     @ObservedObject public var repo = ForumRepository.shared
+    @ObservedObject private var auroraCore = AuroraCoreManager.shared
     @ObservedObject private var locManager = LocalizationManager.shared
     public let onOpenSearch: () -> Void
     @State private var spotlightIndex: Int = 0
     @State private var isScrolled: Bool = false
+    @State private var showPluginVerifySheet: Bool = false
+    @State private var guidedHandleInput: String = ""
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -644,11 +655,61 @@ public struct ForumScreen: View {
         .onAppear {
             repo.loadPostsIfNeeded()
         }
+        .sheet(isPresented: $showPluginVerifySheet) {
+            if let fid = repo.selectedBoardFid,
+               let plugin = ForumSourceCatalog.plugin(forFid: fid) {
+                SiteSessionWebSheet(
+                    sourceKey: plugin.key,
+                    sourceName: plugin.name,
+                    initialUrl: plugin.homepage,
+                    declaredDomains: plugin.domains,
+                    confirmationRuleJson: plugin.confirmationRuleJson,
+                    onSessionSynced: { _ in
+                        showPluginVerifySheet = false
+                        repo.loadPosts()
+                    }
+                )
+            }
+        }
     }
 
     @ViewBuilder
     private var forumContent: some View {
-        if repo.posts.isEmpty && repo.isLoading {
+        let activePlugin = repo.selectedBoardFid.flatMap { ForumSourceCatalog.plugin(forFid: $0) }
+        if repo.posts.isEmpty, let activePlugin, PluginSourceBridge.isSubscriptionGuidedPlugin(activePlugin.key) {
+            VStack(alignment: .leading, spacing: AuroraMetrics.spacingM) {
+                Text("\(activePlugin.name) · 频道 / 博主引导")
+                    .font(.headline)
+                    .foregroundStyle(AuroraColor.textPrimary)
+                Text("该来源没有公共首页流，请输入用户名搜索，或先完成站点登录同步会话。")
+                    .font(.subheadline)
+                    .foregroundStyle(AuroraColor.textSecondary)
+                TextField("输入 @username 或关键词", text: $guidedHandleInput)
+                    .textFieldStyle(.roundedBorder)
+                HStack(spacing: 12) {
+                    Button("搜索") {
+                        let kw = guidedHandleInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !kw.isEmpty, let fid = repo.selectedBoardFid else { return }
+                        Task {
+                            if let items = try? await repo.searchPluginBoard(fid: fid, query: kw) {
+                                repo.posts = items
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(AuroraColor.brandSolid)
+                    .disabled(guidedHandleInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    Button("plugins.verify_login".localized) {
+                        showPluginVerifySheet = true
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding(AuroraMetrics.contentInset)
+            .background(AuroraColor.surfaceCard, in: RoundedRectangle(cornerRadius: AuroraMetrics.cardRadius))
+            .padding(.horizontal, AuroraMetrics.contentInset)
+        } else if repo.posts.isEmpty && repo.isLoading {
             ProgressView("forum.loading".localized)
                 .frame(maxWidth: .infinity, minHeight: 240)
         } else if repo.posts.isEmpty, let errorMessage = repo.errorMessage {
@@ -657,6 +718,14 @@ public struct ForumScreen: View {
             } description: {
                 Text(errorMessage)
             } actions: {
+                if activePlugin != nil,
+                   PluginSourceBridge.isConfirmationOrAuthError(errorMessage) {
+                    Button("plugins.verify_login".localized) {
+                        showPluginVerifySheet = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(AuroraColor.brandSolid)
+                }
                 Button("common.retry".localized, systemImage: "arrow.clockwise") {
                     repo.loadPosts()
                 }
@@ -761,7 +830,7 @@ public struct ForumScreen: View {
                             .fill(isT66y ? AuroraColor.forestGreen : AuroraColor.accentRed)
                     )
 
-                if let author = post.author {
+                if let author = post.author, !author.isEmpty, author != post.boardName {
                     Text(author)
                         .font(.caption)
                         .foregroundStyle(AuroraColor.textSecondary)

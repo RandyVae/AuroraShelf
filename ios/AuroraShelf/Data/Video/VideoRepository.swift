@@ -5,10 +5,11 @@ public struct PlaybackSourceResult: Sendable {
     public let headers: [String: String]
     public let referer: String?
     public let title: String
+    public let isWebEmbed: Bool
 
     public static let defaultUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
-    public init(url: URL, headers: [String: String] = [:], referer: String? = nil, title: String) {
+    public init(url: URL, headers: [String: String] = [:], referer: String? = nil, title: String, isWebEmbed: Bool = false) {
         self.url = url
         var h = headers
         h["User-Agent"] = h["User-Agent"] ?? Self.defaultUserAgent
@@ -22,6 +23,7 @@ public struct PlaybackSourceResult: Sendable {
         self.headers = h
         self.referer = referer
         self.title = title
+        self.isWebEmbed = isWebEmbed
     }
 }
 
@@ -427,6 +429,9 @@ public final class VideoRepository: ObservableObject {
 
     func fetchVideosForSource(_ source: VideoSourceDefinition, category: String = "全部", page: Int = 1) async throws -> [VideoItem] {
         let page = max(page, 1)
+        if let pluginKey = source.pluginKey {
+            return try await fetchPluginVideoFeed(pluginKey: pluginKey, source: source, category: category, page: page)
+        }
         switch source.id {
         case VideoSourceCatalog.dongman91.id:
             return try await fetch91DongmanFeed(category: category, page: page)
@@ -2175,7 +2180,16 @@ public final class VideoRepository: ObservableObject {
         let result: PlaybackSourceResult
 
         // 1. 91动漫（实测 400ms 获取真实直链与 CDN 鉴权头）
-        if sourceID == VideoSourceCatalog.dongman91.id {
+        if let (pluginKey, workId) = PluginSourceBridge.decodePluginURL(video.playbackUrl) {
+            result = try await resolvePluginVideoStream(pluginKey: pluginKey, workId: workId, video: video)
+        } else if video.id.hasPrefix("plugin:") {
+            let parts = video.id.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+            if parts.count == 3 {
+                result = try await resolvePluginVideoStream(pluginKey: String(parts[1]), workId: String(parts[2]), video: video)
+            } else {
+                result = try await resolveOtherVideoStreams(sourceID: sourceID, video: video)
+            }
+        } else if sourceID == VideoSourceCatalog.dongman91.id {
             result = try await resolve91DongmanStream(pageUrl: video.playbackUrl, title: video.title)
         } else if sourceID == VideoSourceCatalog.huangguo.id {
             // 2. 黄果短剧（实测提取真实 M3U8 直播流与鉴权参数）
@@ -2251,6 +2265,13 @@ public final class VideoRepository: ObservableObject {
     }
 
     static func playbackSourceID(for video: VideoItem) -> String? {
+        if let (pluginKey, _) = PluginSourceBridge.decodePluginURL(video.playbackUrl) {
+            return "plugin:\(pluginKey)"
+        }
+        if video.id.hasPrefix("plugin:") {
+            let parts = video.id.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+            if parts.count == 3 { return "plugin:\(parts[1])" }
+        }
         if let namedSource = VideoSourceCatalog.allSources.first(where: { $0.name == video.sourceName }) {
             return namedSource.id
         }
@@ -2899,6 +2920,9 @@ public final class VideoRepository: ObservableObject {
     }
 
     private func searchVideos(for source: VideoSourceDefinition, query: String) async throws -> [VideoItem] {
+        if let pluginKey = source.pluginKey {
+            return try await searchPluginVideoSource(pluginKey: pluginKey, source: source, query: query, page: 1)
+        }
         guard VideoSourceCatalog.isSupported(source),
               let url = HTMLVideoSourceAdapter.searchURL(for: source, query: query) else {
             throw VideoFeedError.unsupportedSource(source: source.name)
@@ -2969,6 +2993,195 @@ public final class VideoRepository: ObservableObject {
         }
     }
 
+    // MARK: - AuroraCore Video Plugin Integration
+
+    private func fetchPluginVideoFeed(
+        pluginKey: String,
+        source: VideoSourceDefinition,
+        category: String,
+        page: Int
+    ) async throws -> [VideoItem] {
+        guard let plugin = PluginSourceBridge.findPlugin(pluginKey, in: AuroraCoreManager.shared.plugins) else {
+            throw VideoFeedError.unsupportedSource(source: source.name)
+        }
+        let feeds = PluginSourceBridge.parseFeeds(for: plugin)
+        let feedKey = feeds.first(where: { $0.label == category || $0.key == category })?.key
+            ?? feeds.first?.key
+            ?? "default"
+        let payload: [Any] = [feedKey, ["page": max(1, page)]]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let argsJson = String(data: data, encoding: .utf8) ?? "[]"
+        let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "feed", argsJson: argsJson)
+        guard (wrapper["ok"] as? Bool) == true else {
+            throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+        }
+        return Self.mapPluginVideoItems(plugin: plugin, sourceName: source.name, category: category, value: wrapper["value"] as? [String: Any])
+    }
+
+    private func searchPluginVideoSource(
+        pluginKey: String,
+        source: VideoSourceDefinition,
+        query: String,
+        page: Int
+    ) async throws -> [VideoItem] {
+        guard let plugin = PluginSourceBridge.findPlugin(pluginKey, in: AuroraCoreManager.shared.plugins) else {
+            throw VideoFeedError.unsupportedSource(source: source.name)
+        }
+        let payload: [[String: Any]] = [[
+            "keyword": query.trimmingCharacters(in: .whitespacesAndNewlines),
+            "page": max(1, page),
+            "filters": [String: Any](),
+        ]]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let argsJson = String(data: data, encoding: .utf8) ?? "[]"
+        let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "search", argsJson: argsJson)
+        guard (wrapper["ok"] as? Bool) == true else {
+            throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+        }
+        return Self.mapPluginVideoItems(plugin: plugin, sourceName: source.name, category: "搜索", value: wrapper["value"] as? [String: Any])
+    }
+
+    private func resolvePluginVideoEpisodes(pluginKey: String, workId: String, fallbackUrl: String) async -> [PlaybackEpisode] {
+        guard let plugin = PluginSourceBridge.findPlugin(pluginKey, in: AuroraCoreManager.shared.plugins),
+              plugin.hasDetail else {
+            return [PlaybackEpisode(number: 1, label: "正片", pageUrl: fallbackUrl)]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: [workId]),
+              let argsJson = String(data: data, encoding: .utf8),
+              let wrapper = try? await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "detail", argsJson: argsJson),
+              (wrapper["ok"] as? Bool) == true,
+              let value = wrapper["value"] as? [String: Any],
+              let chapters = value["chapters"] as? [[String: Any]],
+              !chapters.isEmpty else {
+            return [PlaybackEpisode(number: 1, label: "正片", pageUrl: fallbackUrl)]
+        }
+        let rawUrl = value["url"] as? String
+        let mapped: [PlaybackEpisode] = chapters.enumerated().compactMap { idx, row in
+            guard let chId = row["id"] as? String, !chId.isEmpty else { return nil }
+            let chTitle = (row["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "第 \(idx + 1) 集"
+            let url = PluginSourceBridge.encodePluginURL(pluginKey: plugin.key, workId: chId, rawUrl: rawUrl, homepage: plugin.homepage)
+            return PlaybackEpisode(number: idx + 1, label: chTitle, pageUrl: url)
+        }
+        return mapped.isEmpty ? [PlaybackEpisode(number: 1, label: "正片", pageUrl: fallbackUrl)] : mapped
+    }
+
+    private func resolvePluginVideoStream(pluginKey: String, workId: String, video: VideoItem) async throws -> PlaybackSourceResult {
+        guard let plugin = PluginSourceBridge.findPlugin(pluginKey, in: AuroraCoreManager.shared.plugins) else {
+            throw VideoFeedError.unsupportedSource(source: video.sourceName)
+        }
+        let argsData = try JSONSerialization.data(withJSONObject: [workId])
+        let argsJson = String(data: argsData, encoding: .utf8) ?? "[]"
+
+        if plugin.hasVideos {
+            let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "videos", argsJson: argsJson)
+            if (wrapper["ok"] as? Bool) != true {
+                let err = PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+                if err is PluginActionRequiredError { throw err }
+                if !plugin.hasWebVideo { throw err }
+            } else {
+                let rawValue = wrapper["value"]
+                let candidates: [[String: Any]]
+                if let arr = rawValue as? [[String: Any]] {
+                    candidates = arr
+                } else if let obj = rawValue as? [String: Any] {
+                    candidates = (obj["streams"] as? [[String: Any]]) ?? (obj["videos"] as? [[String: Any]]) ?? [obj]
+                } else {
+                    candidates = []
+                }
+                let valid = candidates.filter { row in
+                    let u = (row["url"] as? String) ?? ""
+                    return u.hasPrefix("https://") || u.hasPrefix("http://")
+                }
+                let chosen = valid.first(where: { ($0["preferred"] as? Bool) == true })
+                    ?? valid.max(by: { (($0["quality"] as? Int) ?? 0) < (($1["quality"] as? Int) ?? 0) })
+                if let chosen,
+                   let u = chosen["url"] as? String,
+                   let url = URL(string: u) {
+                    var headers: [String: String] = [:]
+                    if let h = chosen["headers"] as? [String: Any] {
+                        for (k, v) in h {
+                            if let s = v as? String, !k.isEmpty, !s.isEmpty { headers[k] = s }
+                        }
+                    }
+                    let ref = headers["Referer"] ?? headers["referer"] ?? (plugin.homepage.hasSuffix("/") ? plugin.homepage : plugin.homepage + "/")
+                    return PlaybackSourceResult(url: url, headers: headers, referer: ref, title: video.title, isWebEmbed: false)
+                }
+            }
+        }
+
+        if plugin.hasWebVideo {
+            let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "webVideo", argsJson: argsJson)
+            guard (wrapper["ok"] as? Bool) == true else {
+                throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+            }
+            let value = wrapper["value"] as? [String: Any]
+            if let u = value?["url"] as? String,
+               (u.hasPrefix("https://") || u.hasPrefix("http://")),
+               let url = URL(string: u) {
+                var headers: [String: String] = [:]
+                if let h = value?["headers"] as? [String: Any] {
+                    for (k, v) in h {
+                        if let s = v as? String, !k.isEmpty, !s.isEmpty { headers[k] = s }
+                    }
+                }
+                let ref = headers["Referer"] ?? headers["referer"] ?? (plugin.homepage.hasSuffix("/") ? plugin.homepage : plugin.homepage + "/")
+                return PlaybackSourceResult(url: url, headers: headers, referer: ref, title: video.title, isWebEmbed: true)
+            }
+        }
+
+        if plugin.hasDetail {
+            let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "detail", argsJson: argsJson)
+            guard (wrapper["ok"] as? Bool) == true else {
+                throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+            }
+            let detailUrl = (wrapper["value"] as? [String: Any])?["url"] as? String ?? ""
+            let fallback = video.playbackUrl.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? plugin.homepage
+            let target = detailUrl.isEmpty ? fallback : detailUrl
+            if let url = URL(string: target), (target.hasPrefix("https://") || target.hasPrefix("http://")) {
+                let ref = plugin.homepage.hasSuffix("/") ? plugin.homepage : plugin.homepage + "/"
+                return PlaybackSourceResult(
+                    url: url,
+                    headers: PluginSourceBridge.parseImageHeaders(for: plugin),
+                    referer: ref,
+                    title: video.title,
+                    isWebEmbed: true
+                )
+            }
+        }
+
+        throw VideoFeedError.unsupportedSource(source: plugin.name)
+    }
+
+    private static func mapPluginVideoItems(
+        plugin: InstalledPluginInfo,
+        sourceName: String,
+        category: String,
+        value: [String: Any]?
+    ) -> [VideoItem] {
+        let rows = (value?["items"] as? [[String: Any]]) ?? []
+        return rows.compactMap { row in
+            guard let id = row["id"] as? String, !id.isEmpty else { return nil }
+            let rawUrl = row["url"] as? String
+            let encodedUrl = PluginSourceBridge.encodePluginURL(
+                pluginKey: plugin.key,
+                workId: id,
+                rawUrl: rawUrl,
+                homepage: plugin.homepage
+            )
+            return VideoItem(
+                id: "plugin:\(plugin.key):\(id)",
+                title: (row["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id,
+                subtitle: (row["subtitle"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? plugin.name,
+                coverUrl: (row["cover"] as? String) ?? "",
+                playbackUrl: encodedUrl,
+                duration: (row["duration"] as? String) ?? "",
+                tags: (row["tags"] as? [String]) ?? [],
+                category: category,
+                sourceName: sourceName
+            )
+        }
+    }
+
     // MARK: - 选集与多集剧集解析（Episode Resolver）
     private var episodeCache: [String: [PlaybackEpisode]] = [:]
 
@@ -2979,7 +3192,9 @@ public final class VideoRepository: ObservableObject {
         }
 
         let episodes: [PlaybackEpisode]
-        if video.playbackUrl.contains("huangguoai.com") {
+        if let (pluginKey, workId) = PluginSourceBridge.decodePluginURL(video.playbackUrl) {
+            episodes = await resolvePluginVideoEpisodes(pluginKey: pluginKey, workId: workId, fallbackUrl: video.playbackUrl)
+        } else if video.playbackUrl.contains("huangguoai.com") {
             episodes = await resolveHuangguoEpisodes(pageUrl: video.playbackUrl)
         } else if video.playbackUrl.contains("huavod.com") {
             episodes = await resolveHuavodEpisodes(pageUrl: video.playbackUrl)

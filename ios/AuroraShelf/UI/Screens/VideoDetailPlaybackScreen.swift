@@ -83,6 +83,9 @@ public struct VideoDetailPlaybackScreen: View {
     @State private var failedToPlayObserverToken: NSObjectProtocol?
     @State private var recoveryStage: Int = 0
     @State private var currentPlayUsedRelay: Bool = false
+    @State private var webEmbedSource: PlaybackSourceResult? = nil
+    @State private var verifyPluginKey: String? = nil
+    @State private var showVerifySheet: Bool = false
     @State private var isSwitchingNextEpisode: Bool = false
     @State private var activeResolveID = UUID()
     @State private var isViewDismissed: Bool = false
@@ -327,6 +330,26 @@ public struct VideoDetailPlaybackScreen: View {
             let (_, fetchedMeta) = await (episodesTask, metaTask)
             if !Task.isCancelled && !isViewDismissed {
                 detailMetadata = fetchedMeta
+            }
+        }
+        .sheet(isPresented: $showVerifySheet) {
+            if let key = verifyPluginKey,
+               let plugin = PluginSourceBridge.findPlugin(key, in: AuroraCoreManager.shared.plugins) {
+                SiteSessionWebSheet(
+                    sourceKey: plugin.key,
+                    sourceName: plugin.name,
+                    initialUrl: plugin.homepage,
+                    declaredDomains: plugin.domains,
+                    confirmationRuleJson: plugin.confirmationRuleJson,
+                    onSessionSynced: { _ in
+                        showVerifySheet = false
+                        verifyPluginKey = nil
+                        resolveError = nil
+                        Task {
+                            await startPlayback(for: currentVideo, forceFresh: true)
+                        }
+                    }
+                )
             }
         }
         .onChange(of: isVoiceOverEnabled) { _, enabled in
@@ -578,7 +601,10 @@ public struct VideoDetailPlaybackScreen: View {
                     }
 
                     // 原生 AVPlayer 渲染视口（单一持久化实例 + 零延迟长按 2.0x 快放识别）
-                    if let activePlayer = player {
+                    if let embed = webEmbedSource {
+                        PluginWebVideoView(url: embed.url, headers: embed.headers)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let activePlayer = player {
                         AuroraPlayerSurface(
                             player: activePlayer,
                             videoGravity: isFillMode ? .resizeAspectFill : .resizeAspect,
@@ -651,6 +677,17 @@ public struct VideoDetailPlaybackScreen: View {
                                         dismissView()
                                     }
 
+                                    if let key = verifyPluginKey,
+                                       PluginSourceBridge.findPlugin(key, in: AuroraCoreManager.shared.plugins) != nil {
+                                        PlayerGlassPillButton(
+                                            systemName: "checkmark.shield",
+                                            title: "plugins.verify_login".localized,
+                                            tint: AuroraColor.brandSolid
+                                        ) {
+                                            showVerifySheet = true
+                                        }
+                                    }
+
                                     PlayerGlassPillButton(
                                         systemName: "arrow.clockwise",
                                         title: "common.retry".localized,
@@ -709,7 +746,39 @@ public struct VideoDetailPlaybackScreen: View {
             }
 
             // 播放器控制覆盖层（Apple TV 拓扑 + iOS 27 `Glass.clear` 原生高透液态玻璃）
-            if (showControls || resolveError != nil) && resolveError == nil {
+            if webEmbedSource != nil {
+                VStack {
+                    HStack {
+                        PlayerGlassIconButton(
+                            systemName: "chevron.backward",
+                            accessibilityTitle: "common.back".localized,
+                            visualDiameter: 40,
+                            symbolSize: 16,
+                            symbolWeight: .bold
+                        ) {
+                            dismissView()
+                        }
+                        Spacer()
+                        PlayerGlassIconButton(
+                            systemName: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                            accessibilityTitle: isFullScreen ? "退出全屏" : "全屏播放",
+                            visualDiameter: 40,
+                            symbolSize: 15,
+                            symbolWeight: .semibold
+                        ) {
+                            if isFullScreen {
+                                exitAdaptiveFullscreen()
+                            } else {
+                                enterAdaptiveFullscreen()
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, needsTopOffset ? safeTop + 8 : 16)
+                    Spacer()
+                }
+                .environment(\.colorScheme, .dark)
+            } else if (showControls || resolveError != nil) && resolveError == nil {
                 playerControlsOverlay(
                     screenSize: screenSize,
                     playerWidth: targetWidth,
@@ -2056,6 +2125,19 @@ public struct VideoDetailPlaybackScreen: View {
                 result = try await VideoRepository.shared.resolvePlayback(video: video)
             }
             guard activeResolveID == resolveID, !isViewDismissed, !Task.isCancelled else { return }
+            if result.isWebEmbed {
+                self.player?.pause()
+                self.player?.replaceCurrentItem(with: nil)
+                self.player = nil
+                self.webEmbedSource = result
+                self.verifyPluginKey = nil
+                self.isPlaying = false
+                self.isBuffering = false
+                self.isResolving = false
+                return
+            }
+            self.webEmbedSource = nil
+            self.verifyPluginKey = nil
             let isHLS = result.url.path.lowercased().hasSuffix(".m3u8") || result.url.absoluteString.lowercased().contains(".m3u8")
             let hasPrebuffered = HLSLoopbackRelayServer.shared.hasPrebufferedData(for: result.url)
             let isTwimg = result.url.host?.lowercased().hasSuffix("twimg.com") == true
@@ -2077,7 +2159,14 @@ public struct VideoDetailPlaybackScreen: View {
             isResolving = false
         } catch {
             guard activeResolveID == resolveID, !isViewDismissed, !Task.isCancelled else { return }
-            resolveError = error.localizedDescription
+            self.webEmbedSource = nil
+            if let actionErr = error as? PluginActionRequiredError {
+                self.verifyPluginKey = actionErr.pluginKey
+                self.resolveError = actionErr.message
+            } else {
+                self.verifyPluginKey = nil
+                self.resolveError = error.localizedDescription
+            }
             isResolving = false
         }
     }

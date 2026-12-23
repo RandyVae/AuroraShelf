@@ -65,7 +65,7 @@ final class FanvideSourceServiceTests: XCTestCase {
     }
 
     func testCatalogRegistrationAndLiveFeedWhenOptedIn() async throws {
-        XCTAssertEqual(VideoSourceCatalog.allSources.count, 19)
+        XCTAssertEqual(VideoSourceCatalog.nativeSources.count, 19)
         XCTAssertTrue(VideoSourceCatalog.supportedSourceIDs.contains("fanvide"))
         XCTAssertTrue(VideoSourceCatalog.searchableSourceIDs.contains("fanvide"))
         XCTAssertEqual(VideoSourceCatalog.find(by: "fanvide").name, "fanvide")

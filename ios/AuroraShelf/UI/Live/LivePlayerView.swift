@@ -503,10 +503,77 @@ public struct LivePlayerView: View {
         self.liveError = nil
         cleanupLivePlayer(cancelRequest: false)
 
-        if stream.sourceID == LiveSourceCatalog.stripchatID {
+        if stream.sourceID.hasPrefix("plugin:") || PluginSourceBridge.decodePluginURL(stream.roomUrl) != nil {
+            startPluginLivePlayback(requestID: requestID)
+        } else if stream.sourceID == LiveSourceCatalog.stripchatID {
             startStripchatPlayback(requestID: requestID)
         } else {
             startChaturbatePlayback(requestID: requestID)
+        }
+    }
+
+    private func startPluginLivePlayback(requestID: UUID) {
+        let decoded = PluginSourceBridge.decodePluginURL(stream.roomUrl)
+        let pluginKey: String
+        let roomId: String
+        if let decoded {
+            pluginKey = decoded.pluginKey
+            roomId = decoded.workId
+        } else {
+            let parts = stream.id.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3 else {
+                self.isLoadingLive = false
+                self.liveError = "live.err_invalid_user".localized
+                return
+            }
+            pluginKey = String(parts[1])
+            roomId = String(parts[2])
+        }
+        streamRequestTask = Task { @MainActor in
+            defer {
+                if activeStreamRequestID == requestID {
+                    streamRequestTask = nil
+                }
+            }
+            guard let plugin = PluginSourceBridge.findPlugin(pluginKey, in: AuroraCoreManager.shared.plugins) else {
+                self.isLoadingLive = false
+                self.liveError = "直播插件未安装或已停用：\(pluginKey)"
+                return
+            }
+            do {
+                let argsData = try JSONSerialization.data(withJSONObject: [roomId])
+                let argsJson = String(data: argsData, encoding: .utf8) ?? "[]"
+                let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "videos", argsJson: argsJson)
+                guard !Task.isCancelled, activeStreamRequestID == requestID else { return }
+                guard (wrapper["ok"] as? Bool) == true else {
+                    self.isLoadingLive = false
+                    self.liveError = PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key).localizedDescription
+                    return
+                }
+                let rawValue = wrapper["value"]
+                let candidates: [[String: Any]]
+                if let arr = rawValue as? [[String: Any]] {
+                    candidates = arr
+                } else if let obj = rawValue as? [String: Any] {
+                    candidates = [obj]
+                } else {
+                    candidates = []
+                }
+                guard let chosen = candidates.first(where: { ($0["url"] as? String)?.hasPrefix("https://") == true }),
+                      let urlStr = chosen["url"] as? String,
+                      let hlsUrl = URL(string: urlStr) else {
+                    self.isLoadingLive = false
+                    self.liveError = "live.err_offline_or_private".localized
+                    return
+                }
+                let headers = chosen["headers"] as? [String: Any]
+                let ref = (headers?["Referer"] as? String) ?? (plugin.homepage.hasSuffix("/") ? plugin.homepage : plugin.homepage + "/")
+                startNativePlayback(hlsUrl: hlsUrl, referer: ref, requestID: requestID)
+            } catch {
+                guard !Task.isCancelled, activeStreamRequestID == requestID else { return }
+                self.isLoadingLive = false
+                self.liveError = error.localizedDescription
+            }
         }
     }
 

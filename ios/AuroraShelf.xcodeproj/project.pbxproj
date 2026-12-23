@@ -38,6 +38,8 @@
 		39596FF485F30A05E11E5F12 /* AggregateSearchEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0994769EDB3AE01156FB5894 /* AggregateSearchEngineTests.swift */; };
 		3BAF2994714155B634531B9B /* VideoSourceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92FFBE07F719CB94824F5732 /* VideoSourceCatalog.swift */; };
 		3C9E5BF279899B5C4D1E87DE /* ZoomTransitionSourceRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07F6E88381FC5610520FBC6B /* ZoomTransitionSourceRegistry.swift */; };
+		3D104003B11324C625E5CD01 /* PluginSourceBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2BDBD2B2868466A0DAFC011 /* PluginSourceBridge.swift */; };
+		412A492FC5CA8DBF78C0311D /* PluginWebVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8489439FBB110B2241CBF095 /* PluginWebVideoView.swift */; };
 		41477A9ED3386E83546FC5FF /* StripchatDOMAuditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B638FBCEE4D5EC639E7D4C03 /* StripchatDOMAuditTests.swift */; };
 		46E466751DCB33C45B7B1C7C /* VideoPlayerNaturalUXTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F326C82D523A0DEA976594 /* VideoPlayerNaturalUXTests.swift */; };
 		471B153BC19DC524A249BB28 /* PictureInPictureManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBED9B8B4797A4CF0C9EF4FB /* PictureInPictureManager.swift */; };
@@ -119,6 +121,7 @@
 		C97F2CA4F3F96D7CFCB887EE /* GlobalStartupPrefetchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99A45CD73DB9190002329983 /* GlobalStartupPrefetchEngine.swift */; };
 		CB7B56AAF23B24289F923DF8 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A4AD05D40C0337343F333AB9 /* SystemConfiguration.framework */; };
 		CBF2D9E8E2D0F7056683563C /* OfflineDownloadsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62769745BBE61EE8AEDE167 /* OfflineDownloadsScreen.swift */; };
+		CF3E7FAD66E5A1BAAF40BCEB /* PluginFusionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 420AEAF462D549EB36C7B573 /* PluginFusionTests.swift */; };
 		D00758CC43753672D596DE61 /* LiveScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 613ABA539A826B76628526F3 /* LiveScreen.swift */; };
 		D7193EA2BED9E64C6F9EFD41 /* VideoDetailPlaybackScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97256BC3A26DF5B484A1247A /* VideoDetailPlaybackScreen.swift */; };
 		D738259594F492F82447009F /* VideoAspectProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE5E7F036CDDC0D5738437A4 /* VideoAspectProfile.swift */; };
@@ -214,6 +217,7 @@
 		40CCFCDEBDA584EBD485134A /* UniversalVideoEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UniversalVideoEngine.swift; sourceTree = "<group>"; };
 		416C023188BD71D379651DCC /* AirPlayRoutePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirPlayRoutePicker.swift; sourceTree = "<group>"; };
 		419678CA0A684A0699ACB748 /* PlayerOrientationCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerOrientationCoordinator.swift; sourceTree = "<group>"; };
+		420AEAF462D549EB36C7B573 /* PluginFusionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginFusionTests.swift; sourceTree = "<group>"; };
 		4583DB479E89E3ED421E6886 /* ChannelsShelf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelsShelf.swift; sourceTree = "<group>"; };
 		4653F968F8CF917D9D5E9BBA /* LiveChatSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveChatSheet.swift; sourceTree = "<group>"; };
 		494E7C8A2B763FB2C3C1E1A8 /* OfflineDownloadManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineDownloadManagerTests.swift; sourceTree = "<group>"; };
@@ -256,6 +260,7 @@
 		822C80DCD96DD9F417AB46C0 /* VideoItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoItem.swift; sourceTree = "<group>"; };
 		832C3232F3231DB7C8AE32B4 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		838F7C72BD068562B1E2C771 /* PersonalScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalScreen.swift; sourceTree = "<group>"; };
+		8489439FBB110B2241CBF095 /* PluginWebVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginWebVideoView.swift; sourceTree = "<group>"; };
 		84EAE83005EF899B253FEF8D /* PlaybackEpisode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackEpisode.swift; sourceTree = "<group>"; };
 		88CD62B724AF992483FE0BEF /* PosterCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosterCard.swift; sourceTree = "<group>"; };
 		88D6C5197F2E80F654A2D450 /* ForumRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForumRepositoryTests.swift; sourceTree = "<group>"; };
@@ -285,6 +290,7 @@
 		A044AA1ACDFE914217128012 /* ComicRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicRepository.swift; sourceTree = "<group>"; };
 		A072A76628F7FC2A7E1DEA59 /* WatchlistStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistStoreTests.swift; sourceTree = "<group>"; };
 		A2011CB7CBBA23997299BB93 /* ContentBlockerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentBlockerTests.swift; sourceTree = "<group>"; };
+		A2BDBD2B2868466A0DAFC011 /* PluginSourceBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginSourceBridge.swift; sourceTree = "<group>"; };
 		A2EF7AF77FE081FD2EA608E8 /* HLSLoopbackRelayServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HLSLoopbackRelayServer.swift; sourceTree = "<group>"; };
 		A4AD05D40C0337343F333AB9 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		A4E540F9D4F1A30ED7650D12 /* PlayerCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerCoordinator.swift; sourceTree = "<group>"; };
@@ -563,6 +569,7 @@
 				494E7C8A2B763FB2C3C1E1A8 /* OfflineDownloadManagerTests.swift */,
 				09C8BE4C7F8A397EC4C5B95C /* Phase2To4IntegrationTests.swift */,
 				61A80A6687D4D2EBB347A010 /* PlaybackProgressStoreTests.swift */,
+				420AEAF462D549EB36C7B573 /* PluginFusionTests.swift */,
 				9DE51C0E5A21C438A92310D3 /* SourceResilienceEngineTests.swift */,
 				B638FBCEE4D5EC639E7D4C03 /* StripchatDOMAuditTests.swift */,
 				9D148685D8675277BBE08D5B /* SwipeBackTests.swift */,
@@ -669,6 +676,7 @@
 			children = (
 				9138B7BF099A7CF35DA01865 /* AppleSiteSessionBridge.swift */,
 				ADECA5AA0B0E6E8880D43E51 /* AuroraCoreManager.swift */,
+				A2BDBD2B2868466A0DAFC011 /* PluginSourceBridge.swift */,
 				FF6BB998649745F25465FB60 /* SiteSessionWebSheet.swift */,
 				E1D6E876627D8BDE27CE148F /* SubscriptionBackgroundCoordinator.swift */,
 				10A835481770A9986A7709CB /* UnifiedSourceRegistry.swift */,
@@ -718,6 +726,7 @@
 				CBED9B8B4797A4CF0C9EF4FB /* PictureInPictureManager.swift */,
 				32608864853A502C7F2377C2 /* PlayerMediaTrackMenu.swift */,
 				419678CA0A684A0699ACB748 /* PlayerOrientationCoordinator.swift */,
+				8489439FBB110B2241CBF095 /* PluginWebVideoView.swift */,
 				BE5E7F036CDDC0D5738437A4 /* VideoAspectProfile.swift */,
 			);
 			path = Player;
@@ -915,6 +924,7 @@
 				77D89B626ADAD82419DDAEEC /* OfflineDownloadManagerTests.swift in Sources */,
 				0F36CFBA87A7F5D39A011F5B /* Phase2To4IntegrationTests.swift in Sources */,
 				B7A90F9274573FB4BA9AB1E1 /* PlaybackProgressStoreTests.swift in Sources */,
+				CF3E7FAD66E5A1BAAF40BCEB /* PluginFusionTests.swift in Sources */,
 				0BFE45278E2BB9BBC70A8747 /* SourceResilienceEngineTests.swift in Sources */,
 				41477A9ED3386E83546FC5FF /* StripchatDOMAuditTests.swift in Sources */,
 				202600C015C485D9A40AA8B9 /* SwipeBackTests.swift in Sources */,
@@ -1007,6 +1017,8 @@
 				AAFC6C439F783AF3878F198A /* PlayerOverlayBar.swift in Sources */,
 				167F3309401F5892401FB651 /* PlayerScrubberBar.swift in Sources */,
 				50A15186DC856DE9AEE28481 /* PluginManagerView.swift in Sources */,
+				3D104003B11324C625E5CD01 /* PluginSourceBridge.swift in Sources */,
+				412A492FC5CA8DBF78C0311D /* PluginWebVideoView.swift in Sources */,
 				FFEFAC413FD7E930F7153BA9 /* PosterCard.swift in Sources */,
 				1ACB8FF65CB05FCA8DF2BE15 /* RemoteSourceManifest.swift in Sources */,
 				131FADC097CBCAF7799F5B08 /* ReverseSearchAndRankingsSheets.swift in Sources */,
@@ -1260,7 +1272,7 @@
 				CODE_SIGNING_REQUIRED = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 286;
+				CURRENT_PROJECT_VERSION = 287;
 				DEVELOPMENT_TEAM = U4MXHLA3GF;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
@@ -1275,7 +1287,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.21.3;
+				MARKETING_VERSION = 2.22.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.aurorashelf.app;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;
@@ -1291,7 +1303,7 @@
 				CODE_SIGNING_REQUIRED = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 286;
+				CURRENT_PROJECT_VERSION = 287;
 				DEVELOPMENT_TEAM = U4MXHLA3GF;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
@@ -1306,7 +1318,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.21.3;
+				MARKETING_VERSION = 2.22.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.aurorashelf.app;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;

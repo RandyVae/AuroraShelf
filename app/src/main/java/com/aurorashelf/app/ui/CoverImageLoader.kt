@@ -589,8 +589,15 @@ internal object CoverImageLoader {
                 } else if (isMissAvCover) {
                     header("Referer", "https://missav.media/")
                 } else {
-                    requestOrigin(referer)?.let { (page, _) ->
-                        sanitizeHeaderValue(page)?.let { header("Referer", it) }
+                    val pluginHeaders = com.aurorashelf.app.core.PluginSourceBridge.imageHeadersForUrl(normalizedAddress)
+                    if (pluginHeaders.isNotEmpty()) {
+                        pluginHeaders.forEach { (k, v) ->
+                            sanitizeHeaderValue(v)?.let { header(k, it) }
+                        }
+                    } else {
+                        requestOrigin(referer)?.let { (page, _) ->
+                            sanitizeHeaderValue(page)?.let { header("Referer", it) }
+                        }
                     }
                 }
             }

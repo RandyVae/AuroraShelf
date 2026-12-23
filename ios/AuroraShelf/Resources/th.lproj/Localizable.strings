@@ -598,7 +598,7 @@
 "plugins.cap_search" = "ค้นหารวม";
 "plugins.cap_subscriptions" = "รองรับการติดตาม";
 
-"plaza.title" = "Discovery Plaza";
+"plaza.title" = "ส่วนขยาย";
 "plaza.switch_source" = "Switch Source";
 "sub.title" = "Subscriptions";
 "sub.add" = "Add";

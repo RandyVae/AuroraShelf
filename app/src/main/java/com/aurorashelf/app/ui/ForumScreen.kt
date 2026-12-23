@@ -126,6 +126,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.network.NetworkHeaders
@@ -168,6 +169,7 @@ internal fun ForumScreen(
     onSearch: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onCloseSearch: () -> Unit = {},
+    onSearchPlugin: (String) -> Unit = {},
     onSettings: () -> Unit = {},
 ) {
     // Keep the list state in composition while the reader is open.
@@ -175,7 +177,12 @@ internal fun ForumScreen(
     LaunchedEffect(state.posts.size) {
         if (state.posts.isNotEmpty()) {
             delay(400)
-            ForumPostCache.prefetchAll(state.posts.map { it.url }, limit = POST_PREFETCH_LIMIT, concurrency = 2)
+            val nativeUrls = state.posts.map { it.url }.filter {
+                com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(it) == null
+            }
+            if (nativeUrls.isNotEmpty()) {
+                ForumPostCache.prefetchAll(nativeUrls, limit = POST_PREFETCH_LIMIT, concurrency = 2)
+            }
         }
     }
 
@@ -220,6 +227,7 @@ internal fun ForumScreen(
                             onSearch = onSearch,
                             onSearchQueryChange = onSearchQueryChange,
                             onCloseSearch = onCloseSearch,
+                            onSearchPlugin = onSearchPlugin,
                         )
                     }
                     Box(
@@ -245,6 +253,7 @@ internal fun ForumScreen(
                     onSearch = onSearch,
                     onSearchQueryChange = onSearchQueryChange,
                     onCloseSearch = onCloseSearch,
+                    onSearchPlugin = onSearchPlugin,
                 )
             }
         }
@@ -264,6 +273,7 @@ private fun ForumFeedPane(
     onSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onCloseSearch: () -> Unit,
+    onSearchPlugin: (String) -> Unit,
 ) {
     val isScrolled by remember {
         derivedStateOf {
@@ -372,7 +382,71 @@ private fun ForumFeedPane(
                     }
                 } else if (state.error != null && state.posts.isEmpty()) {
                     item(key = "forum-error") {
-                        ForumError(message = state.error, onRetry = onRefresh)
+                        val activePlugin = remember(state.selectedSourceId) {
+                            state.selectedSourceId?.takeIf { it.startsWith("plugin:") }
+                                ?.let(com.aurorashelf.app.core.PluginSourceBridge::findPlugin)
+                        }
+                        var showVerifySheet by remember(state.selectedSourceId) { mutableStateOf(false) }
+                        var guidedHandle by remember(state.selectedSourceId) { mutableStateOf("") }
+                        if (activePlugin != null && com.aurorashelf.app.core.PluginSourceBridge.isSubscriptionGuidedPlugin(activePlugin.key)) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                shape = MaterialTheme.shapes.large,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
+                                    Text("${activePlugin.name} · 频道 / 博主引导", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("该来源没有公共首页流，请输入用户名搜索或完成站点登录。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = guidedHandle,
+                                        onValueChange = { guidedHandle = it },
+                                        label = { Text("输入 @username 或关键词") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        androidx.compose.material3.Button(
+                                            onClick = {
+                                                if (guidedHandle.isNotBlank()) {
+                                                    onSearchPlugin(guidedHandle.trim())
+                                                }
+                                            },
+                                            enabled = guidedHandle.isNotBlank(),
+                                            shape = CircleShape,
+                                        ) { Text("搜索") }
+                                        androidx.compose.material3.OutlinedButton(
+                                            onClick = { showVerifySheet = true },
+                                            shape = CircleShape,
+                                        ) { Text("去验证 / 登录") }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ForumError(message = state.error, onRetry = onRefresh)
+                                if (activePlugin != null && com.aurorashelf.app.core.PluginSourceBridge.isConfirmationOrAuthError(state.error)) {
+                                    androidx.compose.material3.Button(
+                                        onClick = { showVerifySheet = true },
+                                        shape = CircleShape,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    ) { Text("完成 ${activePlugin.name} 站点验证 / 登录") }
+                                }
+                            }
+                        }
+                        if (showVerifySheet && activePlugin != null) {
+                            com.aurorashelf.app.core.SiteSessionWebSheet(
+                                sourceKey = activePlugin.key,
+                                sourceName = activePlugin.name,
+                                initialUrl = activePlugin.homepage,
+                                declaredDomains = activePlugin.domains,
+                                confirmationRuleJson = activePlugin.confirmationRuleJson,
+                                onDismiss = { showVerifySheet = false },
+                                onSessionSynced = {
+                                    showVerifySheet = false
+                                    onRefresh()
+                                },
+                            )
+                        }
                     }
                 } else if (visiblePosts.isEmpty() && state.posts.isNotEmpty()) {
                     item(key = "forum-empty") {
@@ -504,6 +578,17 @@ private fun ForumFeedPane(
                             onClick = { onSelectSource("t906") },
                             label = "91自拍论坛",
                         )
+                        val forumPlugins by com.aurorashelf.app.core.AuroraCoreManager.plugins.collectAsStateWithLifecycle()
+                        val articlePlugins = remember(forumPlugins) {
+                            com.aurorashelf.app.core.PluginSourceBridge.enabledForumPlugins(forumPlugins)
+                        }
+                        articlePlugins.forEach { plugin ->
+                            AuroraFilterChip(
+                                selected = state.selectedSourceId == "plugin:${plugin.key}",
+                                onClick = { onSelectSource("plugin:${plugin.key}") },
+                                label = plugin.name,
+                            )
+                        }
                     }
                 }
                 if (state.isLoading) {
@@ -762,13 +847,19 @@ private fun ForumReader(post: ForumPost, onClose: () -> Unit) {
         val started = System.currentTimeMillis()
         val outcome = withContext(Dispatchers.IO) {
             runCatching {
-                val cached = ForumPostCache.get(targetUrl)
-                if (cached != null) {
-                    ForumThreadParser.parse(cached, targetUrl, post)
+                if (com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(targetUrl) != null ||
+                    post.sourceId.startsWith("plugin:")
+                ) {
+                    com.aurorashelf.app.data.forum.PluginForumSource.loadThreadDetail(post)
                 } else {
-                    val doc = ForumHttp.fetchDocument(targetUrl, mobileLayout = true)
-                    ForumPostCache.put(targetUrl, doc.outerHtml())
-                    ForumThreadParser.parse(doc, post)
+                    val cached = ForumPostCache.get(targetUrl)
+                    if (cached != null) {
+                        ForumThreadParser.parse(cached, targetUrl, post)
+                    } else {
+                        val doc = ForumHttp.fetchDocument(targetUrl, mobileLayout = true)
+                        ForumPostCache.put(targetUrl, doc.outerHtml())
+                        ForumThreadParser.parse(doc, post)
+                    }
                 }
             }
         }

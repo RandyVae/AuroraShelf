@@ -92,6 +92,16 @@ class ComicViewModel(application: Application) : AndroidViewModel(application) {
     private var readerRequestToken: Long = 0L
     private var hasRefreshedThisSession: Boolean = false
 
+    init {
+        viewModelScope.launch {
+            com.aurorashelf.app.core.AuroraCoreManager.plugins.collect {
+                mutableUiState.update { state ->
+                    state.copy(sources = repository.availableSources)
+                }
+            }
+        }
+    }
+
     /** Loads the comic feed once the comics tab is actually shown; refreshes cached snapshots silently once per session. */
     fun ensureLoaded() {
         val state = mutableUiState.value
@@ -286,6 +296,20 @@ class ComicViewModel(application: Application) : AndroidViewModel(application) {
                     mutableUiState.update { it.copy(isLoadingMore = false, loadMoreError = failure.userMessage()) }
                 }
         }
+    }
+
+    fun openExternalComic(comic: ComicSummary) {
+        if (mutableUiState.value.selectedSourceId != comic.sourceId &&
+            repository.availableSources.any { it.id == comic.sourceId }
+        ) {
+            mutableUiState.update {
+                it.copy(
+                    selectedSourceId = comic.sourceId,
+                    isSourceAuthenticated = repository.isAuthenticated(comic.sourceId),
+                )
+            }
+        }
+        openComic(comic)
     }
 
     fun openComic(comic: ComicSummary) {

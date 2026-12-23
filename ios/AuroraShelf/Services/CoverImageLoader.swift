@@ -526,7 +526,14 @@ public actor CoverImageLoader {
         } else {
             defaultReferer = nil
         }
-        if let rawReferer = suppliedReferer ?? defaultReferer {
+        let pluginHeaders = PluginSourceBridge.imageHeadersSnapshot(for: url)
+        for (k, v) in pluginHeaders {
+            if k.caseInsensitiveCompare("Referer") != .orderedSame {
+                request.setValue(v, forHTTPHeaderField: k)
+            }
+        }
+        let pluginReferer = pluginHeaders.first(where: { $0.key.caseInsensitiveCompare("Referer") == .orderedSame })?.value
+        if let rawReferer = pluginReferer ?? suppliedReferer ?? defaultReferer {
             let trimmedReferer = rawReferer.trimmingCharacters(in: .whitespacesAndNewlines)
             let safeReferer = Self.encodeUnsafeURLCharacters(trimmedReferer)
             if let refererURL = URL(string: safeReferer),

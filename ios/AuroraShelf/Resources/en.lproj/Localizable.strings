@@ -598,7 +598,7 @@
 "plugins.cap_search" = "Aggregate Search";
 "plugins.cap_subscriptions" = "Subscriptions";
 
-"plaza.title" = "Discovery Plaza";
+"plaza.title" = "Extensions";
 "plaza.switch_source" = "Switch Source";
 "sub.title" = "Subscriptions";
 "sub.add" = "Add";

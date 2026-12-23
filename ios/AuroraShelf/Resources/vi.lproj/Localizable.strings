@@ -598,7 +598,7 @@
 "plugins.cap_search" = "Tìm kiếm tổng hợp";
 "plugins.cap_subscriptions" = "Hỗ trợ theo dõi";
 
-"plaza.title" = "Discovery Plaza";
+"plaza.title" = "Tiện ích mở rộng";
 "plaza.switch_source" = "Switch Source";
 "sub.title" = "Subscriptions";
 "sub.add" = "Add";

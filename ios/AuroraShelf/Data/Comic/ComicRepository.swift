@@ -245,6 +245,9 @@ public final class ComicRepository: ObservableObject {
     public func searchComics(query: String, source: ComicSourceDefinition? = nil, page: Int = 1) async throws -> [ComicItem] {
         let activeSource = source ?? currentSource
         let safePage = max(page, 1)
+        if let pluginKey = activeSource.pluginKey {
+            return try await searchPluginComics(pluginKey: pluginKey, source: activeSource, query: query, page: safePage)
+        }
         guard let url = ComicSourceAdapter.searchURL(source: activeSource, query: query, page: safePage) else {
             throw ComicFetchError.notSupported("\(activeSource.name) 暂不支持搜索。")
         }
@@ -316,6 +319,9 @@ public final class ComicRepository: ObservableObject {
 
     func fetchRealComics(source: ComicSourceDefinition, category: String, page: Int = 1) async throws -> [ComicItem] {
         let p = max(page, 1)
+        if let pluginKey = source.pluginKey {
+            return try await fetchPluginComics(pluginKey: pluginKey, source: source, category: category, page: p)
+        }
         switch source.id {
         case "baozi":
             return try await fetchBaoziList(category: category, page: p)
@@ -1068,6 +1074,10 @@ public final class ComicRepository: ObservableObject {
     }
 
     private func loadChapterPagesUncached(comicId: String, sourceId: String, chapterId: String) async throws -> [ComicPage] {
+        if sourceId.hasPrefix("plugin:") {
+            let pluginKey = String(sourceId.dropFirst("plugin:".count))
+            return try await fetchPluginChapterPages(pluginKey: pluginKey, comicId: comicId, chapterId: chapterId)
+        }
         switch sourceId {
         case "baozi":
             return try await fetchChapterPages(comicId: comicId, chapterId: chapterId)
@@ -1405,6 +1415,10 @@ public final class ComicRepository: ObservableObject {
     }
 
     private func attachChapters(to comic: ComicItem) async throws -> ComicItem {
+        if comic.sourceId.hasPrefix("plugin:") {
+            let pluginKey = String(comic.sourceId.dropFirst("plugin:".count))
+            return try await fetchPluginComicDetails(pluginKey: pluginKey, comic: comic)
+        }
         switch comic.sourceId {
         case "baozi":
             return comicWithChapters(comic, chapters: try await fetchChapters(comicId: comic.id))
@@ -1426,6 +1440,199 @@ public final class ComicRepository: ObservableObject {
             let response = try await request(url, headers: ComicSourceAdapter.requestHeaders(sourceID: source.id, referer: source.baseUrl))
             let chapters = ComicSourceAdapter.parseChapters(response.body, sourceID: source.id, finalURL: response.finalURL)
             return comicWithChapters(comic, chapters: chapters)
+        }
+    }
+
+    // MARK: - AuroraCore Comic / Gallery Plugin Integration
+
+    private func fetchPluginComics(
+        pluginKey: String,
+        source: ComicSourceDefinition,
+        category: String,
+        page: Int
+    ) async throws -> [ComicItem] {
+        guard let plugin = PluginSourceBridge.findPlugin(pluginKey, in: AuroraCoreManager.shared.plugins) else {
+            throw ComicFetchError.notSupported("\(source.name) 插件未安装或已停用。")
+        }
+        let feeds = PluginSourceBridge.parseFeeds(for: plugin)
+        let feedKey = feeds.first(where: { $0.label == category || $0.key == category })?.key
+            ?? feeds.first?.key
+            ?? "default"
+        let payload: [Any] = [feedKey, ["page": max(1, page)]]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let argsJson = String(data: data, encoding: .utf8) ?? "[]"
+        let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "feed", argsJson: argsJson)
+        guard (wrapper["ok"] as? Bool) == true else {
+            throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+        }
+        return Self.mapPluginComicItems(plugin: plugin, sourceId: source.id, category: category, value: wrapper["value"] as? [String: Any])
+    }
+
+    private func searchPluginComics(
+        pluginKey: String,
+        source: ComicSourceDefinition,
+        query: String,
+        page: Int
+    ) async throws -> [ComicItem] {
+        guard let plugin = PluginSourceBridge.findPlugin(pluginKey, in: AuroraCoreManager.shared.plugins) else {
+            throw ComicFetchError.notSupported("\(source.name) 插件未安装或已停用。")
+        }
+        let payload: [[String: Any]] = [[
+            "keyword": query.trimmingCharacters(in: .whitespacesAndNewlines),
+            "page": max(1, page),
+            "filters": [String: Any](),
+        ]]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let argsJson = String(data: data, encoding: .utf8) ?? "[]"
+        let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "search", argsJson: argsJson)
+        guard (wrapper["ok"] as? Bool) == true else {
+            throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+        }
+        return Self.mapPluginComicItems(plugin: plugin, sourceId: source.id, category: "搜索", value: wrapper["value"] as? [String: Any])
+    }
+
+    private func fetchPluginComicDetails(pluginKey: String, comic: ComicItem) async throws -> ComicItem {
+        guard let plugin = PluginSourceBridge.findPlugin(pluginKey, in: AuroraCoreManager.shared.plugins),
+              plugin.hasDetail else {
+            return comicWithChapters(comic, chapters: [ComicChapter(id: comic.id, title: "全图集 / 正片")])
+        }
+        let argsData = try JSONSerialization.data(withJSONObject: [comic.id])
+        let argsJson = String(data: argsData, encoding: .utf8) ?? "[]"
+        let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: plugin.key, method: "detail", argsJson: argsJson)
+        guard (wrapper["ok"] as? Bool) == true else {
+            throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+        }
+        let value = (wrapper["value"] as? [String: Any]) ?? [:]
+        var chapters: [ComicChapter] = []
+        if let rawChapters = value["chapters"] as? [[String: Any]], !rawChapters.isEmpty {
+            chapters = rawChapters.enumerated().compactMap { idx, row in
+                guard let chId = row["id"] as? String, !chId.isEmpty else { return nil }
+                let chTitle = (row["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "第 \(idx + 1) 话"
+                return ComicChapter(id: chId, title: chTitle)
+            }
+        }
+        if chapters.isEmpty {
+            let singleId = PluginSourceBridge.resolveSingleChapterId(
+                singleChapterId: value["singleChapterId"] as? String,
+                workId: comic.id
+            )
+            chapters = [ComicChapter(id: singleId, title: "全图集 / 正片")]
+        }
+        let updated = ComicItem(
+            id: comic.id,
+            sourceId: comic.sourceId,
+            title: ((value["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? comic.title,
+            author: ((value["author"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? comic.author,
+            coverUrl: ((value["cover"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? comic.coverUrl,
+            category: comic.category,
+            tags: (value["tags"] as? [String]).flatMap { $0.isEmpty ? nil : $0 } ?? comic.tags,
+            chapters: chapters,
+            latestChapterTitle: chapters.last?.title ?? comic.latestChapterTitle
+        )
+        return updated
+    }
+
+    private func fetchPluginChapterPages(pluginKey: String, comicId: String, chapterId: String) async throws -> [ComicPage] {
+        guard let plugin = PluginSourceBridge.findPlugin(pluginKey, in: AuroraCoreManager.shared.plugins) else {
+            throw ComicFetchError.notSupported("插件 \(pluginKey) 未安装或已停用。")
+        }
+        let defaultHeaders = PluginSourceBridge.parseImageHeaders(for: plugin)
+        let fallbackRef = defaultHeaders["Referer"] ?? (plugin.homepage.hasSuffix("/") ? plugin.homepage : plugin.homepage + "/")
+        let primaryId = PluginSourceBridge.resolveSingleChapterId(singleChapterId: chapterId, workId: comicId)
+
+        let firstResult = await invokePluginChapter(pluginKey: plugin.key, targetId: primaryId, defaultHeaders: defaultHeaders, fallbackRef: fallbackRef)
+        if case .success(let pages) = firstResult, !pages.isEmpty {
+            return pages
+        }
+        if primaryId != comicId {
+            let secondResult = await invokePluginChapter(pluginKey: plugin.key, targetId: comicId, defaultHeaders: defaultHeaders, fallbackRef: fallbackRef)
+            if case .success(let pages) = secondResult, !pages.isEmpty {
+                return pages
+            }
+        }
+        return try firstResult.get()
+    }
+
+    private func invokePluginChapter(
+        pluginKey: String,
+        targetId: String,
+        defaultHeaders: [String: String],
+        fallbackRef: String
+    ) async -> Result<[ComicPage], Error> {
+        do {
+            let argsData = try JSONSerialization.data(withJSONObject: [targetId])
+            let argsJson = String(data: argsData, encoding: .utf8) ?? "[]"
+            let wrapper = try await AuroraCoreManager.shared.browsePlugin(key: pluginKey, method: "chapter", argsJson: argsJson)
+            guard (wrapper["ok"] as? Bool) == true else {
+                return .failure(PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: pluginKey))
+            }
+            return .success(Self.parsePluginComicPages(rawValue: wrapper["value"], defaultHeaders: defaultHeaders, fallbackRef: fallbackRef))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    static func parsePluginComicPages(
+        rawValue: Any?,
+        defaultHeaders: [String: String],
+        fallbackRef: String
+    ) -> [ComicPage] {
+        let rows: [Any]
+        if let arr = rawValue as? [Any] {
+            rows = arr
+        } else if let obj = rawValue as? [String: Any] {
+            rows = (obj["pages"] as? [Any]) ?? (obj["images"] as? [Any]) ?? []
+        } else {
+            rows = []
+        }
+        return rows.compactMap { entry in
+            if let urlStr = entry as? String {
+                let clean = urlStr.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard clean.hasPrefix("https://") || clean.hasPrefix("http://") else { return nil }
+                return ComicPage(imageUrl: clean, referer: defaultHeaders["Referer"] ?? fallbackRef, headers: defaultHeaders)
+            }
+            if let dict = entry as? [String: Any] {
+                let rawUrl = ((dict["url"] as? String) ?? (dict["imageUrl"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard rawUrl.hasPrefix("https://") || rawUrl.hasPrefix("http://") else { return nil }
+                var merged = defaultHeaders
+                if let h = dict["headers"] as? [String: Any] {
+                    for (k, v) in h {
+                        if let s = v as? String, !k.isEmpty, !s.isEmpty { merged[k] = s }
+                    }
+                }
+                let ref = merged["Referer"] ?? merged["referer"] ?? fallbackRef
+                return ComicPage(imageUrl: rawUrl, referer: ref, headers: merged)
+            }
+            return nil
+        }
+    }
+
+    private static func mapPluginComicItems(
+        plugin: InstalledPluginInfo,
+        sourceId: String,
+        category: String,
+        value: [String: Any]?
+    ) -> [ComicItem] {
+        let rows = (value?["items"] as? [[String: Any]]) ?? []
+        return rows.compactMap { row in
+            guard let id = row["id"] as? String, !id.isEmpty else { return nil }
+            let authors = (row["authors"] as? [String]) ?? []
+            let author = ((row["author"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+                ?? (authors.isEmpty ? nil : authors.joined(separator: ", "))
+                ?? plugin.name
+            let pages = (row["pages"] as? Int).map { $0 > 0 ? "\($0)P" : "" } ?? ""
+            let subtitle = ((row["subtitle"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? pages
+            return ComicItem(
+                id: id,
+                sourceId: sourceId,
+                title: ((row["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? id,
+                author: author,
+                coverUrl: (row["cover"] as? String) ?? "",
+                category: category,
+                tags: (row["tags"] as? [String]) ?? [],
+                chapters: [],
+                latestChapterTitle: subtitle
+            )
         }
     }
 }

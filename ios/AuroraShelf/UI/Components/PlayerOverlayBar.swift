@@ -26,13 +26,17 @@ public struct PlayerOverlayBar<TrailingContent: View>: View {
         let topPadding = customTopPadding ?? (DeviceLayout.safeAreaTop + 6)
 
         ZStack(alignment: .top) {
-            // 极轻柔可读性暗角（避免厚重黑幕吞噬 Glass.clear 边缘折射高光）
+            // 高对比度可读性暗角渐变（确保纯白漫画页与深色视频上标题、副标题均清晰可读）
             LinearGradient(
-                colors: [Color.black.opacity(0.38), Color.black.opacity(0.14), Color.clear],
+                stops: [
+                    .init(color: Color.black.opacity(0.88), location: 0.0),
+                    .init(color: Color.black.opacity(0.72), location: 0.65),
+                    .init(color: Color.clear, location: 1.0),
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: max(topPadding + 52, 108))
+            .frame(height: max(topPadding + 92, 152))
             .allowsHitTesting(false)
 
             GlassEffectContainer(spacing: AuroraMetrics.spacingM) {
@@ -47,6 +51,7 @@ public struct PlayerOverlayBar<TrailingContent: View>: View {
                         AuroraHaptics.medium()
                         onDismiss()
                     }
+                    .background(Color.black.opacity(0.55), in: Circle())
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)

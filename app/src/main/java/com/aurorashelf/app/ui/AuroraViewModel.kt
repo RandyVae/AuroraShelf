@@ -118,6 +118,9 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
     private val _revealBlocked = MutableStateFlow(false)
     val revealBlocked: StateFlow<Boolean> = _revealBlocked.asStateFlow()
 
+    private val _searchDomainFilter = MutableStateFlow<com.aurorashelf.app.core.UnifiedSourceDomain?>(null)
+    val searchDomainFilter: StateFlow<com.aurorashelf.app.core.UnifiedSourceDomain?> = _searchDomainFilter.asStateFlow()
+
     private val _searchHistory = MutableStateFlow<List<String>>(emptyList())
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
 
@@ -402,11 +405,20 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
         }
         aggregateEngine.start(
             query = targetQuery,
+            domainFilter = _searchDomainFilter.value,
             excludedKeys = excludedSourceKeys.value,
             revealBlocked = _revealBlocked.value,
         )
         viewModelScope.launch(Dispatchers.IO) {
             _searchHistory.value = AuroraCoreManager.getSearchHistory("all", 15)
+        }
+    }
+
+    fun setSearchDomainFilter(domain: com.aurorashelf.app.core.UnifiedSourceDomain?) {
+        if (_searchDomainFilter.value == domain) return
+        _searchDomainFilter.value = domain
+        if (_uiState.value.query.isNotBlank() && _uiState.value.isRemoteSearch) {
+            search()
         }
     }
 

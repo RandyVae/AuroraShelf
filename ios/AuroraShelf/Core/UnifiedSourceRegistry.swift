@@ -101,13 +101,10 @@ public enum UnifiedSourceRegistry {
             )
         }
 
-        for plugin in AuroraCoreManager.shared.plugins where plugin.enabled && plugin.hasSearch && !plugin.metadataOnly && !plugin.reverseSearchOnly {
-            let domain: UnifiedSourceDomain
-            switch plugin.type {
-            case "comic": domain = .comic
-            case "video": domain = .video
-            default: domain = .plugin
-            }
+        for plugin in AuroraCoreManager.shared.plugins
+            where plugin.enabled && plugin.hasSearch && !plugin.metadataOnly && !plugin.reverseSearchOnly
+                && !PluginSourceBridge.deduplicatedComicPluginKeys.contains(plugin.key) {
+            let domain = PluginSourceBridge.pluginDomain(for: plugin)
             result.append(
                 UnifiedSourceDescriptor(
                     key: "plugin:\(plugin.key)",

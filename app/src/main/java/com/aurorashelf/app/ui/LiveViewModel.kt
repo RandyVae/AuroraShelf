@@ -151,7 +151,9 @@ class LiveViewModel(
         val job = viewModelScope.launch {
             var activeSourceId = sourceId
             val result = runCatching {
-                if (sourceId == LiveSourceCatalog.HORNYSTUDENTS.id) {
+                if (sourceId.startsWith("plugin:")) {
+                    loadPluginLivePage(sourceId, category, page)
+                } else if (sourceId == LiveSourceCatalog.HORNYSTUDENTS.id) {
                     hornyStudentsRepository.load(category, page)
                 } else {
                     try {
@@ -205,6 +207,55 @@ class LiveViewModel(
             }
         }
         if (replace) refreshJob = job else loadMoreJob = job
+    }
+
+    private fun loadPluginLivePage(sourceId: String, category: LiveCategory, page: Int): com.aurorashelf.app.model.LivePage {
+        val pluginKey = sourceId.removePrefix("plugin:")
+        val plugin = com.aurorashelf.app.core.PluginSourceBridge.findPlugin(pluginKey)
+            ?: throw IOException("直播插件未安装或已停用：$pluginKey")
+        val feedKey = when (category) {
+            LiveCategory.COUPLES -> "couples"
+            LiveCategory.WOMEN -> "female"
+            else -> "featured"
+        }
+        val args = org.json.JSONArray()
+            .put(feedKey)
+            .put(org.json.JSONObject().put("page", page.coerceAtLeast(1)))
+            .toString()
+        val wrapper = com.aurorashelf.app.core.AuroraCoreManager.browsePlugin(plugin.key, "feed", args).getOrThrow()
+        if (!wrapper.optBoolean("ok", false)) {
+            throw com.aurorashelf.app.core.PluginSourceBridge.parsePluginError(wrapper, plugin.key)
+        }
+        val value = wrapper.optJSONObject("value") ?: org.json.JSONObject()
+        val arr = value.optJSONArray("items") ?: org.json.JSONArray()
+        val items = buildList {
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                val id = row.optString("id").takeIf { it.isNotBlank() && it != "null" } ?: continue
+                val username = row.optString("author").takeIf { it.isNotBlank() && it != "null" } ?: id
+                val cover = row.optString("cover").takeIf { it != "null" }.orEmpty()
+                val rawUrl = row.optString("url").takeIf { it != "null" }
+                add(
+                    LiveItem(
+                        id = "plugin:${plugin.key}:$id",
+                        username = username,
+                        thumbnailUrl = cover,
+                        viewersCount = 0,
+                        countryCode = "",
+                        isHd = true,
+                        playerUrl = com.aurorashelf.app.core.PluginSourceBridge.encodePluginUrl(
+                            pluginKey = plugin.key,
+                            workId = id,
+                            rawUrl = rawUrl,
+                            homepage = plugin.homepage,
+                        ),
+                        hlsStreamUrl = null,
+                    ),
+                )
+            }
+        }
+        val total = if (value.optBoolean("hasNext", false)) page * 24 + 24 else (page - 1) * 24 + items.size
+        return com.aurorashelf.app.model.LivePage(items = items, totalCount = total)
     }
 
     private fun Throwable.userMessage(): String = when (this) {

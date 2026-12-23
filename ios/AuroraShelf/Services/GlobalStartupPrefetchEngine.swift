@@ -60,10 +60,10 @@ public final class GlobalStartupPrefetchEngine: ObservableObject {
             origins.append(root)
         }
 
-        for src in VideoSourceCatalog.allSources {
+        for src in VideoSourceCatalog.nativeSources {
             appendOrigin(src.baseUrl)
         }
-        for src in ComicSourceCatalog.allSources where src.id != "picacg" {
+        for src in ComicSourceCatalog.nativeSources where src.id != "picacg" {
             appendOrigin(src.baseUrl)
         }
         appendOrigin("https://stripchat.com/")
@@ -113,10 +113,10 @@ public final class GlobalStartupPrefetchEngine: ObservableObject {
     private func hydrateAllSourcesInBackground() async {
         let currentVideoID = VideoRepository.shared.currentSource.id
         var queue: [WarmWorkItem] = []
-        for src in VideoSourceCatalog.allSources where src.id != currentVideoID {
+        for src in VideoSourceCatalog.nativeSources where src.id != currentVideoID {
             queue.append(.video(src))
         }
-        for src in ComicSourceCatalog.allSources where src.id != "picacg" {
+        for src in ComicSourceCatalog.nativeSources where src.id != "picacg" {
             queue.append(.comic(src))
         }
         queue.append(.live)

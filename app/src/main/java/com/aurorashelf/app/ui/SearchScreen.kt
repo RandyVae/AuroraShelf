@@ -106,6 +106,9 @@ internal fun SearchScreen(
     onToggleExcludedSource: (String) -> Unit = {},
     onOpenWorkReference: (FfiWorkReference) -> Unit = {},
     onClearHistory: () -> Unit = {},
+    selectedDomainFilter: UnifiedSourceDomain? = null,
+    onDomainFilterChange: (UnifiedSourceDomain?) -> Unit = {},
+    onOpenSectionItem: (SiteSearchSectionState, VideoItem) -> Unit = { _, v -> onVideo(v) },
 ) {
     val haptic = LocalHapticFeedback.current
     val matches = remember(query, videos, filterLocally) {
@@ -199,6 +202,27 @@ internal fun SearchScreen(
                             isSearching = isSearching,
                             testTag = "search-input-field",
                         )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                        ) {
+                            listOf(
+                                null to "全部",
+                                UnifiedSourceDomain.VIDEO to "视频",
+                                UnifiedSourceDomain.COMIC to "漫画/图库",
+                                UnifiedSourceDomain.FORUM to "论坛资讯",
+                                UnifiedSourceDomain.PLUGIN to "扩展内容",
+                            ).forEach { (domain, label) ->
+                                AuroraFilterChip(
+                                    selected = selectedDomainFilter == domain,
+                                    onClick = { onDomainFilterChange(domain) },
+                                    label = label,
+                                )
+                            }
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -433,7 +457,7 @@ internal fun SearchScreen(
                         VideoListRow(
                             video = video,
                             isFavorite = video.id in favoriteIds,
-                            onClick = { onVideo(video) },
+                            onClick = { onOpenSectionItem(section, video) },
                             onFavorite = { onFavorite(video) },
                             modifier = Modifier.animateItem(),
                         )

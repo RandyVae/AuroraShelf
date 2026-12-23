@@ -13,6 +13,7 @@ public struct VideoSourceDefinition: Identifiable, Hashable, Sendable {
     public let baseUrl: String
     public let categories: [String]
     public let isDirectConnect: Bool
+    public let pluginKey: String?
 
     /// Stable source-owned IDs used by tests and future route migrations while the repository
     /// keeps its public category API source-compatible with existing saved state.
@@ -32,7 +33,8 @@ public struct VideoSourceDefinition: Identifiable, Hashable, Sendable {
         description: String,
         baseUrl: String,
         categories: [String],
-        isDirectConnect: Bool
+        isDirectConnect: Bool,
+        pluginKey: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -41,6 +43,7 @@ public struct VideoSourceDefinition: Identifiable, Hashable, Sendable {
         self.baseUrl = baseUrl
         self.categories = categories
         self.isDirectConnect = isDirectConnect
+        self.pluginKey = pluginKey
     }
 }
 
@@ -269,14 +272,36 @@ public enum VideoSourceCatalog {
         isDirectConnect: false
     )
     
-    // 全量 19 个视频源列表（与 Android 端 100% 对齐）
-    public static let allSources: [VideoSourceDefinition] = [
+    // 全量 19 个原生视频源列表（与 Android 端 100% 对齐）
+    public static let nativeSources: [VideoSourceDefinition] = [
         huavod, huangguo, porn91, dongman91,
         beeg, x134, fanvide, xvideos, missav, kissjav,
         po85, pornhub,
         tokyomotion, spankbang, xhamster,
         eporner, mrdouga, ohentai, xnxx
     ]
+
+    public static var pluginVideoSources: [VideoSourceDefinition] {
+        PluginSourceBridge.enabledVideoPlugins().map { plugin in
+            let feeds = PluginSourceBridge.parseFeeds(for: plugin)
+            let categories = feeds.isEmpty ? ["推荐"] : feeds.map(\.label)
+            return VideoSourceDefinition(
+                id: "plugin:\(plugin.key)",
+                name: plugin.name,
+                group: .overseas,
+                description: plugin.description.isEmpty ? "插件视频源 · AuroraCore" : plugin.description,
+                baseUrl: plugin.homepage,
+                categories: categories,
+                isDirectConnect: false,
+                pluginKey: plugin.key
+            )
+        }
+    }
+
+    // 合并原生 19 源与已启用的视频插件源（实时响应插件启停）
+    public static var allSources: [VideoSourceDefinition] {
+        nativeSources + pluginVideoSources
+    }
 
     /// Sources with a dedicated repository flow (including structured API adapters).
     public static let dedicatedAdapterSourceIDs: Set<String> = [
@@ -297,15 +322,17 @@ public enum VideoSourceCatalog {
     public static let searchableSourceIDs = supportedSourceIDs.subtracting([beeg.id])
 
     public static var supportedSources: [VideoSourceDefinition] {
-        allSources.filter { supportedSourceIDs.contains($0.id) }
+        allSources.filter { isSupported($0) }
     }
 
     public static var searchableSources: [VideoSourceDefinition] {
-        allSources.filter { searchableSourceIDs.contains($0.id) }
+        let native = nativeSources.filter { searchableSourceIDs.contains($0.id) }
+        let pluginKeys = Set(PluginSourceBridge.enabledVideoPlugins().filter(\.hasSearch).map { "plugin:\($0.key)" })
+        return native + pluginVideoSources.filter { pluginKeys.contains($0.id) }
     }
 
     public static func isSupported(_ source: VideoSourceDefinition) -> Bool {
-        supportedSourceIDs.contains(source.id)
+        source.pluginKey != nil || supportedSourceIDs.contains(source.id)
     }
 
     public static func categoryID(for source: VideoSourceDefinition, label: String) -> String {

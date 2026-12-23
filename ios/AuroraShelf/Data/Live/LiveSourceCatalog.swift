@@ -153,7 +153,9 @@ public final class LiveRepository: ObservableObject {
 
     public func loadNextPage() async {
         guard canLoadMore, !isLoading, !isLoadingNextPage else { return }
-        guard selectedSourceID == LiveSourceCatalog.allSourcesID || selectedSourceID == LiveSourceCatalog.stripchatID else {
+        guard selectedSourceID == LiveSourceCatalog.allSourcesID
+            || selectedSourceID == LiveSourceCatalog.stripchatID
+            || selectedSourceID.hasPrefix("plugin:") else {
             canLoadMore = false
             return
         }
@@ -169,7 +171,12 @@ public final class LiveRepository: ObservableObject {
         }
 
         do {
-            let nextItems = try await fetchRealStripchatFeed(gender: capturedGender, page: nextPage)
+            let nextItems: [LiveStreamItem]
+            if capturedSourceID.hasPrefix("plugin:") {
+                nextItems = try await Self.fetchPluginLiveFeed(sourceID: capturedSourceID, gender: capturedGender, page: nextPage)
+            } else {
+                nextItems = try await fetchRealStripchatFeed(gender: capturedGender, page: nextPage)
+            }
             guard !Task.isCancelled,
                   activeRequestID == capturedRequestID,
                   selectedSourceID == capturedSourceID,
@@ -307,13 +314,67 @@ public final class LiveRepository: ObservableObject {
         }
 
         do {
-            let loaded = selectedSourceID == LiveSourceCatalog.stripchatID
-                ? try await fetchRealStripchatFeed(gender: selectedGender, page: 1)
-                : try await fetchRealHornyStudentsFeed(gender: selectedGender)
+            let loaded: [LiveStreamItem]
+            if selectedSourceID.hasPrefix("plugin:") {
+                loaded = try await Self.fetchPluginLiveFeed(sourceID: selectedSourceID, gender: selectedGender, page: 1)
+            } else if selectedSourceID == LiveSourceCatalog.stripchatID {
+                loaded = try await fetchRealStripchatFeed(gender: selectedGender, page: 1)
+            } else {
+                loaded = try await fetchRealHornyStudentsFeed(gender: selectedGender)
+            }
             return .loaded(loaded, [])
         } catch {
             guard !Task.isCancelled else { return .failed("直播列表加载已取消。") }
             return .failed("\(LiveSourceCatalog.name(for: selectedSourceID))：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)")
+        }
+    }
+
+    private nonisolated static func fetchPluginLiveFeed(sourceID: String, gender: String, page: Int) async throws -> [LiveStreamItem] {
+        let pluginKey = String(sourceID.dropFirst("plugin:".count))
+        guard let plugin = PluginSourceBridge.findPlugin(pluginKey) else {
+            throw LiveFeedError.invalidURL
+        }
+        let feedKey: String
+        switch gender {
+        case "情侣互动": feedKey = "couples"
+        case "女性主播": feedKey = "female"
+        default: feedKey = "featured"
+        }
+        let payload: [Any] = [feedKey, ["page": max(1, page)]]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let argsJson = String(data: data, encoding: .utf8) ?? "[]"
+        let rawWrapper = try await AuroraCoreManager.shared.browsePluginRaw(key: plugin.key, method: "feed", argsJson: argsJson)
+        let wrapper = (rawWrapper.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+        guard (wrapper["ok"] as? Bool) == true else {
+            throw PluginSourceBridge.parsePluginError(wrapper: wrapper, pluginKey: plugin.key)
+        }
+        let rows = ((wrapper["value"] as? [String: Any])?["items"] as? [[String: Any]]) ?? []
+        return rows.compactMap { row in
+            guard let id = row["id"] as? String, !id.isEmpty else { return nil }
+            let username = ((row["author"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? id
+            let title = ((row["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? "\(username) 直播间"
+            let cover = (row["cover"] as? String) ?? ""
+            let roomUrl = PluginSourceBridge.encodePluginURL(
+                pluginKey: plugin.key,
+                workId: id,
+                rawUrl: row["url"] as? String,
+                homepage: plugin.homepage
+            )
+            let tags = (row["tags"] as? [String]).flatMap { $0.isEmpty ? nil : $0 } ?? ["LIVE"]
+            return LiveStreamItem(
+                id: "plugin:\(plugin.key):\(id)",
+                sourceID: sourceID,
+                username: username,
+                title: title,
+                roomUrl: roomUrl,
+                avatarUrl: cover,
+                snapshotUrl: cover,
+                viewCount: nil,
+                tags: tags,
+                gender: gender,
+                isPrivateShow: false,
+                hlsStreamUrl: nil
+            )
         }
     }
 
@@ -626,12 +687,22 @@ public enum LiveSourceCatalog {
     public static let allSourcesID = "all"
     public static let hornyStudentsID = "hornystudents"
     public static let stripchatID = "stripchat"
-    public static let allSources = [
+    public static let nativeSources = [
         LiveSourceDefinition(id: allSourcesID, name: "全部来源"),
         LiveSourceDefinition(id: hornyStudentsID, name: "HornyStudents"),
         LiveSourceDefinition(id: stripchatID, name: "Stripchat")
     ]
-    public static let validSourceIDs = Set(allSources.map(\.id))
+    public static var pluginLiveSources: [LiveSourceDefinition] {
+        PluginSourceBridge.enabledLivePlugins().map { plugin in
+            LiveSourceDefinition(id: "plugin:\(plugin.key)", name: plugin.name)
+        }
+    }
+    public static var allSources: [LiveSourceDefinition] {
+        nativeSources + pluginLiveSources
+    }
+    public static var validSourceIDs: Set<String> {
+        Set(allSources.map(\.id))
+    }
 
     public static func name(for id: String) -> String {
         if id == allSourcesID {

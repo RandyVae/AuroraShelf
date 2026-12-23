@@ -141,7 +141,7 @@ public struct PluginManagerView: View {
 
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 6) {
-                                    Text("\(originLabel(for: plugin.origin)) · \(plugin.type)")
+                                    Text("\(originLabel(for: plugin.origin)) · \(PluginSourceBridge.moduleBadgeLabel(for: plugin))")
                                         .font(.caption2.weight(.medium))
                                         .foregroundStyle(AuroraColor.textSecondary)
                                         .padding(.horizontal, 8)

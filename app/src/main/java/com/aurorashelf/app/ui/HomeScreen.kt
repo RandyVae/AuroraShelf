@@ -63,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -120,6 +121,12 @@ internal fun HomeScreen(
     val fontScale = LocalDensity.current.fontScale
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
+    var showPluginVerifySheet by remember(state.sourceUrl) { mutableStateOf(false) }
+    val activePlugins by com.aurorashelf.app.core.AuroraCoreManager.plugins.collectAsStateWithLifecycle()
+    val activePluginSource = remember(state.sourceUrl, activePlugins) {
+        val pluginKey = ContentSourceCatalog.find(state.sourceUrl)?.pluginKey ?: return@remember null
+        com.aurorashelf.app.core.PluginSourceBridge.findPlugin(pluginKey, activePlugins)
+    }
     val emptyHeaderSpacer = remember(headerHeightPx, density) {
         if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() + 12.dp } else 132.dp
     }
@@ -222,7 +229,21 @@ internal fun HomeScreen(
                     }
                     state.message?.let { message ->
                         item(key = "empty-message") {
-                            StatusBanner(message = message, onRefresh = onRefresh)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatusBanner(message = message, onRefresh = onRefresh)
+                                if (activePluginSource != null && com.aurorashelf.app.core.PluginSourceBridge.isConfirmationOrAuthError(message)) {
+                                    Button(
+                                        onClick = { showPluginVerifySheet = true },
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .padding(horizontal = 16.dp)
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp),
+                                    ) {
+                                        Text("完成 ${activePluginSource.name} 站点验证 / 登录")
+                                    }
+                                }
+                            }
                         }
                     }
                     if (state.isLoading) {
@@ -443,6 +464,20 @@ internal fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
+        if (showPluginVerifySheet && activePluginSource != null) {
+            com.aurorashelf.app.core.SiteSessionWebSheet(
+                sourceKey = activePluginSource.key,
+                sourceName = activePluginSource.name,
+                initialUrl = activePluginSource.homepage,
+                declaredDomains = activePluginSource.domains,
+                confirmationRuleJson = activePluginSource.confirmationRuleJson,
+                onDismiss = { showPluginVerifySheet = false },
+                onSessionSynced = {
+                    showPluginVerifySheet = false
+                    onRefresh()
+                },
+            )
         }
     }
 }

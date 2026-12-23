@@ -35,6 +35,9 @@ class VideoRepository {
         withContext(Dispatchers.IO) {
             require(SourceAddress.error(baseUrl) == null) { "站点地址无效" }
             require(page >= 1) { "页码必须从 1 开始" }
+            ContentSourceCatalog.find(baseUrl)?.pluginKey?.let { pluginKey ->
+                return@withContext PluginVideoAdapter.loadFeed(pluginKey, category.id, page)
+            }
             val legacyCategory = category.legacy ?: FeedCategory.RECENT
             if (ContentSourceCatalog.isBeeg(baseUrl)) {
                 return@withContext loadBeegFeed(category, page)
@@ -161,6 +164,9 @@ class VideoRepository {
         withContext(Dispatchers.IO) {
             require(query.isNotBlank()) { "请输入搜索内容" }
             require(page >= 1) { "页码必须从 1 开始" }
+            ContentSourceCatalog.find(baseUrl)?.pluginKey?.let { pluginKey ->
+                return@withContext PluginVideoAdapter.search(pluginKey, query, page)
+            }
             if (ContentSourceCatalog.isHuavod(baseUrl)) {
                 return@withContext searchHuavod(baseUrl, query.trim(), page)
             }

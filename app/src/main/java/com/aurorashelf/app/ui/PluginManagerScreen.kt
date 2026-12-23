@@ -669,7 +669,7 @@ private fun InstalledPluginCard(
                     shape = CircleShape,
                 ) {
                     Text(
-                        text = "$originLabel · ${plugin.type}",
+                        text = "$originLabel · ${com.aurorashelf.app.core.PluginSourceBridge.moduleBadgeLabel(plugin)}",
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )

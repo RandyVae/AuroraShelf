@@ -26,6 +26,7 @@ data class ComicPage(
     val referer: String,
     val resolutionUrl: String? = null,
     val verticalSegments: Int = 0,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 data class ComicCategory(

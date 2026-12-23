@@ -598,7 +598,7 @@
 "plugins.cap_search" = "横断検索";
 "plugins.cap_subscriptions" = "購読対応";
 
-"plaza.title" = "Discovery Plaza";
+"plaza.title" = "拡張コンテンツ";
 "plaza.switch_source" = "Switch Source";
 "sub.title" = "Subscriptions";
 "sub.add" = "Add";

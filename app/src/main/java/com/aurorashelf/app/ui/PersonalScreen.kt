@@ -466,9 +466,9 @@ private fun PersonalOverview(
                 HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsNavigationRow(
                     icon = { Icon(Icons.Default.Explore, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                    title = "全品类发现广场",
-                    supporting = "视频 · 图库 · 资讯 · 音声 · 小说 · 游戏",
-                    value = "${installedPlugins.count { !it.metadataOnly && !it.reverseSearchOnly }} 源",
+                    title = "扩展内容",
+                    supporting = "小说 · 音声 · AI 酒馆 · 游戏",
+                    value = "${com.aurorashelf.app.core.PluginSourceBridge.enabledExtensionPlugins(installedPlugins).size} 源",
                     onClick = onDiscoveryPlaza,
                     modifier = Modifier.testTag("personal-discovery-plaza-entry"),
                 )
@@ -948,9 +948,9 @@ private fun SettingsOverview(
                 HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsNavigationRow(
                     icon = { Icon(Icons.Default.Explore, contentDescription = null) },
-                    title = "全品类发现广场",
-                    supporting = "视频 · 短视频 · 图库 · 资讯 · 音声 · 小说 · 游戏",
-                    value = "${installedPlugins.count { !it.metadataOnly && !it.reverseSearchOnly }} 源",
+                    title = "扩展内容",
+                    supporting = "小说 · 音声 · AI 酒馆 · 游戏",
+                    value = "${com.aurorashelf.app.core.PluginSourceBridge.enabledExtensionPlugins(installedPlugins).size} 源",
                     onClick = onDiscoveryPlaza,
                     modifier = Modifier.testTag("settings-discovery-plaza"),
                 )
@@ -1424,7 +1424,8 @@ private fun VideoSourcesPage(
     showBackButton: Boolean = true,
 ) {
     var filter by rememberSaveable { mutableStateOf("") }
-    val filteredSources = remember(filter) {
+    val installedPlugins by AuroraCoreManager.plugins.collectAsStateWithLifecycle()
+    val filteredSources = remember(filter, installedPlugins) {
         ContentSourceCatalog.sources.filter {
             filter.isBlank() || it.name.contains(filter, ignoreCase = true) ||
                 it.description.contains(filter, ignoreCase = true)
