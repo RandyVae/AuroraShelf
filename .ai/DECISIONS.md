@@ -1,5 +1,16 @@
 # Existing Architectural Decisions
 
+## `AuroraCore` Rust 2021 `if let` Lock Lifetime Fix, Dedicated iOS FFI Browse Queue & Full-Channel v2.22.3 Release
+
+Date: 2026-12-26
+
+Status: Implemented, verified (Rust 38/38, Android 334/0/0/11 + lint + 16 KB align + V2/V3 signed R8 APK + live probes 19/19 video / 10/10 non-auth comic / 2/2 live / forum, iOS `LiveVideoSourceAuditTests` 4/4 + `ComicRepositoryTests` 20/21 + `LiveSourceAdapterTests` 3/3 + `ForumRepositoryTests` 20/20, temp iPad `SwipeBackTests` rotation PASS, serial Release QA 31 screenshots Visual QA `VERDICT: PASS`), and shipped across dual-active plugin hosts (`plugins-sources` `c6e6a87`, `plugins-metadata` `bd5347d`, `bananarey.us/plugins/`), Web OTA, TestFlight Build 290, Git `64f0a10` / tag `v2.22.3`, and GitHub Release.
+
+Decisions:
+1. **Drop `MutexGuard` Before Entering `else` in Rust 2021 (`core/aurora-ffi/src/lib.rs`)**: Rust 2021 keeps temporaries in `if let` scrutinees alive through the entire `if let ... else` expression. Reading `plugin_meta_cache.lock()...` directly inside `if let` caused a deterministic self-deadlock on the first cache miss when the `else` branch re-locked `plugin_meta_cache` to insert. Extract `let cached_meta = ... .cloned();` in a prior statement and lock it down with offline regression test `browse_plugin_cache_miss_and_hit_do_not_deadlock`.
+2. **Isolate Synchronous FFI Network Calls from Swift Cooperative Pool (`AuroraCoreManager.swift`)**: Dispatch `engine.browsePlugin(...)` onto a dedicated concurrent `DispatchQueue` (`com.aurorashelf.aurora-core.browse`) via `withCheckedThrowingContinuation` instead of `Task.detached`, preventing synchronous Rust network waits from starving Swift's fixed-size cooperative thread pool.
+3. **Honest Split Forum Live Audit (`ForumRepositoryTests.swift` / `ComicRepositoryTests.swift`)**: Probe `ForumSourceCatalog.nativeBoards` via direct PHP endpoints and `ForumSourceCatalog.pluginBoards` via `ForumRepository.fetchRealForumPosts` + `loadDetail` + `CoverImageLoader` (verifying `cg51_article` and `heiliao_article` AES cover decryption live). Log honest skips for auth/creator-ID gated plugins (`reddit_media`, `fanbox_creator`).
+
 ## Settings-Only Source Pickers, X/Telegram/Reddit Plugin Repairs & Localized Auth CTA Matching (v2.22.2 Build 289)
 
 Date: 2026-12-23

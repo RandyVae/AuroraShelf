@@ -1,4 +1,26 @@
-## 最新交接：2026-12-26 — 全源代码级连通性修复与极速加载优化（零虚拟机、未发版）· v2.22.2 (Build 289)
+## 最新交接：2026-12-26 — `AuroraCore` 自死锁根治、三端 Release 验收与全通道上线 · v2.22.3 (Build 290)
+
+### 本次完成
+1. **关键缺陷捕获与修复（真实 iOS 模拟器实源验收中发现）**：
+   - 修复 `core/aurora-ffi/src/lib.rs:519` Rust 2021 `if let Some(hit) = self.plugin_meta_cache.lock()...` 临时 `MutexGuard` 生命周期延伸导致的首次缓存未命中 100% 自死锁（影响双端所有插件）；新增回归测试 `browse_plugin_cache_miss_and_hit_do_not_deadlock`；`cargo test --workspace` **`38/38` 通过**；重建 Android `.so`（`arm64-v8a` `7.27 MiB`、`['0x4000']`、`armeabi-v7a` `4.79 MiB`）与 `AuroraCore.xcframework`（`123.10`/`123.16 MiB`）。
+   - 修复 `ios/AuroraShelf/Core/AuroraCoreManager.swift`：`browsePluginRaw` 改派发至独立并发 `DispatchQueue`（`com.aurorashelf.aurora-core.browse`），避免阻塞 Swift 协作线程池。
+   - 修正 `ios/AuroraShelfTests/ForumRepositoryTests.swift`（拆分原生版块与插件版块并诚实略过 `reddit_media` 匿名登录门禁）与 `ComicRepositoryTests.swift`（诚实略过 `plugin:fanbox_creator` 创作者 ID/登录门禁）。
+2. **三端串行 Release 全规模验收与独立视觉 QA**：
+   - `iPhone 18 Pro`：`LiveSourceAdapterTests` `3/3`、`LiveVideoSourceAuditTests` `4/4`（19/19 原生视频 AVPlayer 首帧 + 7 非门禁视频插件，`huavod` `resolveMs=0 readyMs=1438ms`、`beeg` `100ms`）、`ComicRepositoryTests` `20/21` 解码、`ForumRepositoryTests` `20/20`（7 原生 + 4 插件含 `cg51_article`/`heiliao_article` AES 封面实机解密）+ 13 张 Release 截图，已关机。
+   - 临时 `QA-iPad-v2223`（`iPad Pro 13-inch M5 16GB`）：`SwipeBackTests` 竖横屏单播放器旋转 `2.081s` PASS + 5 张 Release 截图，已关机删除。
+   - Android `netgrey_phone`（R8 Release `Netgrey.apk` `150M`）：`testDebugUnitTest` `334/0/0/11`、`lintDebug`/`lintVitalRelease`/`zipalign 16KB`/V2+V3 签名通过、`FullSystemSourceProbeTest` + `ForumSourcesTest` 19/19 视频 `[PASS]`+`[GROW]`、10/10 免登漫画、2/2 直播通过；13 张 Release 截图、`0` 崩溃、`AuroraPerf`（`video_swr_init ms=1`、`video_net_load 91动漫 875ms`、`comic_net_load jm 457ms / 80 部`、`tracked=47 openCircuits=0`），已关机。
+   - 独立只读 `research` 子代理审查 31 张截图：**`VERDICT: PASS`**（0 Blocker）。
+3. **全通道发布与收尾**：
+   - 双活插件：`plugins-sources`（`c6e6a87`）、`plugins-metadata`（`bd5347d`）与 `bananarey.us/plugins/` 原子同步，三端 SHA-256 一致（`sources/index.json`: `418b0dc6a3cd`、`metadata/index.json`: `95ef7870da22`）。
+   - Web OTA：`https://bananarey.us/app/`（`HTTP 200`、`2.22.3`/`Build 290`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G`/`49%`）。
+   - TestFlight：Build `290`（`Upload succeeded.`）。
+   - Git / Release：`main` @ `64f0a10`、tag `v2.22.3`、GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.3`（港式繁体说明 + `Netgrey.apk` 157,012,312 B / `Netgrey.ipa` 144,841,381 B）。
+   - `./scripts/cleanup_dev_disk.sh` 完成：0 台虚拟机运行、`iPhone 18 Pro` 瘦身重置、根分区可用 `97 GiB`。
+4. **已知非阻塞细项与截屏缺口（供后续打磨）**：
+   - 视觉 QA 备注（0 Blocker）：iPhone `Build 290` 行位于 `12b` 视口下方（iPad `04`/`05` 已完整呈现 `2.22.3 (Build 290)`）；Android `04_comic_reader.png` 实为漫画详情页、`11_game_play.png` 与 `10_game_lobby.png` 画面一致（暗色标题屏，含 `Version 2.22.3`）、`12_settings_v2223.png` 底部 `About & Open Source` 贴近手势条且 `Build 290` 行不在截屏内；`Simulator.app` AppleScript `-1728`，iPad 横屏通过 `SwipeBackTests` 程序化验证；插件中心与游戏标题屏存在少量中英混排与浅粉按钮对比度偏软项。
+   - 存量未改动项：`TelemetryManager.swift:491` `appStoreReceiptURL` 弃用警告；PocketBase SMTP 待 Randy 提供真实凭据；上游门禁（CF/403/登录/18+ 确认）如实提示不绕过。
+
+## 历史交接：2026-12-26 — 全源代码级连通性修复与极速加载优化（零虚拟机、未发版）· v2.22.2 (Build 289)
 
 ### 本次完成
 1. **10 个 JS 插件与 `aurora_runtime.js` 修复（`52/52` 校验通过，三端目录一致）**：

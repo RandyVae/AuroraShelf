@@ -1,6 +1,24 @@
 # Project State
 
-## 最新工作状态（2026年12月23日 · 漫画/直播/论坛源切换收口至设置＋三大论坛插件修复与双活同步＋鉴权按钮与排版修复＋全通道上线 · v2.22.2 Build 289）
+## 最新工作状态（2026年12月26日 · `AuroraCore` 自死锁根治＋全源极速优化与插件修复＋三端 Release 验收＋全渠道上线 · v2.22.3 Build 290）
+
+- **版本号全链路同步至 `v2.22.3 (Build 290)`**：`./scripts/publish_ota.sh --check-versions` PASS。
+- **关键并发死锁与线程饥饿修复（commit `64f0a10`）**：
+  - **Rust `AuroraCore` 首次缓存未命中自死锁**：`core/aurora-ffi/src/lib.rs:519` 的 `if let Some(hit) = self.plugin_meta_cache.lock()...` 在 Rust 2021 下使临时 `MutexGuard` 存活至 `else` 结束，导致双端任意插件首次调用 `browse_plugin` 必自死锁。拆分为独立语句释放锁后，新增离线回归单测 `browse_plugin_cache_miss_and_hit_do_not_deadlock`；Rust 工作区 **`38/38` 通过**，重建 Android `arm64-v8a`（`7.27 MiB`，16 KB ELF `['0x4000']`）、`armeabi-v7a`（`4.79 MiB`）与 `ios/Frameworks/AuroraCore.xcframework`（`123.10`/`123.16 MiB`）。
+  - **iOS 协作线程池隔离**：`ios/AuroraShelf/Core/AuroraCoreManager.swift` 新增独立并发 `DispatchQueue`（`com.aurorashelf.aurora-core.browse`），避免阻塞式 `browsePluginRaw` FFI 调用占满 Swift 协作线程池。
+- **插件修复、双端性能与测试修正**：
+  - 同步 `plugins-sources`（`c6e6a87`，10 文件：`cg51_article`、`cosplaytele_com`、`danbooru_donmai`、`ehentai_org`、`heiliao_article`、`hitomi_la`、`index.json`、`nhentai`、`rou_video`、`wnacg`）与 `plugins-metadata`（`bd5347d`，2 文件：`fanza_rank`、`index.json`）至 GitHub 孤儿分支与 `bananarey.us/plugins/`，三端 SHA-256 完全一致（`sources/index.json`: `418b0dc6a3cd`、`metadata/index.json`: `95ef7870da22`）。
+  - 双端通用魔数 AES-128-CBC 自动解密、`AuroraTransport` 共享多线程 `io_runtime` / `h2_pool` / L1 GET 微缓存 / Single-Flight、双端 `PluginSourceBridge` O(1) `SnapshotIndex` 与 `SourceSnapshotStore` 异步落盘（L1 `1.82 µs/次`）。
+  - 修正 `ios/AuroraShelfTests/ForumRepositoryTests.swift`（拆分原生版块与插件版块校验并诚实略过 `reddit_media` 需登录门禁）与 `ComicRepositoryTests.swift`（诚实略过 `plugin:fanbox_creator` 创作者 ID/登录门禁）。
+- **验证与全通道发布**：
+  - **iOS（`iPhone 18 Pro`）**：`LiveVideoSourceAuditTests` `4/4`（19/19 原生视频源首帧解码、7 非门禁视频插件通过、4 门禁诚实标记）；`ComicRepositoryTests` `20/21` 解码通过；`LiveSourceAdapterTests` `3/3` 通过；`ForumRepositoryTests` `20/20` 通过（7 原生 + 4 插件含 `51吃瓜`/`黑料` AES 封面实机解密）；13 张 Release 截图。
+  - **iPad（临时 `QA-iPad-v2223`，已销毁）**：`SwipeBackTests` 竖横屏单播放器旋转 `2.081s` PASS；5 张 Release 截图。
+  - **Android（R8 Release `Netgrey.apk` `150M`）**：`testDebugUnitTest` `TOTAL=334 FAIL=0 ERR=0 SKIP=11`；`lintDebug`/`lintVitalRelease`/`zipalign -c -P 16 4`/V2+V3 签名通过；`FullSystemSourceProbeTest` + `ForumSourcesTest` 19/19 视频 `[PASS]`+`[GROW]`、10/10 免登漫画、2/2 直播通过；`netgrey_phone` 13 张 Release 截图、`0` 崩溃、`AuroraPerf`（`video_swr_init ms=1`、`video_net_load 91动漫 875ms`、`comic_net_load jm 457ms / 80 部`、`tracked=47 openCircuits=0`）。
+  - **独立视觉 QA**：31 张三端截图评审 **`VERDICT: PASS`**（0 Blocker；记录若干非阻塞细项与截屏覆盖缺口）。
+  - **全渠道上线**：Web OTA `https://bananarey.us/app/`（`HTTP 200`、`2.22.3`/`Build 290`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G` / `49%`）、TestFlight Build `290`（`Upload succeeded.`）、Git `64f0a10` / tag `v2.22.3` / GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.3`（港式繁体说明，`Netgrey.apk` 157,012,312 B、`Netgrey.ipa` 144,841,381 B）。
+  - **清理收尾**：`cleanup_dev_disk.sh` 执行完成，0 台虚拟机在线，`iPhone 18 Pro` 已瘦身重置，本机根分区可用 `97 GiB`。
+
+## 历史工作状态（2026年12月23日 · 漫画/直播/论坛源切换收口至设置＋三大论坛插件修复与双活同步＋鉴权按钮与排版修复＋全通道上线 · v2.22.2 Build 289）
 
 - **版本号全链路同步至 `v2.22.2 (Build 289)`**：`./scripts/publish_ota.sh --check-versions` PASS。
 - **核心改动（commit `be83d1b`，`plugins-sources` `f22f359`）**：

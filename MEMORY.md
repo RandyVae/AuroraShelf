@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.22.2 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.22.3 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,28 +23,30 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `9e163a3`（2026-12-23），未提交 48 个文件
+- Git：`main` @ `64f0a10`（2026-12-26），未提交 4 个文件
 - 权威记忆文件：
-  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-23（2 天前）
+  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-26（今天）
   - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-26（今天）
   - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（36 天前）
-  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-23（2 天前）
+  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-26（今天）
   - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（62 天前）
-  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-23（2 天前）
+  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-26（今天）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-26 14:50 by `sync.py`
+- 最后同步：2026-12-26 16:04 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-26 · Build 289 / v2.22.2 · 代码级全源修复与极速优化已完成，待虚拟机验收与发版）：严格按用户要求「先不要进入虚拟机层面」完成代码级全源排查、修复与跨层性能优化（未递增版本、未推送 Git/OTA/TestFlight）。核心完成：(1) 修复 `aurora_runtime.js` + 10 个插件（`nhentai` v1.1.0 API v2、`wnacg` v1.2.0、`hitomi_la` v1.1.0 Nozomi/WebP、`danbooru_donmai` v1.1.0、`heiliao_article` v1.1.0、`cg51_article` v1.0.2、`cosplaytele_com` v1.1.0、`ehentai_org` v1.1.0、`rou_video` v1.0.2、`fanza_rank` v1.1.0）及 `tools/plugin-runner/run.mjs`（恢复 `metadata-anilist`），`52/52` 校验通过且三端 `5/5` 目录一致；(2) 双端改为基于魔数字节的通用 AES-128-CBC 自动解密并修复 `danbooru_donmai` `Referer` 注入与 `HeaderedRemoteImage` 缓存；(3) Rust `AuroraCore`（`37/37` 测试、**0 警告**、16 KB ELF 对齐）新增共享 Tokio `io_runtime`、`h2_pool` 多路复用、L1 GET 微缓存/Single-Flight、`plugin_meta_cache` 与只读 `browse_cache`；(4) 双端 `PluginSourceBridge` O(1) `SnapshotIndex`、`SourceSnapshotStore` 异步落盘（L1 实测 **`1.82 µs/次`**）、移除 `AppPreferences` 双写、补齐冷启动 `plugin:*` 异步恢复、华视 12 卡并发预签发、`ForumPostCache` 解析态缓存、`ComicRepository` 详情/章节 TTL 缓存、统一连接池复用并清理 `.DS_Store`/`__pycache__`。验证：Android `FullSystemSourceProbeTest` `19/19` 视频 `[PASS]` + `[GROW]`、`10/11` 漫画、`2/2` 直播、`testDebugUnitTest` `334` 跑 `0` 失败、`lintDebug`/R8 `assembleRelease`（`150M`）通过；iOS Release 与模拟器 `build-for-testing` 通过（我方改动文件 0 警告）；0 台虚拟机运行。
-- 进行中：无（等待用户授权进入双端模拟器全规模验收与发布流程）。
-- 下一步：用户确认后按规则 2.8/2.9 串行执行双端 Release 模拟器全规模实测，随后递增版本号并同步上线 OTA、TestFlight、Git 与 GitHub Release（另需同步双活插件仓库至 `plugins-sources` / `bananarey.us/plugins/`）；可选修复 `TelemetryManager.swift:491` `appStoreReceiptURL` 弃用警告；PocketBase SMTP 待 Randy 提供真实凭据。
+- 当前阶段（2026-12-26 · Build 290 / v2.22.3 · 全通道发布已完成）：在真实 iOS 模拟器验收中捕获并根治 `core/aurora-ffi/src/lib.rs:519` Rust 2021 `if let` 临时 `MutexGuard` 自死锁（新增回归测试 `browse_plugin_cache_miss_and_hit_do_not_deadlock`，Rust 工作区 `38/38` 通过，重建 Android `.so` 16 KB 对齐 `['0x4000']` 与 iOS `AuroraCore.xcframework`）及 `AuroraCoreManager.swift` 阻塞 FFI 占用 Swift 协作线程池问题（改派发独立并发 `DispatchQueue`）；拆分修复 `ForumRepositoryTests.swift`（`20/20`）与 `ComicRepositoryTests.swift` 诚实略过 `fanbox_creator`/`reddit_media`。三端串行 Release 实源验收通过（iPhone 18 Pro：19/19 原生视频+7 插件、20/21 漫画、3/3 直播、7 原生+4 插件论坛含 `51吃瓜`/`黑料` AES 封面实机解密；临时 iPad Pro 13-inch M5 旋转测试 `2.081s` PASS 后已销毁；Android R8 Release `334/0/0/11`、19/19 视频 `[PASS]`+`[GROW]`、10/10 免登漫画、2/2 直播、`0` 崩溃、`video_swr_init ms=1`、`comic_net_load jm 457ms / 80 部`、`tracked=47 openCircuits=0`），独立视觉 QA 子代理评审 31 张截图 **`VERDICT: PASS`**（0 Blocker）。已全通道上线：双活插件 `plugins-sources`（`c6e6a87`）/`plugins-metadata`（`bd5347d`）+ `bananarey.us/plugins/` 三端 SHA-256 一致、Web OTA `https://bananarey.us/app/`（`HTTP 200`、远端 `/` 剩 `7.5G`）、TestFlight Build `290`（`Upload succeeded.`）、Git `64f0a10` / tag `v2.22.3` / GitHub Release（`Netgrey.apk` 157,012,312 B / `Netgrey.ipa` 144,841,381 B）。`cleanup_dev_disk.sh` 收尾完毕：0 台虚拟机在线、可用 `97 GiB`。
+- 进行中：无。
+- 下一步：可选处理视觉 QA 备注的非阻塞细节（Android 设置页底部手势条间距与中英混排、iPhone 插件中心浅粉按钮对比度、补拍 Android 真实漫画阅读页/游戏内层及 `Build 290` 行）及 `TelemetryManager.swift:491` 弃用警告；PocketBase SMTP 待 Randy 提供真实凭据。
 - 阻塞：无（如实披露上游限制：CF 挑战、403、登录/配置门禁、`metadata-fanza`/`javbus` 18+ 确认、`metadata-vndb` 宿主机网络不可达、华视服务端 Redis `ad_duration_ms≈22s`；绝不绕过验证码或防爬门禁）。
 - 最近一次更新：2026-12-26 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-26（Antigravity）：发布 `v2.22.3 (Build 290)` 并根治 `AuroraCore` 关键并发死锁（教训：`core/aurora-ffi/src/lib.rs:519` 在 Rust 2021 的 `if let Some(hit) = self.plugin_meta_cache.lock()...` 中临时 `MutexGuard` 存活至 `else` 结束，导致双端任意插件首次未命中缓存必自死锁，宿主机单测未覆盖直到真实 iOS 模拟器验收才捕获）。通过先提取 `cached_meta` 释放锁并新增 `browse_plugin_cache_miss_and_hit_do_not_deadlock` 回归单测（`38/38` 通过），同时在 `AuroraCoreManager.swift` 用独立并发 `DispatchQueue` 隔离阻塞 FFI `browsePluginRaw`，拆分修复 `ForumRepositoryTests.swift`（`20/20`）并全量完成 iPhone/iPad/Android 串行 Release 验收、Visual QA（31 张 `VERDICT: PASS`）、双活插件同步、Web OTA、TestFlight Build `290`、Git `64f0a10` / tag `v2.22.3` 与 GitHub Release。
 
 - 2026-12-26（Antigravity）：完成全源（视频/漫画/图片/论坛/直播/插件）代码级连通性修复与极限性能优化（零虚拟机验证，版本暂留 `v2.22.2 Build 289` 待后续模拟器全规模验收后发版）：(1) 根治 10 个 JS 插件与 `aurora_runtime.js` + `run.mjs`（修复 `nhentai` v2、`wnacg` 移动 DOM/转义、`hitomi_la` 二进制 Nozomi/WebP、`danbooru_donmai` 无 `Referer` 头、`cg51`/`heiliao` 懒加载与 AES 封面、`cosplaytele`、`ehentai_org`、`rou_video` webview、`fanza_rank` 诚实 `CONFIRM_REQUIRED` 与 `anilist_rank` 冒烟误报）；(2) 双端改为基于魔数字节检测的通用 AES-128-CBC 解密（涵盖轮换域名如 `pic.ksfwni.cn`/`pic.biacea.cn`）；(3) Rust `AuroraCore` 新增共享 `io_runtime`、`h2_pool` 连接复用、有界 L1 GET 微缓存 + Single-Flight、`plugin_meta_cache` 与只读 `browse_cache`（零警告通过 `37/37` 并重建双端产物）；(4) 双端 `PluginSourceBridge` O(1) `SnapshotIndex`、`SourceSnapshotStore` 异步落盘（L1 `1.82 µs/次`）、消除 `AppPreferences` 双写、补齐冷启动 `plugin:*` 恢复与全局连接池复用。
 
