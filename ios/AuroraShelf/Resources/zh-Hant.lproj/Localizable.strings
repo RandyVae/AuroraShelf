@@ -636,3 +636,17 @@
 "settings.forum_source_header" = "論壇來源 · %d 個已配置適配";
 "forum.select_source" = "選擇論壇源";
 "settings.live_source_header" = "直播來源 · %d 個已配置適配";
+
+"cmd.forward_10s" = "快進 10 秒";
+"cmd.mute" = "靜音 / 取消靜音";
+"cmd.next_episode" = "下一集";
+"cmd.pip" = "畫中畫";
+"cmd.rewind_10s" = "快退 10 秒";
+"player.forward_5s" = "快進 5 秒";
+"player.previous_episode" = "上一集";
+"player.reconnecting" = "正在重連續播…";
+"player.rewind_5s" = "快退 5 秒";
+"player.speed_down" = "降低倍速";
+"player.speed_up" = "提高倍速";
+"reader.next_page" = "下一頁";
+"reader.prev_page" = "上一頁";

@@ -119,7 +119,7 @@ internal object ForumPostCache {
         }
         try {
             val started = System.currentTimeMillis()
-            val document = ForumHttp.fetchDocument(url, mobileLayout = true)
+            val document = ForumHttp.fetchDocument(url, mobileLayout = false)
             val html = document.outerHtml()
             put(url, html)
             Log.i(TAG, "prefetch ms=${System.currentTimeMillis() - started} bytes=${html.length}")

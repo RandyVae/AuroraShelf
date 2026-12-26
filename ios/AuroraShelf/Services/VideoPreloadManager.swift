@@ -33,7 +33,8 @@ public final class VideoPreloadManager: ObservableObject {
     private var batchWarmTask: Task<Void, Never>?
     private var huavodTokenWarmTask: Task<Void, Never>?
     private var visibleDebounceTask: Task<Void, Never>?
-    private let defaultTTL: TimeInterval = 7200 // 2小时有效期
+    private let defaultTTL: TimeInterval = 900 // 默认 15 分钟有效期（避免长时暂停命中失效 CDN 链接）
+    private let signedURLTTL: TimeInterval = 300 // 含动态签名参数的播放地址短 TTL（5 分钟）
     private let pennyTokenTTL: TimeInterval = 90 // 华视一次性 /link/penny- 直链短 TTL（90秒）
     private let huavodTokenTTL: TimeInterval = 150 // /Player/next 一次性 mt 令牌 TTL（150秒）
 
@@ -41,10 +42,22 @@ public final class VideoPreloadManager: ObservableObject {
         isPlaybackActive = active
     }
 
-    private func effectiveTTL(for result: PlaybackSourceResult, requestedTTL: TimeInterval?) -> TimeInterval {
+    public static func isSignedEphemeralURL(_ url: URL) -> Bool {
+        let lower = url.absoluteString.lowercased()
+        if lower.contains("/link/penny-") { return true }
+        guard let query = url.query?.lowercased(), !query.isEmpty else { return false }
+        let markers = ["token=", "sig=", "sign=", "expires=", "validto=", "hash=", "key=", "st=", "e=", "pkey=", "md5="]
+        return markers.contains { query.contains($0) || query.contains("&\($0)") }
+    }
+
+    public func effectiveTTL(for result: PlaybackSourceResult, requestedTTL: TimeInterval?) -> TimeInterval {
         if let requestedTTL { return requestedTTL }
-        if result.url.absoluteString.lowercased().contains("/link/penny-") {
+        let lower = result.url.absoluteString.lowercased()
+        if lower.contains("/link/penny-") {
             return pennyTokenTTL
+        }
+        if Self.isSignedEphemeralURL(result.url) {
+            return signedURLTTL
         }
         return defaultTTL
     }
@@ -160,15 +173,19 @@ public final class VideoPreloadManager: ObservableObject {
         }
     }
 
-    /// 清除旧缓存并以指定备用线路重新解析（用于 428/2004/TLS/TS 播放失败自愈）
+    /// 清除旧缓存并以指定备用线路重新解析（用于 428/2004/TLS/TS/断线重连续播自愈）
     public func resolveFresh(video: VideoItem, alternateLineIndex: Int = 0) async throws -> PlaybackSourceResult {
         if !video.playbackUrl.isEmpty {
+            if let old = cachedResult(for: video.playbackUrl) {
+                HLSLoopbackRelayServer.shared.clearPrebuffer(for: old.url)
+            }
             invalidateCache(for: video.playbackUrl)
         }
         let resolved = try await VideoRepository.shared.executeStreamResolution(
             video: video,
             alternateLineIndex: alternateLineIndex
         )
+        HLSLoopbackRelayServer.shared.clearPrebuffer(for: resolved.url)
         if !video.playbackUrl.isEmpty, alternateLineIndex == 0 {
             cache(result: resolved, for: video.playbackUrl)
         }

@@ -208,6 +208,9 @@ internal fun NativeSitePlayer(
     var shouldResume by rememberSaveable(pageUrl) { mutableStateOf(true) }
     var attempt by remember(pageUrl) { mutableIntStateOf(0) }
     var recoveryStage by remember(pageUrl) { mutableIntStateOf(0) }
+    val recoveryController = remember(pageUrl) { PlaybackRecoveryController() }
+    var retryDelayMs by remember(pageUrl) { mutableLongStateOf(0L) }
+    var wasNetworkLost by remember(pageUrl) { mutableStateOf(false) }
     var error by remember(pageUrl) { mutableStateOf<String?>(null) }
     var isLoading by remember(pageUrl) { mutableStateOf(true) }
     var webEmbedSource by remember(pageUrl) { mutableStateOf<com.aurorashelf.app.data.PlaybackSource?>(null) }
@@ -312,14 +315,64 @@ internal fun NativeSitePlayer(
             sourceRectHint = pipSourceRect,
             onTogglePlayback = {
                 if (player.isPlaying) {
+                    shouldResume = false
                     player.pause()
                     isPlaying = false
                 } else {
-                    player.play()
-                    isPlaying = true
+                    shouldResume = true
+                    if (latestOfflineVideo == null &&
+                        (error != null || player.playbackState == Player.STATE_IDLE || player.playerError != null)
+                    ) {
+                        val curPos = player.currentPosition.coerceAtLeast(0L)
+                        recoveryController.updatePosition(curPos, player.duration.coerceAtLeast(0L))
+                        position = recoveryController.lastKnownGoodPositionMs
+                        recoveryController.resetForNetworkOrUserAction()
+                        recoveryStage = 1
+                        retryDelayMs = 0L
+                        error = null
+                        isLoading = true
+                        attempt++
+                    } else {
+                        player.play()
+                        isPlaying = true
+                    }
                 }
             },
         )
+    }
+
+    LaunchedEffect(pageUrl, isPlaying, error, isLoading, player) {
+        if (isPlaying && error == null && !isLoading && player.playbackState == Player.STATE_READY) {
+            delay(PlaybackRecoveryController.STABLE_PLAYBACK_RESET_MS)
+            recoveryController.recordStablePlayback(PlaybackRecoveryController.STABLE_PLAYBACK_RESET_MS)
+            recoveryStage = 0
+            retryDelayMs = 0L
+        }
+    }
+
+    LaunchedEffect(pageUrl, isLoading, error, suppressPlayback, latestOfflineVideo) {
+        if (latestOfflineVideo == null &&
+            isLoading &&
+            error == null &&
+            !suppressPlayback &&
+            shouldResume &&
+            player.playbackState == Player.STATE_BUFFERING
+        ) {
+            val startPos = player.currentPosition.coerceAtLeast(0L)
+            delay(12_000L)
+            val stillStuck = player.playbackState == Player.STATE_BUFFERING &&
+                kotlin.math.abs(player.currentPosition.coerceAtLeast(0L) - startPos) < 250L
+            if (stillStuck && error == null && latestOfflineVideo == null) {
+                recoveryController.updatePosition(startPos, player.duration.coerceAtLeast(0L))
+                position = recoveryController.lastKnownGoodPositionMs
+                val plan = recoveryController.nextRecoveryPlan(isLocalOffline = false)
+                if (plan != null) {
+                    recoveryStage = plan.attemptIndex + 1
+                    retryDelayMs = 0L
+                    attempt++
+                }
+            }
+        }
     }
 
     DisposableEffect(mainActivity) {
@@ -329,6 +382,11 @@ internal fun NativeSitePlayer(
     }
 
     LaunchedEffect(pageUrl, attempt) {
+        val pendingDelay = retryDelayMs
+        retryDelayMs = 0L
+        if (pendingDelay > 0L) {
+            delay(pendingDelay)
+        }
         loadStartedAtMs.longValue = android.os.SystemClock.elapsedRealtime()
         timingReadyLogged.value = false
         timingFirstFrameLogged.value = false
@@ -447,7 +505,10 @@ internal fun NativeSitePlayer(
             bufferedPositionMs = buf
             isPlaying = player.isPlaying
             if (!suppressPlayback && (state == Player.STATE_READY || state == Player.STATE_BUFFERING)) {
-                position = current
+                if (current > 0L) {
+                    position = current
+                    recoveryController.updatePosition(current, dur)
+                }
                 val currentSec = current / 1_000L
                 if (currentSec != lastReportedSecond) {
                     lastReportedSecond = currentSec
@@ -539,17 +600,23 @@ internal fun NativeSitePlayer(
                 }
             }
             override fun onPlayerError(failure: PlaybackException) {
-                Log.e(TAG, "player error code=${failure.errorCode} name=${failure.errorCodeName} stage=$recoveryStage cause=${failure.cause?.javaClass?.simpleName}: ${failure.cause?.message}", failure)
+                val curPos = player.currentPosition.coerceAtLeast(0L)
+                recoveryController.updatePosition(curPos, player.duration.coerceAtLeast(0L))
+                position = recoveryController.lastKnownGoodPositionMs
+                Log.e(TAG, "player error code=${failure.errorCode} name=${failure.errorCodeName} stage=$recoveryStage pos=$position cause=${failure.cause?.javaClass?.simpleName}: ${failure.cause?.message}", failure)
                 if (latestOfflineVideo == null &&
-                    ResilientLoadErrorHandlingPolicy.isRecoverablePlayerErrorCode(failure.errorCode) &&
-                    recoveryStage < 2
+                    ResilientLoadErrorHandlingPolicy.isRecoverablePlayerErrorCode(failure.errorCode)
                 ) {
-                    recoveryStage += 1
-                    isLoading = true
-                    error = null
-                    shouldResume = true
-                    attempt++
-                    return
+                    val plan = recoveryController.nextRecoveryPlan(isLocalOffline = false)
+                    if (plan != null) {
+                        recoveryStage = plan.attemptIndex + 1
+                        retryDelayMs = plan.delayMs
+                        isLoading = true
+                        error = null
+                        shouldResume = true
+                        attempt++
+                        return
+                    }
                 }
                 isLoading = false
                 error = if (latestOfflineVideo != null) {
@@ -559,6 +626,38 @@ internal fun NativeSitePlayer(
                 }
             }
         }
+        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val networkCallback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: android.net.Network) {
+                wasNetworkLost = true
+            }
+
+            override fun onAvailable(network: android.net.Network) {
+                val recoveredFromDrop = wasNetworkLost
+                wasNetworkLost = false
+                if (!recoveredFromDrop || latestOfflineVideo != null) return
+                player.applicationLooper.let { looper ->
+                    android.os.Handler(looper).post {
+                        if (error != null ||
+                            player.playbackState == Player.STATE_IDLE ||
+                            (shouldResume && player.playbackState == Player.STATE_BUFFERING)
+                        ) {
+                            val curPos = player.currentPosition.coerceAtLeast(0L)
+                            recoveryController.updatePosition(curPos, player.duration.coerceAtLeast(0L))
+                            position = recoveryController.lastKnownGoodPositionMs
+                            recoveryController.resetForNetworkOrUserAction()
+                            recoveryStage = 1
+                            retryDelayMs = 0L
+                            error = null
+                            isLoading = true
+                            shouldResume = true
+                            attempt++
+                        }
+                    }
+                }
+            }
+        }
+        runCatching { connectivityManager?.registerDefaultNetworkCallback(networkCallback) }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
@@ -566,10 +665,11 @@ internal fun NativeSitePlayer(
                     if (player.playbackState != Player.STATE_IDLE) {
                         val current = player.currentPosition.coerceAtLeast(0L)
                         val dur = player.duration.coerceAtLeast(0L)
-                        position = current
-                        positionChange(current)
+                        recoveryController.updatePosition(current, dur)
+                        position = recoveryController.lastKnownGoodPositionMs
+                        positionChange(position)
                         if (dur > 0L) {
-                            appPreferences.savePlaybackProgress(pageUrl, current, dur)
+                            appPreferences.savePlaybackProgress(pageUrl, position, dur)
                         }
                         shouldResume = player.playWhenReady
                     }
@@ -580,7 +680,18 @@ internal fun NativeSitePlayer(
                         !suppressPlayback &&
                         currentCastState !is com.aurorashelf.app.cast.CastState.Connected
                     ) {
-                        player.play()
+                        if (latestOfflineVideo == null &&
+                            (error != null || player.playbackState == Player.STATE_IDLE || player.playerError != null)
+                        ) {
+                            recoveryController.resetForNetworkOrUserAction()
+                            recoveryStage = 1
+                            retryDelayMs = 0L
+                            error = null
+                            isLoading = true
+                            attempt++
+                        } else {
+                            player.play()
+                        }
                     }
                 }
                 else -> Unit
@@ -589,6 +700,7 @@ internal fun NativeSitePlayer(
         player.addListener(listener)
         lifecycle.addObserver(observer)
         onDispose {
+            runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
             if (player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED) {
                 val current = player.currentPosition.coerceAtLeast(0L)
                 val dur = player.duration.coerceAtLeast(0L)
@@ -660,13 +772,30 @@ internal fun NativeSitePlayer(
         val nextPlaying = !player.isPlaying
         AuroraHaptics.toggle(haptic, nextPlaying)
         if (player.isPlaying) {
+            shouldResume = false
             player.pause()
             isPlaying = false
             if (showFeedback) showHud(Icons.Filled.Pause, "已暂停")
         } else {
-            player.play()
-            isPlaying = true
-            if (showFeedback) showHud(Icons.Filled.PlayArrow, "继续播放")
+            shouldResume = true
+            if (latestOfflineVideo == null &&
+                (error != null || player.playbackState == Player.STATE_IDLE || player.playerError != null)
+            ) {
+                val curPos = player.currentPosition.coerceAtLeast(0L)
+                recoveryController.updatePosition(curPos, player.duration.coerceAtLeast(0L))
+                position = recoveryController.lastKnownGoodPositionMs
+                recoveryController.resetForNetworkOrUserAction()
+                recoveryStage = 1
+                retryDelayMs = 0L
+                error = null
+                isLoading = true
+                attempt++
+                if (showFeedback) showHud(Icons.Filled.PlayArrow, "正在重连续播…")
+            } else {
+                player.play()
+                isPlaying = true
+                if (showFeedback) showHud(Icons.Filled.PlayArrow, "继续播放")
+            }
         }
         controlInteractionTick++
     }
@@ -702,6 +831,123 @@ internal fun NativeSitePlayer(
             isLockOverlayVisible = true
         } else {
             fullscreenChange(false)
+        }
+    }
+
+    val latestNextEpisode by rememberUpdatedState(onNextEpisode)
+    val latestHasNextEpisode by rememberUpdatedState(hasNextEpisode)
+    val latestModalOpen by rememberUpdatedState(
+        showVerifySheet || isSettingsSheetVisible || speedMenuExpanded || subtitleMenuExpanded,
+    )
+    DisposableEffect(mainActivity, pageUrl, isFullscreen) {
+        var rightArrowBoosting = false
+        val handler: (android.view.KeyEvent) -> Boolean = keyLoop@{ ev ->
+            val action = HardwareKeyboardMapper.map(
+                keyCode = ev.keyCode,
+                isShiftPressed = ev.isShiftPressed,
+                isCtrlOrMetaPressed = ev.isCtrlPressed || ev.isMetaPressed,
+                isAltPressed = ev.isAltPressed,
+                isPlayerActive = !suppressPlayback,
+                isTextInputFocused = false,
+            ) ?: return@keyLoop false
+
+            if (latestModalOpen && action !is PlayerKeyAction.ExitFullscreenOrDismiss) {
+                return@keyLoop false
+            }
+
+            if (ev.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+                when (ev.action) {
+                    android.view.KeyEvent.ACTION_DOWN -> {
+                        if (ev.repeatCount > 0 && !rightArrowBoosting) {
+                            rightArrowBoosting = true
+                            isLongPressBoostActive = true
+                            showHud(Icons.Default.FastForward, "2.0x 倍速快放")
+                        }
+                        return@keyLoop true
+                    }
+                    android.view.KeyEvent.ACTION_UP -> {
+                        if (rightArrowBoosting) {
+                            rightArrowBoosting = false
+                            isLongPressBoostActive = false
+                        } else {
+                            seekRelative(5_000L)
+                            showHud(Icons.Default.Forward10, "快进 5 秒")
+                        }
+                        return@keyLoop true
+                    }
+                }
+            }
+
+            if (ev.action != android.view.KeyEvent.ACTION_DOWN) return@keyLoop true
+
+            when (action) {
+                PlayerKeyAction.TogglePlayPause -> togglePlayPause(showFeedback = true)
+                is PlayerKeyAction.SeekRelative -> {
+                    seekRelative(action.deltaMs)
+                    val sec = kotlin.math.abs(action.deltaMs / 1_000L)
+                    showHud(
+                        if (action.deltaMs < 0L) Icons.Default.Replay10 else Icons.Default.Forward10,
+                        if (action.deltaMs < 0L) "快退 ${sec} 秒" else "快进 ${sec} 秒",
+                    )
+                }
+                is PlayerKeyAction.SeekFraction -> {
+                    if (durationMs > 0L) {
+                        val target = (durationMs * action.fraction).toLong().coerceIn(0L, durationMs)
+                        player.seekTo(target)
+                        currentPositionMs = target
+                        showHud(Icons.Default.PlayArrow, formatPlayerTimecode(target))
+                    }
+                }
+                is PlayerKeyAction.AdjustVolume -> {
+                    val am = audioManager ?: return@keyLoop false
+                    val dir = if (action.delta > 0f) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0)
+                    val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val ratio = cur.toFloat() / max.toFloat()
+                    showHud(
+                        if (ratio > 0f) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        "音量",
+                        progress = ratio,
+                    )
+                }
+                PlayerKeyAction.ToggleMute -> toggleMute()
+                PlayerKeyAction.ToggleFullscreen -> fullscreenChange(!isFullscreen)
+                PlayerKeyAction.ExitFullscreenOrDismiss -> {
+                    if (isFullscreen) {
+                        if (isScreenLocked) isLockOverlayVisible = true else fullscreenChange(false)
+                    } else {
+                        return@keyLoop false
+                    }
+                }
+                PlayerKeyAction.TogglePip -> {
+                    mainActivity?.requestEnterPip(
+                        videoWidth = videoSizePx.first,
+                        videoHeight = videoSizePx.second,
+                        sourceRectHint = pipSourceRect,
+                    )
+                }
+                PlayerKeyAction.ToggleFillMode -> toggleFillMode()
+                is PlayerKeyAction.AdjustSpeed -> {
+                    val steps = HardwareKeyboardMapper.supportedSpeedSteps
+                    val curIdx = steps.indices.minByOrNull { kotlin.math.abs(steps[it] - playbackSpeed) } ?: 2
+                    val nextIdx = (curIdx + action.step).coerceIn(0, steps.lastIndex)
+                    applyPlaybackSpeed(steps[nextIdx])
+                }
+                PlayerKeyAction.NextEpisode -> {
+                    if (latestHasNextEpisode) {
+                        latestNextEpisode?.invoke()
+                        showHud(Icons.Default.SkipNext, "下一集")
+                    }
+                }
+                is PlayerKeyAction.SpeedBoost -> isLongPressBoostActive = action.active
+            }
+            true
+        }
+        mainActivity?.registerPlayerKeyHandler(handler)
+        onDispose {
+            isLongPressBoostActive = false
+            mainActivity?.registerPlayerKeyHandler(null)
         }
     }
     Box(

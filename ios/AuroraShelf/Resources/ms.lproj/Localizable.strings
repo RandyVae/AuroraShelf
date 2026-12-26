@@ -636,3 +636,17 @@
 "settings.forum_source_header" = "Sumber Forum · %d Dikonfigurasi";
 "forum.select_source" = "Pilih Sumber Forum";
 "settings.live_source_header" = "Sumber Siaran · %d Dikonfigurasi";
+
+"cmd.forward_10s" = "Mara 10 saat";
+"cmd.mute" = "Senyap";
+"cmd.next_episode" = "Episod Seterusnya";
+"cmd.pip" = "Gambar dalam Gambar";
+"cmd.rewind_10s" = "Undur 10 saat";
+"player.forward_5s" = "Mara 5 saat";
+"player.previous_episode" = "Episod Sebelumnya";
+"player.reconnecting" = "Menyambung semula…";
+"player.rewind_5s" = "Undur 5 saat";
+"player.speed_down" = "Perlahankan";
+"player.speed_up" = "Lajukan";
+"reader.next_page" = "Halaman Seterusnya";
+"reader.prev_page" = "Halaman Sebelumnya";

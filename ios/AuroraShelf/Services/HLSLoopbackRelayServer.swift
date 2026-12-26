@@ -163,6 +163,17 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             manifest(for: url) != nil || segment(for: url) != nil || mediaPrefix(for: url) != nil
         }
 
+        func clearEntries(for url: URL) {
+            let keys = [key("m", url: url), key("s", url: url), key("p", url: url)]
+            lock.lock()
+            for k in keys {
+                if records[k] != nil {
+                    removeLocked(k)
+                }
+            }
+            lock.unlock()
+        }
+
         private func lookup(_ cacheKey: String) -> PrebufferEntry? {
             let now = Date().timeIntervalSinceReferenceDate
             lock.lock()
@@ -580,7 +591,8 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
     }
 
     private static let signingKey = SymmetricKey(size: .bits256)
-    private static let maxContextCapacity = 128
+    private static let maxContextCapacity = 256
+    public static let didRebindPortNotification = Notification.Name("HLSLoopbackRelayServerDidRebindPort")
 
     private let queue = DispatchQueue(label: "com.aurorashelf.hls-relay-server", attributes: .concurrent)
     private let listenerQueue = DispatchQueue(label: "com.aurorashelf.hls-relay-listener")
@@ -591,10 +603,16 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
 
     private var listener: NWListener?
     private var port: UInt16?
+    private var lastBoundPort: UInt16?
+    private var isListenerReady: Bool = false
+    private var restartScheduled: Bool = false
     private var waiters: [CheckedContinuation<UInt16?, Never>] = []
     private var contexts: [String: RelayContext] = [:]
     private var contextOrder: [String] = []
     private var inFlightPrebuffers: [String: Task<Void, Never>] = [:]
+    private var networkMonitor: NWPathMonitor?
+    private var lastNetworkSatisfied: Bool = true
+    private var lifecycleObservers: [NSObjectProtocol] = []
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -606,6 +624,92 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             "Accept": "*/*"
         ]
         self.session = URLSession.permissive(configuration: config)
+        installResilienceMonitors()
+    }
+
+    deinit {
+        networkMonitor?.cancel()
+        for token in lifecycleObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+    }
+
+    private func installResilienceMonitors() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let satisfied = (path.status == .satisfied)
+            let transitionedToSatisfied = self.stateLock.withLock { () -> Bool in
+                let prev = self.lastNetworkSatisfied
+                self.lastNetworkSatisfied = satisfied
+                return satisfied && !prev
+            }
+            if satisfied {
+                if transitionedToSatisfied {
+                    self.session.flush {}
+                }
+                Task { _ = await self.ensureHealthyOnWake() }
+            }
+        }
+        monitor.start(queue: listenerQueue)
+        networkMonitor = monitor
+
+        #if canImport(UIKit)
+        let center = NotificationCenter.default
+        for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
+            let tok = center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                guard let self else { return }
+                Task { _ = await self.ensureHealthyOnWake() }
+            }
+            lifecycleObservers.append(tok)
+        }
+        #endif
+    }
+
+    /// Removes stale cached manifests, segments, or MP4 head prefixes for `upstreamURL`.
+    public func clearPrebuffer(for upstreamURL: URL) {
+        prebufferCache.clearEntries(for: upstreamURL)
+    }
+
+    /// Refreshes LRU recency for an active PiP/paused session token so it is never evicted.
+    public func touchContext(for relayURL: URL) {
+        guard let comps = URLComponents(url: relayURL, resolvingAgainstBaseURL: false),
+              let token = comps.queryItems?.first(where: { $0.name == "t" })?.value else {
+            return
+        }
+        _ = context(for: token)
+    }
+
+    /// Returns whether a loopback relay URL still points at a live listener port and valid token.
+    public func isRelayURLReachable(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased(), host == "127.0.0.1" || host == "localhost" else {
+            return true
+        }
+        guard let targetPort = url.port, targetPort > 0 else {
+            return false
+        }
+        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let token = comps?.queryItems?.first(where: { $0.name == "t" })?.value
+        return stateLock.withLock {
+            guard isListenerReady, let activePort = port, Int(activePort) == targetPort else {
+                return false
+            }
+            if let token, !token.isEmpty {
+                return contexts[token] != nil
+            }
+            return true
+        }
+    }
+
+    /// Ensures the loopback listener is alive after sleep/lid-close or network transitions.
+    @discardableResult
+    public func ensureHealthyOnWake() async -> UInt16? {
+        let needsRestart = stateLock.withLock { !isListenerReady || listener == nil || port == nil }
+        if !needsRestart {
+            return currentPort()
+        }
+        session.flush {}
+        return await ensureRunningPort()
     }
 
     /// Pre-starts the loopback listener so first playback tap binds in <1ms.
@@ -1250,19 +1354,21 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
         }
 
         return await withCheckedContinuation { (cont: CheckedContinuation<UInt16?, Never>) in
+            let preferred: UInt16?
             stateLock.lock()
-            if let activePort = port {
+            if isListenerReady, let activePort = port {
                 stateLock.unlock()
                 cont.resume(returning: activePort)
                 return
             }
+            preferred = lastBoundPort
             waiters.append(cont)
             let needsStart = (listener == nil)
             stateLock.unlock()
 
             if needsStart {
                 listenerQueue.async { [weak self] in
-                    self?.startListenerIfNeeded()
+                    self?.startListenerIfNeeded(preferredPort: preferred)
                 }
             }
 
@@ -1281,39 +1387,78 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
         }
     }
 
-    private func startListenerIfNeeded() {
-        stateLock.lock()
-        if listener != nil {
-            stateLock.unlock()
-            return
+    private func startListenerIfNeeded(preferredPort: UInt16? = nil) {
+        let shouldStart: Bool = stateLock.withLock {
+            if listener != nil { return false }
+            return true
         }
-        stateLock.unlock()
+        guard shouldStart else { return }
 
         do {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
-            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
+            let nwPort: NWEndpoint.Port = preferredPort.flatMap { NWEndpoint.Port(rawValue: $0) } ?? .any
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
             let newListener = try NWListener(using: params)
+            let triedPreferred = (preferredPort != nil && nwPort != .any)
             newListener.stateUpdateHandler = { [weak self] state in
                 guard let self else { return }
                 switch state {
                 case .ready:
                     if let assignedPort = newListener.port?.rawValue {
-                        self.stateLock.lock()
-                        self.port = assignedPort
-                        let pending = self.waiters
-                        self.waiters.removeAll()
-                        self.stateLock.unlock()
+                        let (pending, previousPort) = self.stateLock.withLock { () -> ([CheckedContinuation<UInt16?, Never>], UInt16?) in
+                            let prev = self.lastBoundPort
+                            self.port = assignedPort
+                            self.lastBoundPort = assignedPort
+                            self.isListenerReady = true
+                            self.restartScheduled = false
+                            let p = self.waiters
+                            self.waiters.removeAll()
+                            return (p, prev)
+                        }
                         pending.forEach { $0.resume(returning: assignedPort) }
+                        if let prev = previousPort, prev != assignedPort {
+                            DispatchQueue.main.async {
+                                NotificationCenter.default.post(
+                                    name: Self.didRebindPortNotification,
+                                    object: nil,
+                                    userInfo: ["oldPort": prev, "newPort": assignedPort]
+                                )
+                            }
+                        }
                     }
                 case .failed, .cancelled:
-                    self.stateLock.lock()
-                    self.listener = nil
-                    self.port = nil
-                    let pending = self.waiters
-                    self.waiters.removeAll()
-                    self.stateLock.unlock()
+                    let (shouldRetryAny, shouldAutoRestart, pending) = self.stateLock.withLock { () -> (Bool, Bool, [CheckedContinuation<UInt16?, Never>]) in
+                        let wasReady = self.isListenerReady
+                        self.listener = nil
+                        self.port = nil
+                        self.isListenerReady = false
+                        if triedPreferred && !wasReady {
+                            return (true, false, [])
+                        }
+                        let needRestart = !self.restartScheduled
+                        if needRestart { self.restartScheduled = true }
+                        let p = self.waiters
+                        self.waiters.removeAll()
+                        return (false, needRestart, p)
+                    }
+                    if shouldRetryAny {
+                        self.listenerQueue.async { [weak self] in
+                            self?.startListenerIfNeeded(preferredPort: nil)
+                        }
+                        return
+                    }
                     pending.forEach { $0.resume(returning: nil) }
+                    if shouldAutoRestart {
+                        self.listenerQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                            guard let self else { return }
+                            let pref = self.stateLock.withLock { () -> UInt16? in
+                                self.restartScheduled = false
+                                return self.lastBoundPort
+                            }
+                            self.startListenerIfNeeded(preferredPort: pref)
+                        }
+                    }
                 default:
                     break
                 }
@@ -1321,15 +1466,20 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             newListener.newConnectionHandler = { [weak self] connection in
                 self?.handleConnection(connection)
             }
-            stateLock.lock()
-            self.listener = newListener
-            stateLock.unlock()
+            stateLock.withLock {
+                self.listener = newListener
+            }
             newListener.start(queue: listenerQueue)
         } catch {
-            stateLock.lock()
-            let pending = waiters
-            waiters.removeAll()
-            stateLock.unlock()
+            if preferredPort != nil {
+                startListenerIfNeeded(preferredPort: nil)
+                return
+            }
+            let pending = stateLock.withLock { () -> [CheckedContinuation<UInt16?, Never>] in
+                let p = waiters
+                waiters.removeAll()
+                return p
+            }
             pending.forEach { $0.resume(returning: nil) }
         }
     }

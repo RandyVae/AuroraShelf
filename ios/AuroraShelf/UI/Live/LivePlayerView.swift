@@ -23,6 +23,13 @@ public struct LivePlayerView: View {
     @State private var itemStatusObserver: NSKeyValueObservation?
     @State private var presentationSizeObserver: NSKeyValueObservation?
     @State private var playbackEndObserver: NSObjectProtocol?
+    @State private var failedObserver: NSObjectProtocol?
+    @State private var stalledObserver: NSObjectProtocol?
+    @State private var foregroundObserver: NSObjectProtocol?
+    @State private var liveRetryCount: Int = 0
+    @State private var liveRetryTask: Task<Void, Never>?
+    @State private var isMuted: Bool = false
+    @State private var lastVolume: Float = 0.85
     @State private var playbackStartedAt: Date?
     @State private var isPortraitStream: Bool = false
     @State private var streamRequestTask: Task<Void, Never>?
@@ -190,18 +197,70 @@ public struct LivePlayerView: View {
         .clipped()
         .onAppear {
             PictureInPictureManager.shared.stopAndReleasePiPIfNeeded()
+            if foregroundObserver == nil {
+                foregroundObserver = NotificationCenter.default.addObserver(
+                    forName: UIApplication.willEnterForegroundNotification,
+                    object: nil,
+                    queue: .main
+                ) { _ in
+                    Task { @MainActor in
+                        guard self.isPlaying || self.player?.currentItem?.status == .failed else { return }
+                        if self.player == nil || self.player?.currentItem?.status == .failed {
+                            self.liveRetryCount = 0
+                            self.fetchAndStartLiveStream()
+                        }
+                    }
+                }
+            }
             fetchAndStartLiveStream()
         }
-        .onChange(of: coordinator.togglePlayPauseTrigger) { _, _ in
-            guard let player else { return }
-            if isPlaying {
-                player.pause()
-                isPlaying = false
-                onToggleHUD?("player.pause".localized)
-            } else {
-                player.play()
-                isPlaying = true
-                onToggleHUD?("player.play".localized)
+        .onChange(of: coordinator.latestKeyEvent?.id) { _, _ in
+            guard let action = coordinator.latestKeyEvent?.action, !effectiveChatOpen else { return }
+            switch action {
+            case .togglePlayPause:
+                guard let player else {
+                    liveRetryCount = 0
+                    fetchAndStartLiveStream()
+                    return
+                }
+                if isPlaying {
+                    player.pause()
+                    isPlaying = false
+                    onToggleHUD?("player.pause".localized)
+                } else {
+                    if player.currentItem?.status == .failed || player.error != nil {
+                        liveRetryCount = 0
+                        fetchAndStartLiveStream()
+                    } else {
+                        player.play()
+                        isPlaying = true
+                    }
+                    onToggleHUD?("player.play".localized)
+                }
+            case .toggleMute:
+                guard let player else { return }
+                if !isMuted && player.volume > 0 {
+                    lastVolume = player.volume
+                    player.isMuted = true
+                    player.volume = 0
+                    isMuted = true
+                    onToggleHUD?("player.muted_hud".localized)
+                } else {
+                    player.isMuted = false
+                    player.volume = max(0.1, lastVolume)
+                    isMuted = false
+                    onToggleHUD?("player.unmuted_hud".localized)
+                }
+            case .adjustVolume(let delta):
+                guard let player else { return }
+                let next = min(max(player.volume + delta, 0), 1)
+                player.volume = next
+                player.isMuted = (next == 0)
+                isMuted = (next == 0)
+                if next > 0 { lastVolume = next }
+                onToggleHUD?("\(Int((next * 100).rounded()))%")
+            default:
+                break
             }
         }
         .onChange(of: isPlaying) { _, playing in
@@ -803,6 +862,8 @@ public struct LivePlayerView: View {
         ]
         let asset = AVURLAsset(url: hlsUrl, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         let playerItem = AVPlayerItem(asset: asset)
+        playerItem.preferredForwardBufferDuration = 12.0
+        playerItem.canUseNetworkResourcesForLiveStreamingWhilePaused = true
         let avPlayer = AVPlayer(playerItem: playerItem)
         self.playbackStartedAt = nil
         self.player = avPlayer
@@ -814,6 +875,7 @@ public struct LivePlayerView: View {
                     if self.playbackStartedAt == nil {
                         self.playbackStartedAt = Date()
                     }
+                    self.liveRetryCount = 0
                     self.isLoadingLive = false
                     self.isPlaying = true
                     let size = item.presentationSize
@@ -824,6 +886,10 @@ public struct LivePlayerView: View {
                     avPlayer.play()
                     self.scheduleHideControls()
                 } else if item.status == .failed {
+                    if self.liveRetryCount < 3 {
+                        self.scheduleLiveReconnect()
+                        return
+                    }
                     self.itemStatusObserver?.invalidate()
                     self.itemStatusObserver = nil
                     self.presentationSizeObserver?.invalidate()
@@ -836,6 +902,30 @@ public struct LivePlayerView: View {
                         self.isWebFallbackActive = true
                     }
                 }
+            }
+        }
+
+        if let obs = failedObserver { NotificationCenter.default.removeObserver(obs) }
+        failedObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: playerItem,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                guard self.player?.currentItem === playerItem else { return }
+                self.scheduleLiveReconnect()
+            }
+        }
+
+        if let obs = stalledObserver { NotificationCenter.default.removeObserver(obs) }
+        stalledObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemPlaybackStalled,
+            object: playerItem,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                guard self.player?.currentItem === playerItem else { return }
+                self.scheduleLiveReconnect(delaySeconds: 3.0)
             }
         }
 
@@ -867,11 +957,34 @@ public struct LivePlayerView: View {
         }
     }
 
+    private func scheduleLiveReconnect(delaySeconds: Double? = nil) {
+        guard liveRetryCount < 3 else {
+            self.isLoadingLive = false
+            self.isWebFallbackActive = true
+            return
+        }
+        liveRetryCount += 1
+        let delay = delaySeconds ?? [1.0, 2.5, 4.5][min(liveRetryCount - 1, 2)]
+        onToggleHUD?("player.reconnecting".localized)
+        liveRetryTask?.cancel()
+        liveRetryTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            self.fetchAndStartLiveStream()
+        }
+    }
+
     private func cleanupLivePlayer(cancelRequest: Bool = true) {
         UIApplication.shared.isIdleTimerDisabled = false
         hideControlsTask?.cancel()
         hideControlsTask = nil
         if cancelRequest {
+            liveRetryTask?.cancel()
+            liveRetryTask = nil
+            if let fg = foregroundObserver {
+                NotificationCenter.default.removeObserver(fg)
+                foregroundObserver = nil
+            }
             streamRequestTask?.cancel()
             streamRequestTask = nil
             activeStreamRequestID = UUID()
@@ -884,6 +997,14 @@ public struct LivePlayerView: View {
         if let endObs = playbackEndObserver {
             NotificationCenter.default.removeObserver(endObs)
             playbackEndObserver = nil
+        }
+        if let obs = failedObserver {
+            NotificationCenter.default.removeObserver(obs)
+            failedObserver = nil
+        }
+        if let obs = stalledObserver {
+            NotificationCenter.default.removeObserver(obs)
+            stalledObserver = nil
         }
         playbackStartedAt = nil
         player?.pause()

@@ -509,6 +509,7 @@ public struct ForumScreen: View {
     @State private var guidedHandleInput: String = ""
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     public init(onOpenSearch: @escaping () -> Void = {}) {
         self.onOpenSearch = onOpenSearch
@@ -634,17 +635,19 @@ public struct ForumScreen: View {
             }
             .sharedBackgroundVisibility(.hidden)
 
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: onOpenSearch) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.body)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.primary)
+            if horizontalSizeClass != .regular {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: onOpenSearch) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.body)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.primary)
+                    }
+                    .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
+                    .contentShape(Rectangle())
+                    .hoverEffect(.highlight)
+                    .accessibilityLabel("forum.search_a11y".localized)
                 }
-                .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
-                .contentShape(Rectangle())
-                .hoverEffect(.highlight)
-                .accessibilityLabel("forum.search_a11y".localized)
             }
         }
         .onAppear {

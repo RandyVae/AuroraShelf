@@ -636,3 +636,17 @@
 "settings.forum_source_header" = "포럼 소스 · %d개 구성됨";
 "forum.select_source" = "포럼 소스 선택";
 "settings.live_source_header" = "방송 소스 · %d개 구성됨";
+
+"cmd.forward_10s" = "10초 앞으로";
+"cmd.mute" = "음소거 전환";
+"cmd.next_episode" = "다음 화";
+"cmd.pip" = "화면 속 화면";
+"cmd.rewind_10s" = "10초 뒤로";
+"player.forward_5s" = "5초 앞으로";
+"player.previous_episode" = "이전 화";
+"player.reconnecting" = "다시 연결 중…";
+"player.rewind_5s" = "5초 뒤로";
+"player.speed_down" = "속도 느리게";
+"player.speed_up" = "속도 빠르게";
+"reader.next_page" = "다음 페이지";
+"reader.prev_page" = "이전 페이지";

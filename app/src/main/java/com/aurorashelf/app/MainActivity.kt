@@ -73,6 +73,25 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var pipTogglePlaybackCallback: (() -> Unit)? = null
 
+    @Volatile
+    private var playerKeyEventCallback: ((android.view.KeyEvent) -> Boolean)? = null
+
+    internal fun registerPlayerKeyHandler(handler: ((android.view.KeyEvent) -> Boolean)?) {
+        playerKeyEventCallback = handler
+    }
+
+    @android.annotation.SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val focused = currentFocus
+        if (focused !is android.widget.EditText) {
+            val handler = playerKeyEventCallback
+            if (handler != null && handler(event)) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private val pipActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_PIP_TOGGLE_PLAYBACK) {
@@ -192,6 +211,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(pipActionReceiver) }
         pipTogglePlaybackCallback = null
+        playerKeyEventCallback = null
         super.onDestroy()
     }
 

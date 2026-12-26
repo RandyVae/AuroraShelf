@@ -169,4 +169,120 @@ final class VideoPlayerNaturalUXTests: XCTestCase {
         coordinator.resetToPortraitIfNeeded()
         XCTAssertEqual(coordinator.supportedInterfaceOrientations(for: .phone), .portrait)
     }
+
+    func testHardwareKeyboardMapperRoutesAcrossVideoLiveComicAndGuardsTextInput() {
+        let sampleVideo = VideoItem(
+            id: "v1",
+            title: "Test",
+            subtitle: "",
+            coverUrl: "",
+            playbackUrl: "https://example.com/v1",
+            duration: "10:00",
+            rating: "",
+            tags: [],
+            category: "all",
+            isTop10: false,
+            rankNumber: nil,
+            sourceName: "test"
+        )
+        let sampleLive = LiveStreamItem(
+            id: "l1",
+            sourceID: "hornystudents",
+            username: "live1",
+            title: "Live",
+            roomUrl: "https://example.com/live/1",
+            avatarUrl: "",
+            snapshotUrl: "",
+            viewCount: 10
+        )
+        let sampleComic = ComicItem(
+            id: "c1",
+            sourceId: "jm",
+            title: "Comic",
+            author: "A",
+            coverUrl: "",
+            category: "all",
+            tags: [],
+            chapters: []
+        )
+
+        // Video route shortcuts
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardSpacebar, input: " ", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .togglePlayPause)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardK, input: "k", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .togglePlayPause)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardLeftArrow, input: UIKeyCommand.inputLeftArrow, modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .seekRelative(-5))
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardRightArrow, input: UIKeyCommand.inputRightArrow, modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .seekRelative(5))
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardJ, input: "j", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .seekRelative(-10))
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardL, input: "l", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .seekRelative(10))
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardUpArrow, input: UIKeyCommand.inputUpArrow, modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .adjustVolume(0.1))
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardDownArrow, input: UIKeyCommand.inputDownArrow, modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .adjustVolume(-0.1))
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardF, input: "f", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .toggleFullScreen)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardM, input: "m", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .toggleMute)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardEscape, input: UIKeyCommand.inputEscape, modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .exitFullscreenOrDismiss)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardP, input: "p", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .togglePiP)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardP, input: "P", modifiers: [.shift], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .previousEpisode)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardN, input: "n", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .nextEpisode)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardC, input: "c", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .toggleFillMode)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardOpenBracket, input: "[", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .adjustSpeed(-1))
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardCloseBracket, input: "]", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .adjustSpeed(1))
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboard5, input: "5", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false), .seekFraction(0.5))
+
+        // Guards: text input, modal, Command/Control modifiers
+        XCTAssertNil(HardwareKeyboardMapper.map(keyCode: .keyboardSpacebar, input: " ", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: true, hasPresentedModal: false))
+        XCTAssertNil(HardwareKeyboardMapper.map(keyCode: .keyboardF, input: "f", modifiers: [], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: true))
+        XCTAssertNil(HardwareKeyboardMapper.map(keyCode: .keyboardF, input: "f", modifiers: [.command], activeRoute: .video(sampleVideo), isTextInputActive: false, hasPresentedModal: false))
+
+        // Live route
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardSpacebar, input: " ", modifiers: [], activeRoute: .live(stream: sampleLive, relatedStreams: []), isTextInputActive: false, hasPresentedModal: false), .togglePlayPause)
+        XCTAssertNil(HardwareKeyboardMapper.map(keyCode: .keyboardRightArrow, input: UIKeyCommand.inputRightArrow, modifiers: [], activeRoute: .live(stream: sampleLive, relatedStreams: []), isTextInputActive: false, hasPresentedModal: false))
+
+        // Comic route
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardRightArrow, input: UIKeyCommand.inputRightArrow, modifiers: [], activeRoute: .comic(sampleComic, initialChapterIndex: 0), isTextInputActive: false, hasPresentedModal: false), .comicNextPage)
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardLeftArrow, input: UIKeyCommand.inputLeftArrow, modifiers: [], activeRoute: .comic(sampleComic, initialChapterIndex: 0), isTextInputActive: false, hasPresentedModal: false), .comicPreviousPage)
+
+        // Game route: never hijack WASD/Space/Arrows, only Escape
+        XCTAssertNil(HardwareKeyboardMapper.map(keyCode: .keyboardSpacebar, input: " ", modifiers: [], activeRoute: .game, isTextInputActive: false, hasPresentedModal: false))
+        XCTAssertEqual(HardwareKeyboardMapper.map(keyCode: .keyboardEscape, input: UIKeyCommand.inputEscape, modifiers: [], activeRoute: .game, isTextInputActive: false, hasPresentedModal: false), .exitFullscreenOrDismiss)
+    }
+
+    func testPlaybackRecoveryPolicyAndSignedURLTTL() {
+        var policy = PlaybackRecoveryPolicy(maxAttempts: 4)
+        policy.updatePosition(125.4, duration: 600.0)
+        // Transient zero reading during item swap must never erase valid resume position.
+        policy.updatePosition(0.0, duration: 0.0)
+        XCTAssertEqual(policy.lastKnownGoodPositionSec, 125.4, accuracy: 0.01)
+        XCTAssertEqual(policy.lastKnownDurationSec, 600.0, accuracy: 0.01)
+
+        // Local offline files must never trigger network re-resolution loops.
+        XCTAssertNil(policy.nextRecoveryPlan(isLocalOffline: true))
+
+        let p0 = policy.nextRecoveryPlan(isLocalOffline: false)
+        let p1 = policy.nextRecoveryPlan(isLocalOffline: false)
+        let p2 = policy.nextRecoveryPlan(isLocalOffline: false)
+        let p3 = policy.nextRecoveryPlan(isLocalOffline: false)
+        let p4 = policy.nextRecoveryPlan(isLocalOffline: false)
+        XCTAssertEqual(p0?.attemptIndex, 0)
+        XCTAssertEqual(p0?.delaySeconds, 0.0)
+        XCTAssertEqual(p1?.delaySeconds, 1.5)
+        XCTAssertEqual(p2?.alternateLineIndex, 1)
+        XCTAssertEqual(p3?.delaySeconds, 7.0)
+        XCTAssertNil(p4)
+
+        // Stable playback >= 5s resets recovery budget cleanly.
+        policy.recordStablePlayback(elapsedSinceReady: 4.9)
+        XCTAssertEqual(policy.attemptCount, 4)
+        policy.recordStablePlayback(elapsedSinceReady: 5.0)
+        XCTAssertEqual(policy.attemptCount, 0)
+
+        // Signed URL TTL tightening vs standard remote URLs
+        let penny = PlaybackSourceResult(url: URL(string: "https://huavod.com/link/penny-abc.m3u8")!, referer: nil, title: "Penny")
+        let signed = PlaybackSourceResult(url: URL(string: "https://cdn.example.com/v.m3u8?token=xyz&expires=999")!, referer: nil, title: "Signed")
+        let plain = PlaybackSourceResult(url: URL(string: "https://cdn.example.com/v.mp4")!, referer: nil, title: "Plain")
+        XCTAssertEqual(VideoPreloadManager.shared.effectiveTTL(for: penny, requestedTTL: nil), 90)
+        XCTAssertEqual(VideoPreloadManager.shared.effectiveTTL(for: signed, requestedTTL: nil), 300)
+        XCTAssertEqual(VideoPreloadManager.shared.effectiveTTL(for: plain, requestedTTL: nil), 900)
+
+        // Dead loopback relay URL detection
+        XCTAssertFalse(HLSLoopbackRelayServer.shared.isRelayURLReachable(URL(string: "http://127.0.0.1:1/playlist?t=dead")!))
+        XCTAssertTrue(HLSLoopbackRelayServer.shared.isRelayURLReachable(URL(string: "https://cdn.example.com/video.mp4")!))
+    }
 }

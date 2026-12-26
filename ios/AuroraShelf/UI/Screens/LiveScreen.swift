@@ -489,6 +489,7 @@ public struct LiveScreen: View {
     @State private var isScrolled: Bool = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.auroraContainerSize) private var containerSize
 
     public init(onOpenSearch: @escaping () -> Void = {}) {
@@ -723,14 +724,16 @@ public struct LiveScreen: View {
                     AirPlayRoutePicker()
                         .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
 
-                    Button(action: onOpenSearch) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.primary)
+                    if horizontalSizeClass != .regular {
+                        Button(action: onOpenSearch) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel("live.search_a11y".localized)
                     }
-                    .frame(width: AuroraMetrics.minTouchTarget, height: AuroraMetrics.minTouchTarget)
-                    .contentShape(Rectangle())
-                    .accessibilityLabel("live.search_a11y".localized)
                 }
             }
         }

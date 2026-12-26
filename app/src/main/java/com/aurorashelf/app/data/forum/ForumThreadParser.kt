@@ -223,7 +223,9 @@ internal object ForumThreadParser {
     }
 
     private fun parseFallbackFloor(doc: Document, fallbackPost: ForumPost?): List<ForumFloor> {
-        val root = doc.selectFirst("article, main, #main, #wrap, body") ?: return emptyList()
+        val rawRoot = doc.selectFirst("article, main, #main, #wrap, body") ?: return emptyList()
+        val root = rawRoot.clone()
+        root.select("header, nav, footer, .nav, .header, .menu").remove()
         val blocks = extractBlocks(root, doc.baseUri())
         if (blocks.isEmpty()) return emptyList()
         return listOf(

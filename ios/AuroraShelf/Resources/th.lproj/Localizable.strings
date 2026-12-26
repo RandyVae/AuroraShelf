@@ -636,3 +636,17 @@
 "settings.forum_source_header" = "แหล่งฟอรัม · กำหนดค่าแล้ว %d แหล่ง";
 "forum.select_source" = "เลือกแหล่งฟอรัม";
 "settings.live_source_header" = "แหล่งถ่ายทอดสด · กำหนดค่าแล้ว %d แหล่ง";
+
+"cmd.forward_10s" = "ไปข้างหน้า 10 วินาที";
+"cmd.mute" = "ปิด/เปิดเสียง";
+"cmd.next_episode" = "ตอนถัดไป";
+"cmd.pip" = "ภาพซ้อนภาพ";
+"cmd.rewind_10s" = "ย้อนกลับ 10 วินาที";
+"player.forward_5s" = "ไปข้างหน้า 5 วินาที";
+"player.previous_episode" = "ตอนก่อนหน้า";
+"player.reconnecting" = "กำลังเชื่อมต่อใหม่…";
+"player.rewind_5s" = "ย้อนกลับ 5 วินาที";
+"player.speed_down" = "ลดความเร็ว";
+"player.speed_up" = "เพิ่มความเร็ว";
+"reader.next_page" = "หน้าถัดไป";
+"reader.prev_page" = "หน้าก่อนหน้า";

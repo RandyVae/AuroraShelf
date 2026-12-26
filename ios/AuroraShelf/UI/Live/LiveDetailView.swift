@@ -148,23 +148,34 @@ public struct LiveDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden(isFullScreen)
         .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
-        .onChange(of: coordinator.toggleFullScreenTrigger) { _, _ in
-            AuroraMotion.perform(AuroraMotion.cinema, reduceMotion: reduceMotion) {
-                isFullScreen.toggle()
-                if !isFullScreen {
-                    isLandscape = false
-                    PlayerOrientationCoordinator.shared.applyPhoneOrientation(landscape: false)
+        .onChange(of: coordinator.latestKeyEvent?.id) { _, _ in
+            guard let action = coordinator.latestKeyEvent?.action, !showChat else { return }
+            switch action {
+            case .toggleFullScreen:
+                AuroraMotion.perform(AuroraMotion.cinema, reduceMotion: reduceMotion) {
+                    isFullScreen.toggle()
+                    if !isFullScreen {
+                        isLandscape = false
+                        PlayerOrientationCoordinator.shared.applyPhoneOrientation(landscape: false)
+                    }
                 }
+            case .toggleFillMode:
+                isFillMode.toggle()
+                showHUD(isFillMode ? "player.fill_screen".localized : "player.original_ratio".localized)
+            case .exitFullscreenOrDismiss:
+                if isFullScreen {
+                    PlayerOrientationCoordinator.shared.applyPhoneOrientation(landscape: false)
+                    AuroraMotion.perform(AuroraMotion.cinema, reduceMotion: reduceMotion) {
+                        isFullScreen = false
+                        isLandscape = false
+                    }
+                } else {
+                    PlayerOrientationCoordinator.shared.resetToPortraitIfNeeded()
+                    onDismiss()
+                }
+            default:
+                break
             }
-        }
-        .onKeyPress(.escape) {
-            guard isFullScreen else { return .ignored }
-            PlayerOrientationCoordinator.shared.applyPhoneOrientation(landscape: false)
-            AuroraMotion.perform(AuroraMotion.cinema, reduceMotion: reduceMotion) {
-                isFullScreen = false
-                isLandscape = false
-            }
-            return .handled
         }
         .onAppear {
             let args = CommandLine.arguments

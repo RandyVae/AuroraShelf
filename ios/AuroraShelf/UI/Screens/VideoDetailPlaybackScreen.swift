@@ -2,6 +2,7 @@ import SwiftUI
 import AVKit
 import Combine
 import MediaPlayer
+import Network
 
 /// 影视二级详情与内嵌播放一体化界面
 /// - 流转层对标 YouTube：实时感知 `AVPlayerItem.presentationSize`，横片点全屏自动横屏满铺、竖片点全屏保持竖屏满铺，支持重力感应自动进出全屏与竖片内嵌滚动收折；
@@ -82,7 +83,23 @@ public struct VideoDetailPlaybackScreen: View {
     @State private var didPlayToEndObserverToken: NSObjectProtocol?
     @State private var failedToPlayObserverToken: NSObjectProtocol?
     @State private var recoveryStage: Int = 0
+    @State private var recoveryPolicy = PlaybackRecoveryPolicy()
+    @State private var currentUpstreamURL: URL? = nil
+    @State private var currentRelayURL: URL? = nil
+    @State private var isPlayingLocalOffline: Bool = false
+    @State private var userWantsPlaying: Bool = true
+    @State private var isInPlaceRecovering: Bool = false
     @State private var currentPlayUsedRelay: Bool = false
+    @State private var stalledObserverToken: NSObjectProtocol?
+    @State private var timeControlObserver: NSKeyValueObservation?
+    @State private var interruptionObserverToken: NSObjectProtocol?
+    @State private var foregroundObserverTokens: [NSObjectProtocol] = []
+    @State private var rebindObserverToken: NSObjectProtocol?
+    @State private var stallWatchdogTask: Task<Void, Never>?
+    @State private var stablePlayResetTask: Task<Void, Never>?
+    @State private var recoveryTask: Task<Void, Never>?
+    @State private var pathMonitor: NWPathMonitor?
+    @State private var lastNetworkSatisfied: Bool = true
     @State private var webEmbedSource: PlaybackSourceResult? = nil
     @State private var verifyPluginKey: String? = nil
     @State private var showVerifySheet: Bool = false
@@ -358,20 +375,18 @@ public struct VideoDetailPlaybackScreen: View {
                 showControls = true
             }
         }
-        .onChange(of: coordinator.togglePlayPauseTrigger) { _, _ in
-            togglePlayPause()
-        }
-        .onChange(of: coordinator.toggleFullScreenTrigger) { _, _ in
-            if isFullScreen {
-                exitAdaptiveFullscreen()
-            } else {
-                enterAdaptiveFullscreen()
-            }
+        .onChange(of: coordinator.latestKeyEvent?.id) { _, _ in
+            guard let event = coordinator.latestKeyEvent,
+                  !isShowingEpisodePicker,
+                  !isShowingInSight,
+                  !showVerifySheet else { return }
+            handlePlayerKeyAction(event.action)
         }
         .onAppear {
             isViewDismissed = false
             VideoPreloadManager.shared.setPlaybackActive(true)
             setupDeviceOrientationTrackingIfNeeded()
+            setupResilienceMonitorsIfNeeded()
             let args = CommandLine.arguments
             if args.contains("--detail-landscape") {
                 enterAdaptiveFullscreen(forceLandscapeOverride: true)
@@ -386,6 +401,7 @@ public struct VideoDetailPlaybackScreen: View {
             isViewDismissed = true
             VideoPreloadManager.shared.setPlaybackActive(false)
             tearDownDeviceOrientationTracking()
+            tearDownResilienceMonitors()
             restoreBrightnessAndOrientationIfNeeded()
             cleanupPlayer(forceStopPlayer: !PictureInPictureManager.shared.isPiPActiveOrStarting)
         }
@@ -417,56 +433,6 @@ public struct VideoDetailPlaybackScreen: View {
             )
             .presentationDetents([.fraction(0.55), .large])
             .presentationDragIndicator(.visible)
-        }
-        .focusable()
-        .focusEffectDisabled()
-        .onKeyPress(.space) {
-            togglePlayPause()
-            return .handled
-        }
-        .onKeyPress(.leftArrow) {
-            seekRelative(-10)
-            showHud(icon: "gobackward.10", text: "player.rewind_10s".localized)
-            return .handled
-        }
-        .onKeyPress(.rightArrow) {
-            seekRelative(10)
-            showHud(icon: "goforward.10", text: "player.forward_10s".localized)
-            return .handled
-        }
-        .onKeyPress(characters: CharacterSet(charactersIn: "jJ")) { _ in
-            seekRelative(-10)
-            showHud(icon: "gobackward.10", text: "player.rewind_10s".localized)
-            return .handled
-        }
-        .onKeyPress(characters: CharacterSet(charactersIn: "kK")) { _ in
-            togglePlayPause()
-            return .handled
-        }
-        .onKeyPress(characters: CharacterSet(charactersIn: "lL")) { _ in
-            seekRelative(10)
-            showHud(icon: "goforward.10", text: "player.forward_10s".localized)
-            return .handled
-        }
-        .onKeyPress(characters: CharacterSet(charactersIn: "mM")) { _ in
-            toggleMute()
-            return .handled
-        }
-        .onKeyPress(characters: CharacterSet(charactersIn: "fF")) { _ in
-            if isFullScreen {
-                exitAdaptiveFullscreen()
-            } else {
-                enterAdaptiveFullscreen()
-            }
-            return .handled
-        }
-        .onKeyPress(.escape) {
-            if isFullScreen {
-                exitAdaptiveFullscreen()
-            } else {
-                dismissView()
-            }
-            return .handled
         }
         .enableSwipeBack(isEnabled: !isFullScreen, allowsContentSwipe: false) {
             dismissView()
@@ -2112,6 +2078,10 @@ public struct VideoDetailPlaybackScreen: View {
         if let localURL = await downloadManager.playableLocalURL(for: video, episode: currentEpisode) {
             guard activeResolveID == resolveID, !isViewDismissed, !Task.isCancelled else { return }
             resolveStatus = "player.loading_offline".localized
+            isPlayingLocalOffline = true
+            currentUpstreamURL = localURL
+            currentRelayURL = nil
+            currentPlayUsedRelay = false
             initPlayer(url: localURL, referer: nil)
             isResolving = false
             return
@@ -2131,6 +2101,9 @@ public struct VideoDetailPlaybackScreen: View {
                 self.player = nil
                 self.webEmbedSource = result
                 self.verifyPluginKey = nil
+                self.isPlayingLocalOffline = false
+                self.currentUpstreamURL = result.url
+                self.currentRelayURL = nil
                 self.isPlaying = false
                 self.isBuffering = false
                 self.isResolving = false
@@ -2138,6 +2111,8 @@ public struct VideoDetailPlaybackScreen: View {
             }
             self.webEmbedSource = nil
             self.verifyPluginKey = nil
+            self.isPlayingLocalOffline = false
+            self.currentUpstreamURL = result.url
             let isHLS = result.url.path.lowercased().hasSuffix(".m3u8") || result.url.absoluteString.lowercased().contains(".m3u8")
             let hasPrebuffered = HLSLoopbackRelayServer.shared.hasPrebufferedData(for: result.url)
             let isTwimg = result.url.host?.lowercased().hasSuffix("twimg.com") == true
@@ -2151,9 +2126,11 @@ public struct VideoDetailPlaybackScreen: View {
                ) {
                 guard activeResolveID == resolveID, !isViewDismissed, !Task.isCancelled else { return }
                 currentPlayUsedRelay = true
+                currentRelayURL = relayURL
                 initPlayer(url: relayURL, referer: nil, headers: [:], hasPrebuffered: hasPrebuffered)
             } else {
                 currentPlayUsedRelay = false
+                currentRelayURL = nil
                 initPlayer(url: result.url, referer: result.referer, headers: result.headers, hasPrebuffered: false)
             }
             isResolving = false
@@ -2178,47 +2155,27 @@ public struct VideoDetailPlaybackScreen: View {
             try? AVAudioSession.sharedInstance().setActive(true)
         }
 
-        var assetOptions: [String: Any] = [:]
-        var httpHeaders: [String: String] = [
-            "User-Agent": PlaybackSourceResult.defaultUserAgent
-        ]
-        if let cleanRef = HLSLoopbackRelayServer.sanitizeRefererHeader(referer, for: url),
-           let refURL = URL(string: cleanRef) {
-            httpHeaders["Referer"] = refURL.absoluteString
-            if refURL.host?.lowercased() == url.host?.lowercased() {
-                let origin = (refURL.scheme.map { "\($0)://" } ?? "") + (refURL.host ?? "")
-                if !origin.isEmpty {
-                    httpHeaders["Origin"] = origin
-                }
-            }
-        }
-        for (k, v) in headers {
-            if k.caseInsensitiveCompare("Origin") == .orderedSame,
-               let originHost = URL(string: v)?.host?.lowercased(),
-               let targetHost = url.host?.lowercased(),
-               originHost != targetHost {
-                continue
-            }
-            if k.caseInsensitiveCompare("Referer") == .orderedSame,
-               HLSLoopbackRelayServer.sanitizeRefererHeader(v, for: url) == nil {
-                continue
-            }
-            httpHeaders[k] = v
-        }
-        assetOptions["AVURLAssetHTTPHeaderFieldsKey"] = httpHeaders
-        let asset = AVURLAsset(url: url, options: assetOptions)
-        let playerItem = AVPlayerItem(asset: asset)
-        playerItem.preferredForwardBufferDuration = 1.5
-        playerItem.canUseNetworkResourcesForLiveStreamingWhilePaused = true
+        let playerItem = PlaybackRecoveryPolicy.buildPlayerItem(
+            url: url,
+            referer: referer,
+            headers: headers,
+            forwardBufferSeconds: 25.0
+        )
 
         let p = AVPlayer(playerItem: playerItem)
         if hasPrebuffered {
             p.automaticallyWaitsToMinimizeStalling = false
         }
+        self.userWantsPlaying = true
         self.isBuffering = true
         self.player = p
         self.isMuted = false
         self.lastSavedSecond = -1
+        let savedMs = self.progressStore.record(for: self.currentVideo).flatMap { rec in
+            (!rec.isManuallyCompleted && rec.positionMs > 3_000 && rec.progressRatio < 0.95) ? rec.positionMs : nil
+        } ?? 0
+        self.recoveryPolicy.resetForNewVideo(initialPositionSec: Double(savedMs) / 1000.0)
+        self.recoveryStage = 0
         attachObservers(to: p, applyResumeSeek: true)
     }
 
@@ -2226,7 +2183,8 @@ public struct VideoDetailPlaybackScreen: View {
         to p: AVPlayer,
         applyResumeSeek: Bool = false,
         preservePlaybackState: Bool = false,
-        wasPlaying: Bool = true
+        wasPlaying: Bool = true,
+        exactResumeSec: Double? = nil
     ) {
         guard let playerItem = p.currentItem else { return }
         self.player = p
@@ -2239,7 +2197,12 @@ public struct VideoDetailPlaybackScreen: View {
         if playerItem.presentationSize.width > 1 && playerItem.presentationSize.height > 1 {
             self.videoPresentationSize = playerItem.presentationSize
         }
-        self.currentTime = max(0, CMTimeGetSeconds(p.currentTime()))
+        if let exactResumeSec, exactResumeSec > 0.5 {
+            self.currentTime = exactResumeSec
+            self.recoveryPolicy.updatePosition(exactResumeSec, duration: self.duration)
+        } else {
+            self.currentTime = max(0, CMTimeGetSeconds(p.currentTime()))
+        }
         self.loadMediaSelectionGroups(for: playerItem)
         self.configureRemoteTransportControls()
         self.updateNowPlayingMetadata()
@@ -2308,8 +2271,19 @@ public struct VideoDetailPlaybackScreen: View {
                         return
                     }
                     self.isPlaying = true
+                    self.userWantsPlaying = true
                     self.loadMediaSelectionGroups(for: item)
-                    if applyResumeSeek,
+                    if let exactResumeSec, exactResumeSec > 0.5 {
+                        self.currentTime = exactResumeSec
+                        let cmTime = CMTime(seconds: exactResumeSec, preferredTimescale: 600)
+                        p.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+                            Task { @MainActor in
+                                if !self.isViewDismissed, self.player === p, self.userWantsPlaying {
+                                    p.playImmediately(atRate: self.playbackRate > 0 ? self.playbackRate : 1.0)
+                                }
+                            }
+                        }
+                    } else if applyResumeSeek,
                        let record = self.progressStore.record(for: self.currentVideo),
                        !record.isManuallyCompleted,
                        record.positionMs > 3_000,
@@ -2344,6 +2318,64 @@ public struct VideoDetailPlaybackScreen: View {
             }
         }
 
+        if let oldStalledToken = stalledObserverToken {
+            NotificationCenter.default.removeObserver(oldStalledToken)
+            stalledObserverToken = nil
+        }
+        stalledObserverToken = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemPlaybackStalled,
+            object: playerItem,
+            queue: .main
+        ) { [self] _ in
+            Task { @MainActor in
+                guard !self.isViewDismissed, self.player === p, self.player?.currentItem === playerItem, !self.isPlayingLocalOffline else { return }
+                self.isBuffering = true
+                self.startStallWatchdog(delaySeconds: 3.5)
+            }
+        }
+
+        timeControlObserver?.invalidate()
+        timeControlObserver = p.observe(\.timeControlStatus, options: [.new]) { [self] observedPlayer, _ in
+            let status = observedPlayer.timeControlStatus
+            Task { @MainActor in
+                guard !self.isViewDismissed, self.player === observedPlayer else { return }
+                switch status {
+                case .playing:
+                    self.isBuffering = false
+                    self.isPlaying = true
+                    self.stallWatchdogTask?.cancel()
+                    self.stallWatchdogTask = nil
+                    self.stablePlayResetTask?.cancel()
+                    self.stablePlayResetTask = Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(PlaybackRecoveryPolicy.stablePlaybackResetSeconds))
+                        guard !Task.isCancelled, !self.isViewDismissed, self.player?.timeControlStatus == .playing else { return }
+                        self.recoveryPolicy.recordStablePlayback(elapsedSinceReady: PlaybackRecoveryPolicy.stablePlaybackResetSeconds)
+                        self.recoveryStage = 0
+                    }
+                case .waitingToPlayAtSpecifiedRate:
+                    self.isBuffering = true
+                    self.stablePlayResetTask?.cancel()
+                    self.stablePlayResetTask = nil
+                    if self.userWantsPlaying, !self.isPlayingLocalOffline {
+                        let relayDead = self.currentRelayURL.map { !HLSLoopbackRelayServer.shared.isRelayURLReachable($0) } ?? false
+                        if relayDead || observedPlayer.currentItem?.status == .failed || observedPlayer.error != nil {
+                            self.recoveryPolicy.resetForNetworkOrUserAction()
+                            self.performInPlaceRecovery(reason: "player.reconnecting".localized, immediate: true)
+                        } else {
+                            self.startStallWatchdog(delaySeconds: 10.0)
+                        }
+                    }
+                case .paused:
+                    self.stablePlayResetTask?.cancel()
+                    self.stablePlayResetTask = nil
+                    self.stallWatchdogTask?.cancel()
+                    self.stallWatchdogTask = nil
+                @unknown default:
+                    break
+                }
+            }
+        }
+
         let interval = CMTime(seconds: 0.4, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
         timeObserverToken = p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [self] time in
             let cur = CMTimeGetSeconds(time)
@@ -2359,6 +2391,7 @@ public struct VideoDetailPlaybackScreen: View {
                 guard !self.isScrubbing, !self.isSeeking else { return }
                 guard cur.isFinite && cur >= 0 else { return }
                 self.currentTime = cur
+                self.recoveryPolicy.updatePosition(cur, duration: self.duration)
                 let sec = Int(cur)
                 if sec != self.lastSavedSecond {
                     self.updateNowPlayingElapsedTime(cur)
@@ -2494,16 +2527,116 @@ public struct VideoDetailPlaybackScreen: View {
         }
     }
 
+    private static let supportedSpeedSteps: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+
+    private func handlePlayerKeyAction(_ action: PlayerKeyAction) {
+        switch action {
+        case .togglePlayPause:
+            togglePlayPause()
+            showHud(icon: isPlaying ? "play.fill" : "pause.fill", text: isPlaying ? "player.play".localized : "player.pause".localized)
+        case .seekRelative(let delta):
+            seekRelative(delta)
+            let secs = Int(abs(delta))
+            let icon = delta < 0 ? "gobackward.\(secs == 5 ? 5 : 10)" : "goforward.\(secs == 5 ? 5 : 10)"
+            let label = delta < 0
+                ? (secs == 5 ? "player.rewind_5s".localized : "player.rewind_10s".localized)
+                : (secs == 5 ? "player.forward_5s".localized : "player.forward_10s".localized)
+            showHud(icon: icon, text: label)
+        case .seekFraction(let fraction):
+            guard duration > 0 else { return }
+            let target = min(max(duration * fraction, 0), duration)
+            seekTo(time: target)
+            showHud(icon: "clock.fill", text: formatTime(target))
+        case .adjustVolume(let delta):
+            guard let p = player else { return }
+            let next = min(max(p.volume + delta, 0), 1)
+            p.volume = next
+            p.isMuted = (next == 0)
+            isMuted = (next == 0)
+            if next > 0.05 { gestureInitialValue = CGFloat(next) }
+            let icon = next > 0.5 ? "speaker.wave.3.fill" : (next > 0 ? "speaker.wave.1.fill" : "speaker.slash.fill")
+            showHud(icon: icon, text: "player.volume".localized, progress: Double(next))
+        case .toggleMute:
+            toggleMute()
+        case .toggleFullScreen:
+            if isFullScreen {
+                exitAdaptiveFullscreen()
+            } else {
+                enterAdaptiveFullscreen()
+            }
+        case .exitFullscreenOrDismiss:
+            if isFullScreen {
+                exitAdaptiveFullscreen()
+            } else {
+                dismissView()
+            }
+        case .togglePiP:
+            guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+            AuroraHaptics.impact(.medium)
+            PictureInPictureManager.shared.toggle()
+            showHud(icon: PictureInPictureManager.shared.isActive ? "pip.exit" : "pip.enter", text: "player.pip".localized)
+        case .toggleFillMode:
+            toggleFillMode()
+        case .adjustSpeed(let step):
+            let steps = Self.supportedSpeedSteps
+            let curIdx = steps.enumerated().min(by: { abs($0.element - playbackRate) < abs($1.element - playbackRate) })?.offset ?? 2
+            let nextIdx = min(max(curIdx + step, 0), steps.count - 1)
+            let nextRate = steps[nextIdx]
+            playbackRate = nextRate
+            if isPlaying {
+                player?.rate = nextRate
+            }
+            showHud(icon: "gauge.with.needle", text: String(format: "%.2gx", nextRate))
+        case .nextEpisode:
+            guard let cur = currentEpisode,
+                  let nextEp = episodes.first(where: { $0.number == cur.number + 1 }) else { return }
+            showHud(icon: "forward.end.fill", text: nextEp.label)
+            switchEpisode(nextEp)
+        case .previousEpisode:
+            guard let cur = currentEpisode,
+                  let prevEp = episodes.last(where: { $0.number < cur.number }) else { return }
+            showHud(icon: "backward.end.fill", text: prevEp.label)
+            switchEpisode(prevEp)
+        case .speedBoost(let boosting):
+            handleSpeedBoostChanged(boosting)
+            if boosting {
+                showHud(icon: "forward.fill", text: "player.boost_2x".localized)
+            }
+        case .comicNextPage, .comicPreviousPage:
+            break
+        }
+    }
+
     private func togglePlayPause() {
-        guard let p = player else { return }
+        guard let p = player else {
+            if resolveError != nil {
+                resolveError = nil
+                recoveryPolicy.resetForNetworkOrUserAction()
+                userWantsPlaying = true
+                Task { await startPlayback(for: currentVideo, forceFresh: true, useRelay: true) }
+            }
+            return
+        }
         AuroraHaptics.impact(.light)
         if isPlaying {
+            userWantsPlaying = false
             isSpeedBoosting = false
             p.pause()
             isPlaying = false
             UIApplication.shared.isIdleTimerDisabled = false
             hideControlsTask?.cancel()
         } else {
+            userWantsPlaying = true
+            Task.detached(priority: .userInitiated) {
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
+                try? AVAudioSession.sharedInstance().setActive(true)
+            }
+            let relayBroken = currentRelayURL.map { !HLSLoopbackRelayServer.shared.isRelayURLReachable($0) } ?? false
+            if !isPlayingLocalOffline && (p.currentItem == nil || p.currentItem?.status == .failed || p.error != nil || relayBroken) {
+                recoveryPolicy.resetForNetworkOrUserAction()
+                performInPlaceRecovery(reason: "player.reconnecting".localized, immediate: true)
+                return
+            }
             p.play()
             if playbackRate != 1.0 {
                 p.rate = playbackRate
@@ -2511,6 +2644,9 @@ public struct VideoDetailPlaybackScreen: View {
             isPlaying = true
             UIApplication.shared.isIdleTimerDisabled = true
             scheduleHideControls()
+            if !isPlayingLocalOffline {
+                startStallWatchdog(delaySeconds: 4.5)
+            }
         }
         updateNowPlayingMetadata()
     }
@@ -2733,6 +2869,13 @@ public struct VideoDetailPlaybackScreen: View {
             progressStore.flushPendingPersist()
         }
         hideControlsTask?.cancel()
+        stallWatchdogTask?.cancel()
+        stallWatchdogTask = nil
+        stablePlayResetTask?.cancel()
+        stablePlayResetTask = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        isInPlaceRecovering = false
         subtitleSelectionGroup = nil
         audioSelectionGroup = nil
         itemStatusObserver?.invalidate()
@@ -2741,6 +2884,8 @@ public struct VideoDetailPlaybackScreen: View {
         itemDurationObserver = nil
         itemPresentationSizeObserver?.invalidate()
         itemPresentationSizeObserver = nil
+        timeControlObserver?.invalidate()
+        timeControlObserver = nil
         if let token = didPlayToEndObserverToken {
             NotificationCenter.default.removeObserver(token)
             didPlayToEndObserverToken = nil
@@ -2748,6 +2893,10 @@ public struct VideoDetailPlaybackScreen: View {
         if let token = failedToPlayObserverToken {
             NotificationCenter.default.removeObserver(token)
             failedToPlayObserverToken = nil
+        }
+        if let token = stalledObserverToken {
+            NotificationCenter.default.removeObserver(token)
+            stalledObserverToken = nil
         }
         if let token = timeObserverToken, let p = player {
             p.removeTimeObserver(token)
@@ -2758,7 +2907,13 @@ public struct VideoDetailPlaybackScreen: View {
             PictureInPictureManager.shared.retainPlayerForPiP(
                 player: activePlayer,
                 video: currentVideo,
-                duration: duration
+                duration: duration,
+                positionSec: max(currentTime, recoveryPolicy.lastKnownGoodPositionSec),
+                currentStreamURL: currentUpstreamURL,
+                currentRelayURL: currentRelayURL,
+                isLocalOffline: isPlayingLocalOffline,
+                playbackRate: playbackRate,
+                wantsPlaying: userWantsPlaying
             )
         } else {
             tearDownRemoteTransportControls(clearMetadata: isViewDismissed || forceStopPlayer)
@@ -2817,25 +2972,278 @@ public struct VideoDetailPlaybackScreen: View {
         }
     }
 
+    private func setupResilienceMonitorsIfNeeded() {
+        let center = NotificationCenter.default
+        if foregroundObserverTokens.isEmpty {
+            for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
+                let tok = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                    Task { @MainActor in
+                        await self.handleWakeOrForeground()
+                    }
+                }
+                foregroundObserverTokens.append(tok)
+            }
+        }
+        if interruptionObserverToken == nil {
+            interruptionObserverToken = center.addObserver(
+                forName: AVAudioSession.interruptionNotification,
+                object: nil,
+                queue: .main
+            ) { note in
+                let rawType = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) ?? 0
+                let rawOpt = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt) ?? 0
+                Task { @MainActor in
+                    guard !self.isViewDismissed else { return }
+                    guard let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+                    if type == .began {
+                        if self.duration > 5.0, self.currentTime > 1.0 {
+                            self.progressStore.updateProgress(
+                                video: self.currentVideo,
+                                positionMs: Int64(self.currentTime * 1000),
+                                durationMs: Int64(self.duration * 1000)
+                            )
+                            self.progressStore.flushPendingPersist()
+                        }
+                    } else if type == .ended {
+                        let shouldResume = AVAudioSession.InterruptionOptions(rawValue: rawOpt).contains(.shouldResume)
+                        if shouldResume || self.userWantsPlaying {
+                            await self.handleWakeOrForeground(forceResume: true)
+                        }
+                    }
+                }
+            }
+        }
+        if rebindObserverToken == nil {
+            rebindObserverToken = center.addObserver(
+                forName: HLSLoopbackRelayServer.didRebindPortNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                Task { @MainActor in
+                    guard !self.isViewDismissed,
+                          self.currentPlayUsedRelay,
+                          !self.isPlayingLocalOffline,
+                          self.webEmbedSource == nil else { return }
+                    self.recoveryPolicy.resetForNetworkOrUserAction()
+                    self.performInPlaceRecovery(reason: "player.reconnecting".localized, immediate: true)
+                }
+            }
+        }
+        if pathMonitor == nil {
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { path in
+                let satisfied = (path.status == .satisfied)
+                Task { @MainActor in
+                    let cameBack = satisfied && !self.lastNetworkSatisfied
+                    self.lastNetworkSatisfied = satisfied
+                    guard cameBack, !self.isViewDismissed, !self.isPlayingLocalOffline else { return }
+                    if self.resolveError != nil ||
+                        self.player?.currentItem?.status == .failed ||
+                        self.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate ||
+                        (self.userWantsPlaying && self.isBuffering) {
+                        self.recoveryPolicy.resetForNetworkOrUserAction()
+                        self.performInPlaceRecovery(reason: "player.reconnecting".localized, immediate: true)
+                    }
+                }
+            }
+            monitor.start(queue: DispatchQueue(label: "com.aurorashelf.video.netmonitor"))
+            pathMonitor = monitor
+        }
+    }
+
+    private func tearDownResilienceMonitors() {
+        stallWatchdogTask?.cancel()
+        stallWatchdogTask = nil
+        stablePlayResetTask?.cancel()
+        stablePlayResetTask = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        let center = NotificationCenter.default
+        for tok in foregroundObserverTokens { center.removeObserver(tok) }
+        foregroundObserverTokens.removeAll()
+        if let tok = interruptionObserverToken {
+            center.removeObserver(tok)
+            interruptionObserverToken = nil
+        }
+        if let tok = rebindObserverToken {
+            center.removeObserver(tok)
+            rebindObserverToken = nil
+        }
+        pathMonitor?.cancel()
+        pathMonitor = nil
+    }
+
+    private func handleWakeOrForeground(forceResume: Bool = false) async {
+        guard !isViewDismissed, webEmbedSource == nil else { return }
+        _ = await HLSLoopbackRelayServer.shared.ensureHealthyOnWake()
+        guard !isPlayingLocalOffline else {
+            if forceResume, userWantsPlaying, let p = player {
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
+                try? AVAudioSession.sharedInstance().setActive(true)
+                p.playImmediately(atRate: playbackRate > 0 ? playbackRate : 1.0)
+                isPlaying = true
+            }
+            return
+        }
+        let relayBroken = currentRelayURL.map { !HLSLoopbackRelayServer.shared.isRelayURLReachable($0) } ?? false
+        let itemDead = player == nil || player?.currentItem == nil || player?.currentItem?.status == .failed || player?.error != nil
+        if relayBroken || (userWantsPlaying && (itemDead || resolveError != nil)) {
+            recoveryPolicy.resetForNetworkOrUserAction()
+            performInPlaceRecovery(reason: "player.reconnecting".localized, immediate: true)
+        } else if forceResume, userWantsPlaying, let p = player {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
+            try? AVAudioSession.sharedInstance().setActive(true)
+            p.playImmediately(atRate: playbackRate > 0 ? playbackRate : 1.0)
+            isPlaying = true
+        }
+    }
+
+    private func startStallWatchdog(delaySeconds: Double) {
+        stallWatchdogTask?.cancel()
+        let startPos = currentTime
+        stallWatchdogTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delaySeconds))
+            guard !Task.isCancelled, !self.isViewDismissed, !self.isPlayingLocalOffline, self.userWantsPlaying else { return }
+            let stillStuck = (self.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate)
+                || (self.player?.currentItem?.status == .failed)
+                || (self.player?.error != nil)
+                || (self.isBuffering && abs(self.currentTime - startPos) < 0.25)
+            if stillStuck {
+                self.performInPlaceRecovery(reason: "player.reconnecting".localized, immediate: true)
+            }
+        }
+    }
+
+    private func performInPlaceRecovery(reason: String, immediate: Bool) {
+        guard !isViewDismissed, !isPlayingLocalOffline, !isInPlaceRecovering else { return }
+        guard let plan = recoveryPolicy.nextRecoveryPlan(isLocalOffline: isPlayingLocalOffline) else {
+            self.isBuffering = false
+            self.resolveError = reason.isEmpty ? "player.decode_failed".localized : reason
+            UIApplication.shared.isIdleTimerDisabled = false
+            return
+        }
+        isInPlaceRecovering = true
+        isBuffering = true
+        resolveError = nil
+        resolveStatus = "player.reconnecting".localized
+        recoveryStage = plan.attemptIndex + 1
+        recoveryPolicy.updatePosition(currentTime, duration: duration)
+        let savedPos = recoveryPolicy.lastKnownGoodPositionSec
+        let targetVideo = currentVideo
+        recoveryTask?.cancel()
+        recoveryTask = Task { @MainActor in
+            var shouldClearRecoveringFlag = true
+            defer {
+                if shouldClearRecoveringFlag {
+                    self.isInPlaceRecovering = false
+                }
+            }
+            let delay = immediate ? 0.0 : plan.delaySeconds
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+            }
+            guard !Task.isCancelled, !self.isViewDismissed else { return }
+            _ = await HLSLoopbackRelayServer.shared.ensureHealthyOnWake()
+            do {
+                let result = try await VideoPreloadManager.shared.resolveFresh(
+                    video: targetVideo,
+                    alternateLineIndex: plan.alternateLineIndex
+                )
+                guard !Task.isCancelled, !self.isViewDismissed, self.currentVideo.playbackUrl == targetVideo.playbackUrl else { return }
+                if result.isWebEmbed {
+                    self.webEmbedSource = result
+                    self.isBuffering = false
+                    return
+                }
+                self.webEmbedSource = nil
+                self.currentUpstreamURL = result.url
+                let isHLS = result.url.path.lowercased().hasSuffix(".m3u8") || result.url.absoluteString.lowercased().contains(".m3u8")
+                let isTwimg = result.url.host?.lowercased().hasSuffix("twimg.com") == true
+                let finalURL: URL
+                let ref: String?
+                let hdrs: [String: String]
+                if (isHLS || isTwimg || self.currentPlayUsedRelay),
+                   let relayURL = await HLSLoopbackRelayServer.shared.relayURL(
+                       for: result.url,
+                       referer: result.referer,
+                       headers: result.headers,
+                       isHLS: isHLS
+                   ) {
+                    finalURL = relayURL
+                    ref = nil
+                    hdrs = [:]
+                    self.currentPlayUsedRelay = true
+                    self.currentRelayURL = relayURL
+                } else {
+                    finalURL = result.url
+                    ref = result.referer
+                    hdrs = result.headers
+                    self.currentPlayUsedRelay = false
+                    self.currentRelayURL = nil
+                }
+                let freshItem = PlaybackRecoveryPolicy.buildPlayerItem(
+                    url: finalURL,
+                    referer: ref,
+                    headers: hdrs,
+                    forwardBufferSeconds: 25.0
+                )
+                if let existingPlayer = self.player {
+                    // Reuse the exact same AVPlayer instance so PiP never drops and the viewport avoids black teardown.
+                    self.itemStatusObserver?.invalidate()
+                    self.itemStatusObserver = nil
+                    self.itemDurationObserver?.invalidate()
+                    self.itemDurationObserver = nil
+                    self.itemPresentationSizeObserver?.invalidate()
+                    self.itemPresentationSizeObserver = nil
+                    self.timeControlObserver?.invalidate()
+                    self.timeControlObserver = nil
+                    if let tok = self.timeObserverToken {
+                        existingPlayer.removeTimeObserver(tok)
+                        self.timeObserverToken = nil
+                    }
+                    existingPlayer.replaceCurrentItem(with: freshItem)
+                    self.attachObservers(
+                        to: existingPlayer,
+                        applyResumeSeek: false,
+                        preservePlaybackState: false,
+                        wasPlaying: self.userWantsPlaying,
+                        exactResumeSec: savedPos
+                    )
+                    self.showHud(icon: "arrow.trianglehead.2.clockwise", text: "player.reconnecting".localized)
+                } else {
+                    let newPlayer = AVPlayer(playerItem: freshItem)
+                    self.player = newPlayer
+                    self.attachObservers(
+                        to: newPlayer,
+                        applyResumeSeek: false,
+                        preservePlaybackState: false,
+                        wasPlaying: self.userWantsPlaying,
+                        exactResumeSec: savedPos
+                    )
+                }
+            } catch {
+                guard !Task.isCancelled, !self.isViewDismissed else { return }
+                if self.recoveryPolicy.attemptCount < self.recoveryPolicy.maxAttempts {
+                    shouldClearRecoveringFlag = false
+                    self.isInPlaceRecovering = false
+                    self.performInPlaceRecovery(reason: error.localizedDescription, immediate: false)
+                } else {
+                    self.isBuffering = false
+                    self.resolveError = error.localizedDescription
+                    UIApplication.shared.isIdleTimerDisabled = false
+                }
+            }
+        }
+    }
+
     private func handlePlaybackFailure(errorDescription: String?) {
         self.isBuffering = false
         VideoPreloadManager.shared.invalidateCache(for: self.currentVideo.playbackUrl)
         guard !self.isViewDismissed else { return }
-        if self.recoveryStage < 2 {
-            self.recoveryStage += 1
-            let nextStage = self.recoveryStage
-            let targetVideo = self.currentVideo
-            Task { @MainActor in
-                await self.startPlayback(
-                    for: targetVideo,
-                    forceFresh: true,
-                    alternateLineIndex: max(nextStage - 1, 0),
-                    useRelay: true
-                )
-            }
+        if !self.isPlayingLocalOffline, self.recoveryPolicy.attemptCount < self.recoveryPolicy.maxAttempts {
+            self.performInPlaceRecovery(reason: errorDescription ?? "player.decode_failed".localized, immediate: false)
             return
         }
-        self.player = nil
         self.resolveError = errorDescription ?? "player.decode_failed".localized
         UIApplication.shared.isIdleTimerDisabled = false
     }

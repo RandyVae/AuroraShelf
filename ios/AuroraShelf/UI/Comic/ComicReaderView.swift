@@ -623,6 +623,38 @@ public struct ComicReaderView: View {
             restoreInitialProgressIfNeeded()
             loadPages()
         }
+        .onChange(of: PlayerCoordinator.shared.latestKeyEvent?.id) { _, _ in
+            guard let action = PlayerCoordinator.shared.latestKeyEvent?.action,
+                  !showChapterPicker else { return }
+            switch action {
+            case .comicNextPage:
+                guard !pages.isEmpty else { return }
+                let step = (isTwoPageSpread && horizontalSizeClass == .regular) ? 2 : 1
+                let nextPage = min(pages.count, currentPageNumber + step)
+                if nextPage != currentPageNumber {
+                    currentPageNumber = nextPage
+                    recordReadingProgress(pageNumber: nextPage)
+                    AuroraMotion.perform(AuroraMotion.quick, reduceMotion: reduceMotion) {
+                        scrollPosition.scrollTo(id: "page_\(nextPage)", anchor: .top)
+                    }
+                }
+            case .comicPreviousPage:
+                guard !pages.isEmpty else { return }
+                let step = (isTwoPageSpread && horizontalSizeClass == .regular) ? 2 : 1
+                let prevPage = max(1, currentPageNumber - step)
+                if prevPage != currentPageNumber {
+                    currentPageNumber = prevPage
+                    recordReadingProgress(pageNumber: prevPage)
+                    AuroraMotion.perform(AuroraMotion.quick, reduceMotion: reduceMotion) {
+                        scrollPosition.scrollTo(id: "page_\(prevPage)", anchor: .top)
+                    }
+                }
+            case .exitFullscreenOrDismiss:
+                dismissReader()
+            default:
+                break
+            }
+        }
         .onDisappear {
             flushCurrentProgress()
             pageLoadTask?.cancel()

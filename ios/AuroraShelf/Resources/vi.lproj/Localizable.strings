@@ -636,3 +636,17 @@
 "settings.forum_source_header" = "Nguồn diễn đàn · Đã cấu hình %d";
 "forum.select_source" = "Chọn nguồn diễn đàn";
 "settings.live_source_header" = "Nguồn phát trực tiếp · Đã cấu hình %d";
+
+"cmd.forward_10s" = "Tua tới 10 giây";
+"cmd.mute" = "Tắt/Bật tiếng";
+"cmd.next_episode" = "Tập tiếp theo";
+"cmd.pip" = "Hình trong hình";
+"cmd.rewind_10s" = "Tua lại 10 giây";
+"player.forward_5s" = "Tua tới 5 giây";
+"player.previous_episode" = "Tập trước";
+"player.reconnecting" = "Đang kết nối lại…";
+"player.rewind_5s" = "Tua lại 5 giây";
+"player.speed_down" = "Giảm tốc độ";
+"player.speed_up" = "Tăng tốc độ";
+"reader.next_page" = "Trang sau";
+"reader.prev_page" = "Trang trước";

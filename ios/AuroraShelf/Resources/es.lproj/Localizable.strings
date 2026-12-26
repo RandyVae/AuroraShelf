@@ -636,3 +636,17 @@
 "settings.forum_source_header" = "Fuentes de foro · %d configuradas";
 "forum.select_source" = "Seleccionar fuente de foro";
 "settings.live_source_header" = "Fuentes en vivo · %d configuradas";
+
+"cmd.forward_10s" = "Avanzar 10 s";
+"cmd.mute" = "Silenciar";
+"cmd.next_episode" = "Siguiente episodio";
+"cmd.pip" = "Imagen en imagen";
+"cmd.rewind_10s" = "Retroceder 10 s";
+"player.forward_5s" = "Avanzar 5 s";
+"player.previous_episode" = "Episodio anterior";
+"player.reconnecting" = "Reconectando…";
+"player.rewind_5s" = "Retroceder 5 s";
+"player.speed_down" = "Bajar velocidad";
+"player.speed_up" = "Subir velocidad";
+"reader.next_page" = "Página siguiente";
+"reader.prev_page" = "Página anterior";

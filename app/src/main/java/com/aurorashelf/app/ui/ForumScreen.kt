@@ -844,7 +844,7 @@ private fun ForumReader(post: ForumPost, onClose: () -> Unit) {
                     val parsed = if (cached != null) {
                         ForumThreadParser.parse(cached, targetUrl, post)
                     } else {
-                        val doc = ForumHttp.fetchDocument(targetUrl, mobileLayout = true)
+                        val doc = ForumHttp.fetchDocument(targetUrl, mobileLayout = false)
                         ForumPostCache.put(targetUrl, doc.outerHtml())
                         ForumThreadParser.parse(doc, post)
                     }

@@ -636,3 +636,17 @@
 "settings.forum_source_header" = "フォーラムソース · %d 件設定済み";
 "forum.select_source" = "フォーラムソースを選択";
 "settings.live_source_header" = "配信ソース · %d 件設定済み";
+
+"cmd.forward_10s" = "10秒早送り";
+"cmd.mute" = "ミュート切替";
+"cmd.next_episode" = "次のエピソード";
+"cmd.pip" = "ピクチャ・イン・ピクチャ";
+"cmd.rewind_10s" = "10秒巻き戻し";
+"player.forward_5s" = "5秒早送り";
+"player.previous_episode" = "前のエピソード";
+"player.reconnecting" = "再接続しています…";
+"player.rewind_5s" = "5秒巻き戻し";
+"player.speed_down" = "再生速度を下げる";
+"player.speed_up" = "再生速度を上げる";
+"reader.next_page" = "次のページ";
+"reader.prev_page" = "前のページ";

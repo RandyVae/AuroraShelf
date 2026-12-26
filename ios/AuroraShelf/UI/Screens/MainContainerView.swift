@@ -441,7 +441,25 @@ public struct MainContainerView: View {
     }
 }
 
+private extension UIResponder {
+    private static weak var auroraCapturedResponder: UIResponder?
+
+    static func auroraCurrentFirstResponder() -> UIResponder? {
+        auroraCapturedResponder = nil
+        UIApplication.shared.sendAction(#selector(auroraCaptureFirstResponder), to: nil, from: nil, for: nil)
+        return auroraCapturedResponder
+    }
+
+    @objc func auroraCaptureFirstResponder() {
+        Self.auroraCapturedResponder = self
+    }
+}
+
 final class ImmersiveNavigationController: UINavigationController {
+    private var rightArrowHoldTimer: DispatchWorkItem?
+    private var isRightArrowBoosting: Bool = false
+
+    override var canBecomeFirstResponder: Bool { true }
     override var childForStatusBarHidden: UIViewController? { topViewController }
     override var childForStatusBarStyle: UIViewController? { topViewController }
     override var childForHomeIndicatorAutoHidden: UIViewController? { topViewController }
@@ -449,6 +467,205 @@ final class ImmersiveNavigationController: UINavigationController {
         PlayerOrientationCoordinator.shared.supportedInterfaceOrientations(
             for: UIDevice.current.userInterfaceIdiom
         )
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        reclaimKeyboardFocusIfSafe()
+    }
+
+    func reclaimKeyboardFocusIfSafe() {
+        guard presentedViewController == nil, !isEditingTextInput() else { return }
+        if !isFirstResponder {
+            becomeFirstResponder()
+        }
+    }
+
+    private func isEditingTextInput() -> Bool {
+        guard let responder = UIResponder.auroraCurrentFirstResponder(), responder !== self else {
+            return false
+        }
+        return responder is UITextField || responder is UITextView || responder is UISearchBar
+    }
+
+    private func makePriorityCommand(
+        title: String,
+        input: String,
+        modifiers: UIKeyModifierFlags = [],
+        actionID: String,
+        allowMirroring: Bool = true
+    ) -> UIKeyCommand {
+        let cmd = UIKeyCommand(
+            title: title,
+            action: #selector(handleHardwareKeyCommand(_:)),
+            input: input,
+            modifierFlags: modifiers,
+            propertyList: actionID
+        )
+        cmd.wantsPriorityOverSystemBehavior = true
+        cmd.allowsAutomaticMirroring = allowMirroring
+        return cmd
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        guard presentedViewController == nil,
+              !isEditingTextInput(),
+              let route = PlayerCoordinator.shared.activeRoute else {
+            return nil
+        }
+
+        switch route {
+        case .video:
+            var commands: [UIKeyCommand] = [
+                makePriorityCommand(title: "player.play".localized, input: " ", actionID: "playPause"),
+                makePriorityCommand(title: "player.play".localized, input: "k", actionID: "playPause"),
+                makePriorityCommand(title: "player.rewind_5s".localized, input: UIKeyCommand.inputLeftArrow, actionID: "seekBack5", allowMirroring: false),
+                makePriorityCommand(title: "player.forward_5s".localized, input: UIKeyCommand.inputRightArrow, actionID: "seekFwd5", allowMirroring: false),
+                makePriorityCommand(title: "player.rewind_10s".localized, input: "j", actionID: "seekBack10"),
+                makePriorityCommand(title: "player.forward_10s".localized, input: "l", actionID: "seekFwd10"),
+                makePriorityCommand(title: "player.volume".localized, input: UIKeyCommand.inputUpArrow, actionID: "volUp"),
+                makePriorityCommand(title: "player.volume".localized, input: UIKeyCommand.inputDownArrow, actionID: "volDown"),
+                makePriorityCommand(title: "player.mute".localized, input: "m", actionID: "mute"),
+                makePriorityCommand(title: "cmd.toggle_fullscreen".localized, input: "f", actionID: "fullscreen"),
+                makePriorityCommand(title: "common.back".localized, input: UIKeyCommand.inputEscape, actionID: "escape"),
+                makePriorityCommand(title: "player.pip".localized, input: "p", actionID: "pip"),
+                makePriorityCommand(title: "player.previous_episode".localized, input: "p", modifiers: .shift, actionID: "prevEp"),
+                makePriorityCommand(title: "player.next_episode".localized, input: "n", actionID: "nextEp"),
+                makePriorityCommand(title: "player.next_episode".localized, input: "n", modifiers: .shift, actionID: "nextEp"),
+                makePriorityCommand(title: "player.fill_screen".localized, input: "c", actionID: "fillMode"),
+                makePriorityCommand(title: "player.speed_down".localized, input: "[", actionID: "speedDown"),
+                makePriorityCommand(title: "player.speed_up".localized, input: "]", actionID: "speedUp"),
+                makePriorityCommand(title: "player.speed_down".localized, input: ",", actionID: "speedDown"),
+                makePriorityCommand(title: "player.speed_up".localized, input: ".", actionID: "speedUp"),
+            ]
+            for digit in 0...9 {
+                commands.append(makePriorityCommand(title: "\(digit * 10)%", input: "\(digit)", actionID: "seekFrac:\(digit)"))
+            }
+            return commands
+
+        case .live:
+            return [
+                makePriorityCommand(title: "player.play".localized, input: " ", actionID: "playPause"),
+                makePriorityCommand(title: "player.play".localized, input: "k", actionID: "playPause"),
+                makePriorityCommand(title: "player.volume".localized, input: UIKeyCommand.inputUpArrow, actionID: "volUp"),
+                makePriorityCommand(title: "player.volume".localized, input: UIKeyCommand.inputDownArrow, actionID: "volDown"),
+                makePriorityCommand(title: "player.mute".localized, input: "m", actionID: "mute"),
+                makePriorityCommand(title: "cmd.toggle_fullscreen".localized, input: "f", actionID: "fullscreen"),
+                makePriorityCommand(title: "player.fill_screen".localized, input: "c", actionID: "fillMode"),
+                makePriorityCommand(title: "common.back".localized, input: UIKeyCommand.inputEscape, actionID: "escape"),
+            ]
+
+        case .comic:
+            return [
+                makePriorityCommand(title: "reader.next_page".localized, input: UIKeyCommand.inputRightArrow, actionID: "comicNext", allowMirroring: false),
+                makePriorityCommand(title: "reader.next_page".localized, input: UIKeyCommand.inputDownArrow, actionID: "comicNext"),
+                makePriorityCommand(title: "reader.next_page".localized, input: " ", actionID: "comicNext"),
+                makePriorityCommand(title: "reader.prev_page".localized, input: UIKeyCommand.inputLeftArrow, actionID: "comicPrev", allowMirroring: false),
+                makePriorityCommand(title: "reader.prev_page".localized, input: UIKeyCommand.inputUpArrow, actionID: "comicPrev"),
+                makePriorityCommand(title: "common.back".localized, input: UIKeyCommand.inputEscape, actionID: "escape"),
+            ]
+
+        case .forumPost, .game:
+            return [
+                makePriorityCommand(title: "common.back".localized, input: UIKeyCommand.inputEscape, actionID: "escape"),
+            ]
+        }
+    }
+
+    @objc private func handleHardwareKeyCommand(_ sender: UIKeyCommand) {
+        guard let actionID = sender.propertyList as? String else { return }
+        // Right arrow hold/tap is handled via pressesBegan/pressesEnded on video routes.
+        if actionID == "seekFwd5", (rightArrowHoldTimer != nil || isRightArrowBoosting) {
+            return
+        }
+        let coordinator = PlayerCoordinator.shared
+        switch actionID {
+        case "playPause": coordinator.dispatchKeyAction(.togglePlayPause)
+        case "seekBack5": coordinator.dispatchKeyAction(.seekRelative(-5))
+        case "seekFwd5": coordinator.dispatchKeyAction(.seekRelative(5))
+        case "seekBack10": coordinator.dispatchKeyAction(.seekRelative(-10))
+        case "seekFwd10": coordinator.dispatchKeyAction(.seekRelative(10))
+        case "volUp": coordinator.dispatchKeyAction(.adjustVolume(0.1))
+        case "volDown": coordinator.dispatchKeyAction(.adjustVolume(-0.1))
+        case "mute": coordinator.dispatchKeyAction(.toggleMute)
+        case "fullscreen": coordinator.dispatchKeyAction(.toggleFullScreen)
+        case "escape":
+            switch coordinator.activeRoute {
+            case .forumPost, .game:
+                coordinator.dismiss()
+            default:
+                coordinator.dispatchKeyAction(.exitFullscreenOrDismiss)
+            }
+        case "pip": coordinator.dispatchKeyAction(.togglePiP)
+        case "prevEp": coordinator.dispatchKeyAction(.previousEpisode)
+        case "nextEp": coordinator.dispatchKeyAction(.nextEpisode)
+        case "fillMode": coordinator.dispatchKeyAction(.toggleFillMode)
+        case "speedDown": coordinator.dispatchKeyAction(.adjustSpeed(-1))
+        case "speedUp": coordinator.dispatchKeyAction(.adjustSpeed(1))
+        case "comicNext": coordinator.dispatchKeyAction(.comicNextPage)
+        case "comicPrev": coordinator.dispatchKeyAction(.comicPreviousPage)
+        default:
+            if actionID.hasPrefix("seekFrac:"),
+               let digit = Int(actionID.dropFirst("seekFrac:".count)),
+               (0...9).contains(digit) {
+                coordinator.dispatchKeyAction(.seekFraction(Double(digit) / 10.0))
+            }
+        }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if case .video = PlayerCoordinator.shared.activeRoute,
+           presentedViewController == nil,
+           !isEditingTextInput(),
+           let press = presses.first(where: { $0.key?.keyCode == .keyboardRightArrow }),
+           let mods = press.key?.modifierFlags,
+           mods.isEmpty {
+            rightArrowHoldTimer?.cancel()
+            isRightArrowBoosting = false
+            let timer = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.isRightArrowBoosting = true
+                PlayerCoordinator.shared.dispatchKeyAction(.speedBoost(true))
+            }
+            rightArrowHoldTimer = timer
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: timer)
+            return
+        }
+        super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.key?.keyCode == .keyboardRightArrow }),
+           case .video = PlayerCoordinator.shared.activeRoute,
+           presentedViewController == nil,
+           !isEditingTextInput() {
+            if rightArrowHoldTimer != nil || isRightArrowBoosting {
+                rightArrowHoldTimer?.cancel()
+                rightArrowHoldTimer = nil
+                if isRightArrowBoosting {
+                    isRightArrowBoosting = false
+                    PlayerCoordinator.shared.dispatchKeyAction(.speedBoost(false))
+                } else {
+                    PlayerCoordinator.shared.dispatchKeyAction(.seekRelative(5))
+                }
+                return
+            }
+        }
+        super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.key?.keyCode == .keyboardRightArrow }),
+           (rightArrowHoldTimer != nil || isRightArrowBoosting) {
+            rightArrowHoldTimer?.cancel()
+            rightArrowHoldTimer = nil
+            if isRightArrowBoosting {
+                isRightArrowBoosting = false
+                PlayerCoordinator.shared.dispatchKeyAction(.speedBoost(false))
+            }
+            return
+        }
+        super.pressesCancelled(presses, with: event)
     }
 
     override func viewWillTransition(
@@ -570,6 +787,9 @@ private struct ImmersiveNavigationHost<RootContent: View, DestinationContent: Vi
             didShow viewController: UIViewController,
             animated: Bool
         ) {
+            if let immersiveNav = navigationController as? ImmersiveNavigationController {
+                immersiveNav.reclaimKeyboardFocusIfSafe()
+            }
             if viewController === rootController, displayedRoute != nil {
                 displayedRoute = nil
                 destinationController = nil

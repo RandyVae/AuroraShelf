@@ -1096,12 +1096,12 @@ private fun ThemeModeSelectorCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Info,
+                    imageVector = Icons.Filled.Settings,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(stringResource(R.string.theme_mode_title), style = MaterialTheme.typography.titleMedium)
+                    Text("外观模式", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "即时切换浅色、深色或跟随系统外观",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1116,9 +1116,9 @@ private fun ThemeModeSelectorCard(
                 modes.forEachIndexed { index, mode ->
                     val isSelected = mode == selectedMode
                     val label = when (mode) {
-                        ThemeMode.SYSTEM -> stringResource(R.string.theme_mode_system)
-                        ThemeMode.LIGHT -> stringResource(R.string.theme_mode_light)
-                        ThemeMode.DARK -> stringResource(R.string.theme_mode_dark)
+                        ThemeMode.SYSTEM -> "跟随系统"
+                        ThemeMode.LIGHT -> "浅色"
+                        ThemeMode.DARK -> "深色"
                     }
                     FilledTonalToggleButton(
                         checked = isSelected,
@@ -1158,7 +1158,7 @@ private fun ThemeModeSelectorCard(
 private fun AboutAndOpenSourceCard() {
     var showLicensesDialog by rememberSaveable { mutableStateOf(false) }
     val versionSummary = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
-    val aboutTitle = stringResource(R.string.about_open_source_title)
+    val aboutTitle = "关于与开源许可"
 
     if (showLicensesDialog) {
         AlertDialog(
@@ -1205,8 +1205,8 @@ private fun AboutAndOpenSourceCard() {
         SettingsNavigationRow(
             icon = { Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
             title = aboutTitle,
-            supporting = "查看当前构建版本与第三方开源组件许可声明",
-            value = versionSummary,
+            supporting = "当前版本 $versionSummary · 第三方开源组件许可声明",
+            value = "v${BuildConfig.VERSION_NAME}",
             onClick = { showLicensesDialog = true },
             modifier = Modifier.testTag("settings-about-licenses"),
         )

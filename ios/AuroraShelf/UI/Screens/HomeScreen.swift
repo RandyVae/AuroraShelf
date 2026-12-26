@@ -208,7 +208,8 @@ public struct HomeScreen: View {
                                         .foregroundStyle(AuroraColor.textSecondary)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 40)
+                                .padding(.top, 24)
+                                .padding(.bottom, 120)
                             } else {
                                 ForEach(repo.categoryShelves) { shelf in
                                     CategoryShelfView(

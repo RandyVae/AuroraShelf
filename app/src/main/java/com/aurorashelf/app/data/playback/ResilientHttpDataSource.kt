@@ -13,11 +13,14 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.aurorashelf.app.data.resilience.ResilientDns
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
@@ -621,20 +624,38 @@ internal class ResilientLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy
     override fun getMinimumLoadableRetryCount(dataType: Int): Int = 4
 
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-        val ex = loadErrorInfo.exception
-        val retryable = when (ex) {
-            is HttpDataSource.InvalidResponseCodeException -> isPolicyRetryableHttpStatus(ex.responseCode)
-            is SSLException, is SocketTimeoutException, is SocketException -> true
-            else -> ex.cause is SSLException || ex.cause is SocketTimeoutException
-        }
-        if (!retryable) {
-            return super.getRetryDelayMsFor(loadErrorInfo)
-        }
-        val shift = (loadErrorInfo.errorCount - 1).coerceIn(0, 3)
-        return (1_000L shl shift).coerceAtMost(5_000L)
+        return retryDelayMsFor(loadErrorInfo.exception, loadErrorInfo.errorCount)
+            ?: super.getRetryDelayMsFor(loadErrorInfo)
     }
 
     internal companion object {
+        internal fun retryDelayMsFor(ex: IOException, errorCount: Int): Long? {
+            val retryable = when (ex) {
+                is HttpDataSource.InvalidResponseCodeException -> isPolicyRetryableHttpStatus(ex.responseCode)
+                is SSLException,
+                is SocketTimeoutException,
+                is SocketException,
+                is UnknownHostException,
+                is ConnectException,
+                is EOFException,
+                -> true
+                else -> isRetryableCause(ex.cause)
+            }
+            if (!retryable) return null
+            val shift = (errorCount - 1).coerceIn(0, 3)
+            return (1_000L shl shift).coerceAtMost(5_000L)
+        }
+        internal fun isRetryableCause(cause: Throwable?): Boolean = when (cause) {
+            is SSLException,
+            is SocketTimeoutException,
+            is SocketException,
+            is UnknownHostException,
+            is ConnectException,
+            is EOFException,
+            -> true
+            else -> false
+        }
+
         internal fun isPolicyRetryableHttpStatus(code: Int): Boolean =
             code == 408 || code == 428 || code == 429 || code in 500..599
 
@@ -646,6 +667,8 @@ internal class ResilientLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy
             PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_TIMEOUT,
+            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
         )
     }
 }

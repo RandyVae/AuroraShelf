@@ -55,14 +55,41 @@ public struct AuroraAppCommands: Commands {
 
         CommandMenu("cmd.playback_menu".localized) {
             Button("cmd.play_pause".localized) {
-                PlayerCoordinator.shared.triggerPlayPause()
+                PlayerCoordinator.shared.dispatchKeyAction(.togglePlayPause)
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
 
             Button("cmd.toggle_fullscreen".localized) {
-                PlayerCoordinator.shared.triggerToggleFullScreen()
+                PlayerCoordinator.shared.dispatchKeyAction(.toggleFullScreen)
             }
             .keyboardShortcut("f", modifiers: [.command, .control])
+
+            Divider()
+
+            Button("cmd.rewind_10s".localized) {
+                PlayerCoordinator.shared.dispatchKeyAction(.seekRelative(-10))
+            }
+            .keyboardShortcut(.leftArrow, modifiers: .command)
+
+            Button("cmd.forward_10s".localized) {
+                PlayerCoordinator.shared.dispatchKeyAction(.seekRelative(10))
+            }
+            .keyboardShortcut(.rightArrow, modifiers: .command)
+
+            Button("cmd.mute".localized) {
+                PlayerCoordinator.shared.dispatchKeyAction(.toggleMute)
+            }
+            .keyboardShortcut("m", modifiers: [.command, .option])
+
+            Button("cmd.pip".localized) {
+                PlayerCoordinator.shared.dispatchKeyAction(.togglePiP)
+            }
+            .keyboardShortcut("i", modifiers: [.command, .shift])
+
+            Button("cmd.next_episode".localized) {
+                PlayerCoordinator.shared.dispatchKeyAction(.nextEpisode)
+            }
+            .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
         }
     }
 }
