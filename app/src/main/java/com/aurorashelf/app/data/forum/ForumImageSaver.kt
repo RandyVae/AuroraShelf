@@ -10,6 +10,8 @@ import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
+import com.aurorashelf.app.data.resilience.AuroraHttpClient
+import com.aurorashelf.app.ui.CoverImageLoader
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -81,7 +83,7 @@ internal fun deduplicateForumImageUrls(urls: List<String>): List<String> {
 /** Saves forum images without decoding them, preserving GIF/WebP animation and avoiding bitmap OOMs. */
 internal class ForumImageSaver(
     context: Context,
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = AuroraHttpClient.standardClient.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .build(),
@@ -132,10 +134,11 @@ internal class ForumImageSaver(
             val safeCookies = request.cookies?.takeIf {
                 it.isNotBlank() && shouldForwardCookies(request.pageUrl, currentUrl)
             }
+            val safeReferer = request.pageUrl.substringBefore('#')
             val networkRequest = Request.Builder()
                 .url(currentUrl)
                 .header("User-Agent", request.userAgent)
-                .header("Referer", request.pageUrl)
+                .header("Referer", safeReferer)
                 .apply { safeCookies?.let { header("Cookie", it) } }
                 .build()
 
@@ -152,15 +155,27 @@ internal class ForumImageSaver(
                     return@use
                 }
                 if (!response.isSuccessful) throw IOException("图片服务器返回 ${response.code}")
-                return saveResponse(response, currentUrl)
+                return saveResponse(response, currentUrl, safeReferer)
             }
         }
     }
 
-    private fun saveResponse(response: Response, imageUrl: String): Uri {
+    private fun saveResponse(response: Response, imageUrl: String, referer: String): Uri {
         val body = response.body ?: throw IOException("图片服务器未返回内容")
         val declaredLength = body.contentLength()
         if (declaredLength > MAX_IMAGE_BYTES) throw IOException("图片超过 40 MB，已取消保存")
+        val peek = runCatching { response.peekBody(16L).bytes() }.getOrNull()
+        val maybeEncrypted = peek != null &&
+            CoverImageLoader.isCandidateCiphertext(peek) &&
+            declaredLength <= MAX_DECRYPT_BUFFER_BYTES
+        if (maybeEncrypted) {
+            val raw = body.bytes()
+            if (raw.size.toLong() > MAX_IMAGE_BYTES) throw IOException("图片超过 40 MB，已取消保存")
+            val decoded = CoverImageLoader.decryptPayloadIfNeeded(raw, imageUrl, referer)
+            val mimeType = CoverImageLoader.sniffImageMimeType(decoded)
+                ?: resolveMimeType(body.contentType()?.toString(), imageUrl)
+            return ByteArrayInputStream(decoded).use { input -> saveStream(input, mimeType) }
+        }
         val mimeType = resolveMimeType(body.contentType()?.toString(), imageUrl)
         return body.byteStream().use { input -> saveStream(input, mimeType) }
     }
@@ -245,6 +260,7 @@ internal class ForumImageSaver(
     internal companion object {
         private const val MAX_IMAGE_REDIRECTS = 5
         private const val MAX_IMAGE_BYTES = 40L * 1024L * 1024L
+        private const val MAX_DECRYPT_BUFFER_BYTES = 16L * 1024L * 1024L
         private const val MAX_BASE64_CHARACTERS = MAX_IMAGE_BYTES * 4L / 3L + 8L
 
         internal fun resolveMimeType(contentType: String?, imageUrl: String): String {

@@ -206,7 +206,7 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
             val huavodUrls = targets.map(VideoItem::pageUrl).filter(ContentSourceCatalog::isHuavod)
 
             if (huavodUrls.isNotEmpty()) {
-                resolver.prewarmHuavodTokens(huavodUrls, limit = STREAM_PREFETCH_LIMIT)
+                resolver.prewarmHuavodTokens(huavodUrls, limit = 12)
                 if (canPrefetchMedia && !StreamPreloadCache.isPlaybackActive) {
                     runCatching {
                         val leadSource = resolver.resolve(huavodUrls.first())
@@ -237,7 +237,7 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
     /** Scroll-triggered debounced predictive prewarm for currently visible cards. */
     fun onVisibleVideosChanged(visibleVideos: List<VideoItem>) {
         if (visibleVideos.isEmpty()) return
-        val candidates = visibleVideos.distinctBy(VideoItem::pageUrl).take(3)
+        val candidates = visibleVideos.distinctBy(VideoItem::pageUrl).take(6)
         visiblePrewarmJob?.cancel()
         visiblePrewarmJob = viewModelScope.launch(Dispatchers.IO) {
             delay(VISIBLE_PREWARM_DEBOUNCE_MS)
@@ -247,7 +247,7 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
             val resolver = PlaybackResolver()
             val huavodUrls = candidates.map(VideoItem::pageUrl).filter(ContentSourceCatalog::isHuavod)
             if (huavodUrls.isNotEmpty()) {
-                resolver.prewarmHuavodTokens(huavodUrls, limit = 3)
+                resolver.prewarmHuavodTokens(huavodUrls, limit = 6)
                 return@launch
             }
             candidates.forEachIndexed { idx, video ->
@@ -570,7 +570,6 @@ class AuroraViewModel(application: Application) : AndroidViewModel(application) 
                     val videos = deduplicateFeedVideos(rawVideos)
                     nextPage = 2
                     SourceSnapshotStore.putVideoFeed(snapshot.sourceUrl, snapshot.category.cacheKey, videos)
-                    preferences.saveFeedCache(snapshot.sourceUrl, snapshot.category.cacheKey, videos)
                     Log.i(
                         "AuroraPerf",
                         "video_net_load source=${ContentSourceCatalog.displayName(snapshot.sourceUrl)} ms=${System.currentTimeMillis() - startedAt} count=${videos.size} health=${SourceHealthRegistry.telemetrySummary()}",

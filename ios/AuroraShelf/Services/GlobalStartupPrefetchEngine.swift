@@ -14,6 +14,13 @@ public final class GlobalStartupPrefetchEngine: ObservableObject {
 
     private var warmupTask: Task<Void, Never>?
     private var hasStarted = false
+    private static let healthyPluginPrewarmKeys: Set<String> = [
+        "nhentai", "wnacg", "hitomi_la", "danbooru_donmai", "gelbooru_com",
+        "mangadex_org", "pixiv_illust", "pornpics_com", "yandere_re",
+        "cosplaytele_com", "cg51_article", "heiliao_article",
+        "cam4_live", "fyptt_short", "koreanbj_vod", "redgifs_short",
+        "rou_video", "rule34video_com",
+    ]
 
     private init() {}
 
@@ -70,6 +77,9 @@ public final class GlobalStartupPrefetchEngine: ObservableObject {
         appendOrigin("https://mmp.doppiocdn.com/")
         appendOrigin("https://hornystudents.com/")
         appendOrigin("https://t66y.com/")
+        for plugin in PluginSourceBridge.contentPlugins() where Self.healthyPluginPrewarmKeys.contains(plugin.key) {
+            appendOrigin(plugin.homepage)
+        }
 
         var idx = 0
         while idx < origins.count && !Task.isCancelled {
@@ -121,6 +131,11 @@ public final class GlobalStartupPrefetchEngine: ObservableObject {
         }
         queue.append(.live)
         queue.append(.forum)
+        for src in ComicSourceCatalog.pluginComicSources {
+            if let key = src.pluginKey, Self.healthyPluginPrewarmKeys.contains(key) {
+                queue.append(.comic(src))
+            }
+        }
 
         var idx = 0
         while idx < queue.count && !Task.isCancelled {

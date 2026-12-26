@@ -23,8 +23,12 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -1089,36 +1093,65 @@ class PlaybackResolver {
             return PlaybackSource(channelKey, "https://huavod.com/")
         }
 
-        val remainingWaitMs = huavodRemainingWaitMs(adDurationMs, issuedAtMs)
-        if (remainingWaitMs > 0L) {
-            Log.i(TAG, "huavod waiting countdown: ${remainingWaitMs}ms (total ${adDurationMs}ms)")
-            delay(remainingWaitMs)
-        }
-
         val resolveUrl = "https://huavod.com/Player/resolveUrl"
-        val resolveResp = try {
-            AuroraHttpClient.fetchText(
-                url = resolveUrl,
-                method = "POST",
-                bodyText = "token=${URLEncoder.encode(token, StandardCharsets.UTF_8.name())}",
-                headers = mapOf(
-                    "User-Agent" to VideoRepository.USER_AGENT,
-                    "Referer" to "https://huavod.com/Player/ec?episode=$episodeParam",
-                    "Origin" to "https://huavod.com",
-                    "X-Requested-With" to "XMLHttpRequest",
-                    "Content-Type" to "application/x-www-form-urlencoded",
-                ),
-                timeoutMs = 15_000L,
-            ).body
-        } finally {
-            // `mt` is single-use on the server (fresh -> consumed); never keep a consumed token in cache.
-            huavodTokenCache.remove(episodeParam)
+        var currentToken = token
+        var currentAdDurationMs = adDurationMs
+        var currentIssuedAtMs = issuedAtMs
+        var lastResp = ""
+
+        for (attempt in 1..2) {
+            val remainingWaitMs = huavodRemainingWaitMs(currentAdDurationMs, currentIssuedAtMs)
+            if (remainingWaitMs > 0L) {
+                Log.i(TAG, "huavod waiting countdown: ${remainingWaitMs}ms (total ${currentAdDurationMs}ms, attempt=$attempt)")
+                delay(remainingWaitMs)
+            }
+
+            val resolveResp = try {
+                AuroraHttpClient.fetchText(
+                    url = resolveUrl,
+                    method = "POST",
+                    bodyText = "token=${URLEncoder.encode(currentToken, StandardCharsets.UTF_8.name())}",
+                    headers = mapOf(
+                        "User-Agent" to VideoRepository.USER_AGENT,
+                        "Referer" to "https://huavod.com/Player/ec?episode=$episodeParam",
+                        "Origin" to "https://huavod.com",
+                        "X-Requested-With" to "XMLHttpRequest",
+                        "Content-Type" to "application/x-www-form-urlencoded",
+                    ),
+                    timeoutMs = 15_000L,
+                ).body
+            } finally {
+                // `mt` is single-use on the server (fresh -> consumed); never keep a consumed token in cache.
+                huavodTokenCache.remove(episodeParam)
+            }
+            lastResp = resolveResp
+
+            val directUrl = Regex(""""url"\s*:\s*"([^"]+)"""").find(resolveResp)?.groupValues?.get(1)?.replace("\\/", "/")
+            if (!directUrl.isNullOrBlank()) {
+                return PlaybackSource(directUrl, "https://huavod.com/")
+            }
+
+            val isTooEarly = resolveResp.contains("too_early", ignoreCase = true) ||
+                resolveResp.contains("too early", ignoreCase = true)
+            if (attempt == 1 && isTooEarly) {
+                Log.w(TAG, "huavod resolveUrl returned too_early; retrying once with fresh token")
+                delay(750L)
+                val refreshed = fetchHuavodNextEntry(episodeParam)
+                if (!refreshed.channelKey.isNullOrBlank() &&
+                    !refreshed.channelKey.contains("b-cdn.net") &&
+                    refreshed.channelKey.contains(".m3u8")
+                ) {
+                    return PlaybackSource(refreshed.channelKey, "https://huavod.com/")
+                }
+                currentToken = refreshed.token
+                currentAdDurationMs = refreshed.adDurationMs
+                currentIssuedAtMs = refreshed.issuedAtMs
+                continue
+            }
+            break
         }
 
-        val directUrl = Regex(""""url"\s*:\s*"([^"]+)"""").find(resolveResp)?.groupValues?.get(1)?.replace("\\/", "/")
-            ?: throw IOException("未能解析到播放直链")
-
-        return PlaybackSource(directUrl, "https://huavod.com/")
+        throw IOException("未能解析到播放直链${if (lastResp.contains("too_early", ignoreCase = true) || lastResp.contains("too early", ignoreCase = true)) "（服务端倒计时未结束）" else ""}")
     }
 
     private fun PlaybackSource.rememberHuavod(pageUrl: String, canonicalPlayUrl: String, startedAtMs: Long): PlaybackSource = also {
@@ -1156,7 +1189,7 @@ class PlaybackResolver {
         return HuavodTokenEntry(mt, adMs, System.currentTimeMillis(), ck)
     }
 
-    fun prewarmHuavodTokens(pageUrls: List<String>, limit: Int = 6) {
+    fun prewarmHuavodTokens(pageUrls: List<String>, limit: Int = 12) {
         val episodes = pageUrls.asSequence()
             .filter { ContentSourceCatalog.isHuavod(it) }
             .mapNotNull(::extractHuavodEpisodeParam)
@@ -1166,13 +1199,21 @@ class PlaybackResolver {
         if (episodes.isEmpty()) return
         huavodTokenWarmJob?.cancel()
         huavodTokenWarmJob = huavodScope.launch {
-            episodes.forEachIndexed { idx, ep ->
-                if (idx > 0) delay(350L)
-                if (huavodTokenCache.get(ep) != null) return@forEachIndexed
-                runCatching {
-                    val entry = fetchHuavodNextEntry(ep)
-                    huavodTokenCache.put(ep, entry, HUAVOD_TOKEN_CACHE_TTL_MS)
-                }
+            val permits = kotlinx.coroutines.sync.Semaphore(2)
+            coroutineScope {
+                episodes.mapIndexed { idx, ep ->
+                    async {
+                        if (idx > 0) delay(120L * idx.coerceAtMost(6))
+                        if (huavodTokenCache.get(ep) != null) return@async
+                        permits.withPermit {
+                            if (huavodTokenCache.get(ep) != null) return@withPermit
+                            runCatching {
+                                val entry = fetchHuavodNextEntry(ep)
+                                huavodTokenCache.put(ep, entry, HUAVOD_TOKEN_CACHE_TTL_MS)
+                            }
+                        }
+                    }
+                }.awaitAll()
             }
         }
     }

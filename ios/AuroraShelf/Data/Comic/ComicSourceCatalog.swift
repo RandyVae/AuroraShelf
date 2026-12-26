@@ -56,11 +56,17 @@ public struct ComicItem: Identifiable, Hashable, Codable, Sendable {
     public let latestChapterTitle: String
 
     public var coverBaseURL: URL? {
-        ComicSourceCatalog.allSources.first(where: { $0.id == sourceId }).flatMap { URL(string: $0.baseUrl) }
+        if let pluginURL = PluginSourceBridge.comicBaseURL(for: sourceId) {
+            return pluginURL
+        }
+        return ComicSourceCatalog.nativeSources.first(where: { $0.id == sourceId }).flatMap { URL(string: $0.baseUrl) }
     }
 
     public var sourceName: String {
-        ComicSourceCatalog.allSources.first(where: { $0.id == sourceId })?.name ?? sourceId
+        if let pluginName = PluginSourceBridge.comicSourceName(for: sourceId) {
+            return pluginName
+        }
+        return ComicSourceCatalog.nativeSources.first(where: { $0.id == sourceId })?.name ?? sourceId
     }
     
     public init(

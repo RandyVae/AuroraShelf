@@ -1,5 +1,6 @@
 package com.aurorashelf.app.data
 
+import com.aurorashelf.app.data.resilience.AuroraHttpClient
 import com.aurorashelf.app.model.LiveCategory
 import com.aurorashelf.app.model.LiveItem
 import com.aurorashelf.app.model.LivePage
@@ -104,7 +105,7 @@ class StripchatLiveRepository {
         private val USERNAME_PATTERN = Regex("[A-Za-z0-9_-]{1,80}")
 
         internal val okHttpClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
+            AuroraHttpClient.standardClient.newBuilder()
                 .connectTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .readTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .callTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)

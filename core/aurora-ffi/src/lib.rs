@@ -15,9 +15,57 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use url::Url;
+
+const BROWSE_CACHE_MAX_ENTRIES: usize = 256;
+const BROWSE_CACHE_TTL: Duration = Duration::from_secs(180);
+
+#[derive(Clone)]
+struct CachedPluginMeta {
+    enabled: bool,
+    domains: Vec<String>,
+    script: Arc<str>,
+}
+
+#[derive(Clone)]
+struct CachedBrowseEntry {
+    source_key: String,
+    inserted_at: Instant,
+    payload: String,
+}
+
+fn is_cacheable_browse_method(method: &str) -> bool {
+    matches!(
+        method,
+        "feed"
+            | "search"
+            | "detail"
+            | "chapter"
+            | "textChapter"
+            | "ranking"
+            | "metadataSearch"
+            | "metadataDetail"
+            | "related"
+    )
+}
+
+fn is_non_empty_ok_browse_payload(method: &str, payload: &Value) -> bool {
+    if payload["ok"].as_bool() != Some(true) {
+        return false;
+    }
+    let val = &payload["value"];
+    if val.is_null() {
+        return false;
+    }
+    match method {
+        "feed" | "search" | "ranking" | "metadataSearch" => val["items"]
+            .as_array()
+            .is_some_and(|arr| !arr.is_empty()),
+        _ => true,
+    }
+}
 
 uniffi::setup_scaffolding!();
 
@@ -86,6 +134,8 @@ pub struct AuroraCoreEngine {
     tag_dict: Mutex<TagDictionary>,
     pending_previews: Mutex<HashMap<String, PluginPreview>>,
     active_filter: Mutex<ContentFilter>,
+    plugin_meta_cache: Mutex<HashMap<String, CachedPluginMeta>>,
+    browse_cache: Mutex<HashMap<String, CachedBrowseEntry>>,
 }
 
 #[uniffi::export]
@@ -132,7 +182,24 @@ impl AuroraCoreEngine {
             tag_dict: Mutex::new(TagDictionary::default()),
             pending_previews: Mutex::new(HashMap::new()),
             active_filter: Mutex::new(active_filter),
+            plugin_meta_cache: Mutex::new(HashMap::new()),
+            browse_cache: Mutex::new(HashMap::new()),
         }))
+    }
+
+    fn invalidate_all_plugin_caches(&self) {
+        self.plugin_meta_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.browse_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.transport.clear_cache();
+    }
+
+    fn invalidate_plugin_cache(&self, key: &str) {
+        self.plugin_meta_cache.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+        self.browse_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|_, v| v.source_key != key);
+        self.transport.invalidate_source_cache(key);
     }
 
     pub fn contract_spec(&self) -> String {
@@ -143,6 +210,7 @@ impl AuroraCoreEngine {
         self.transport
             .set_proxy(proxy_url.as_deref())
             .map_err(|e| AuroraCoreError::Config { msg: e.to_string() })?;
+        self.browse_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let val = proxy_url.unwrap_or_default();
         self.db
             .set_flag("proxy_url", &val)
@@ -152,7 +220,9 @@ impl AuroraCoreEngine {
     pub fn set_runtime_proxy(&self, proxy_url: Option<String>) -> Result<(), AuroraCoreError> {
         self.transport
             .set_runtime_proxy(proxy_url.as_deref())
-            .map_err(|e| AuroraCoreError::Config { msg: e.to_string() })
+            .map_err(|e| AuroraCoreError::Config { msg: e.to_string() })?;
+        self.browse_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        Ok(())
     }
 
     pub fn get_network_proxy(&self) -> String {
@@ -186,6 +256,7 @@ impl AuroraCoreEngine {
     }
 
     pub fn set_adult_confirmed(&self, confirmed: bool) -> Result<(), AuroraCoreError> {
+        self.browse_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.db
             .set_flag("adult_confirmed", if confirmed { "true" } else { "false" })
             .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })
@@ -218,6 +289,7 @@ impl AuroraCoreEngine {
             .hub
             .seed_bundled(&index_json, |name| loader.load_asset(name.to_owned()))
             .map_err(map_hub_err)?;
+        self.invalidate_all_plugin_caches();
         Ok(count as u32)
     }
 
@@ -263,9 +335,14 @@ impl AuroraCoreEngine {
     }
 
     pub fn set_plugin_enabled(&self, key: String, enabled: bool) -> Result<(), AuroraCoreError> {
-        self.db
+        let res = self
+            .db
             .set_plugin_enabled(&key, enabled)
-            .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })
+            .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() });
+        if res.is_ok() {
+            self.invalidate_plugin_cache(&key);
+        }
+        res
     }
 
     pub fn reorder_plugins(&self, ordered_keys: Vec<String>) -> Result<(), AuroraCoreError> {
@@ -283,7 +360,9 @@ impl AuroraCoreEngine {
             .map_err(|e| AuroraCoreError::Config { msg: e.to_owned() })?;
         self.db
             .write_source_kv(&key, "settings", &settings_json)
-            .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })
+            .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })?;
+        self.invalidate_plugin_cache(&key);
+        Ok(())
     }
 
     pub fn get_plugin_settings(&self, key: String) -> Result<String, AuroraCoreError> {
@@ -315,15 +394,18 @@ impl AuroraCoreEngine {
             .map(str::to_owned)
             .collect();
         let url = Url::parse(&site_url).map_err(|e| AuroraCoreError::Config { msg: e.to_string() })?;
-        let jar = SiteCookieJar::open(key, Some(self.db.clone()));
+        let jar = SiteCookieJar::open(key.clone(), Some(self.db.clone()));
         jar.import_cookie_header(&url, &cookie_header, &domains);
+        self.invalidate_plugin_cache(&key);
         Ok(())
     }
 
     pub fn clear_site_cookies(&self, key: String) -> Result<(), AuroraCoreError> {
         self.db
             .clear_source_cookies(&key)
-            .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })
+            .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })?;
+        self.invalidate_plugin_cache(&key);
+        Ok(())
     }
 
     pub fn check_plugin_updates(&self) -> Result<String, AuroraCoreError> {
@@ -390,7 +472,11 @@ impl AuroraCoreEngine {
             .map_err(|_| AuroraCoreError::Storage { msg: "lock".into() })?
             .remove(&preview_token)
             .ok_or_else(|| AuroraCoreError::NotFound { msg: preview_token })?;
-        self.hub.install_preview(&preview).map_err(map_hub_err)
+        let res = self.hub.install_preview(&preview).map_err(map_hub_err);
+        if res.is_ok() {
+            self.invalidate_all_plugin_caches();
+        }
+        res
     }
 
     pub fn uninstall_plugin(
@@ -398,9 +484,14 @@ impl AuroraCoreEngine {
         key: String,
         mark_withdrawn: bool,
     ) -> Result<(), AuroraCoreError> {
-        self.hub
+        let res = self
+            .hub
             .uninstall_plugin(&key, mark_withdrawn)
-            .map_err(map_hub_err)
+            .map_err(map_hub_err);
+        if res.is_ok() {
+            self.invalidate_plugin_cache(&key);
+        }
+        res
     }
 
     pub fn browse_plugin(
@@ -409,50 +500,90 @@ impl AuroraCoreEngine {
         method: String,
         args_json: String,
     ) -> Result<String, AuroraCoreError> {
-        let row = self
-            .db
-            .get_plugin(&key)
-            .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })?
-            .ok_or_else(|| AuroraCoreError::NotFound { msg: key.clone() })?;
-        if !row.enabled {
-            return Err(AuroraCoreError::Plugin {
-                msg: format!("Plugin {key} is disabled"),
-            });
+        let cacheable = is_cacheable_browse_method(&method);
+        let cache_key = if cacheable {
+            Some(format!("{key}|{method}|{args_json}"))
+        } else {
+            None
+        };
+        if let Some(ref ck) = cache_key {
+            let mut cache = self.browse_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = cache.get(ck) {
+                if entry.inserted_at.elapsed() <= BROWSE_CACHE_TTL {
+                    return Ok(entry.payload.clone());
+                }
+                cache.remove(ck);
+            }
         }
-        let script_path = self.db.plugin_script_path(&key);
-        let script = std::fs::read_to_string(&script_path)
-            .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })?;
-        let manifest: Value = serde_json::from_str(&row.manifest_json)
-            .map_err(|e| AuroraCoreError::Plugin { msg: e.to_string() })?;
-        let mut domains: Vec<String> = manifest["domains"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect();
-        if let Ok(Some(raw_settings)) = self.db.read_source_kv(&key, "settings") {
-            if let Ok(sv) = serde_json::from_str::<Value>(&raw_settings) {
-                if let Some(server_url) = sv["serverUrl"].as_str() {
-                    if let Ok(parsed) = Url::parse(server_url.trim()) {
-                        if aurora_net::is_public_https_url(&parsed) {
-                            if let Some(host) = parsed.host_str() {
-                                let lower = host.to_ascii_lowercase();
-                                if !domains.iter().any(|d| d.eq_ignore_ascii_case(&lower)) {
-                                    domains.push(lower);
+
+        // Extract cloned meta in a separate statement so the MutexGuard drops before `else` runs.
+        // (In Rust 2021, temporaries in `if let` scrutinees stay alive for the entire `if/else`.)
+        let cached_meta = self
+            .plugin_meta_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .cloned();
+        let meta = if let Some(hit) = cached_meta {
+            hit
+        } else {
+            let row = self
+                .db
+                .get_plugin(&key)
+                .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })?
+                .ok_or_else(|| AuroraCoreError::NotFound { msg: key.clone() })?;
+            let script_path = self.db.plugin_script_path(&key);
+            let script: Arc<str> = std::fs::read_to_string(&script_path)
+                .map_err(|e| AuroraCoreError::Storage { msg: e.to_string() })?
+                .into();
+            let manifest: Value = serde_json::from_str(&row.manifest_json)
+                .map_err(|e| AuroraCoreError::Plugin { msg: e.to_string() })?;
+            let mut domains: Vec<String> = manifest["domains"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            if let Ok(Some(raw_settings)) = self.db.read_source_kv(&key, "settings") {
+                if let Ok(sv) = serde_json::from_str::<Value>(&raw_settings) {
+                    if let Some(server_url) = sv["serverUrl"].as_str() {
+                        if let Ok(parsed) = Url::parse(server_url.trim()) {
+                            if aurora_net::is_public_https_url(&parsed) {
+                                if let Some(host) = parsed.host_str() {
+                                    let lower = host.to_ascii_lowercase();
+                                    if !domains.iter().any(|d| d.eq_ignore_ascii_case(&lower)) {
+                                        domains.push(lower);
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            let built = CachedPluginMeta {
+                enabled: row.enabled,
+                domains,
+                script,
+            };
+            self.plugin_meta_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(key.clone(), built.clone());
+            built
+        };
+
+        if !meta.enabled {
+            return Err(AuroraCoreError::Plugin {
+                msg: format!("Plugin {key} is disabled"),
+            });
         }
         let args: Vec<Value> = serde_json::from_str(&args_json)
             .map_err(|e| AuroraCoreError::Config { msg: e.to_string() })?;
 
         let caps = LiveHostCapabilities::open(
             key.clone(),
-            domains,
+            meta.domains,
             self.transport.clone(),
             self.db.clone(),
         )
@@ -460,7 +591,7 @@ impl AuroraCoreEngine {
         let settings = caps.sanitized_settings();
         let rt = SourceRuntime::open(
             &key,
-            &script,
+            &meta.script,
             &settings,
             Rc::new(caps),
             InvocationBudget::new(Duration::from_secs(30)),
@@ -469,7 +600,34 @@ impl AuroraCoreEngine {
         let out = rt
             .invoke(&method, &args, InvocationBudget::new(Duration::from_secs(30)))
             .map_err(|e| AuroraCoreError::Plugin { msg: e.to_string() })?;
-        Ok(out.to_string())
+        let serialized = out.to_string();
+        if let Some(ck) = cache_key {
+            if is_non_empty_ok_browse_payload(&method, &out) {
+                let mut cache = self.browse_cache.lock().unwrap_or_else(|e| e.into_inner());
+                if cache.len() >= BROWSE_CACHE_MAX_ENTRIES {
+                    let now = Instant::now();
+                    cache.retain(|_, v| now.duration_since(v.inserted_at) <= BROWSE_CACHE_TTL);
+                    if cache.len() >= BROWSE_CACHE_MAX_ENTRIES {
+                        if let Some(oldest_key) = cache
+                            .iter()
+                            .min_by_key(|(_, v)| v.inserted_at)
+                            .map(|(k, _)| k.clone())
+                        {
+                            cache.remove(&oldest_key);
+                        }
+                    }
+                }
+                cache.insert(
+                    ck,
+                    CachedBrowseEntry {
+                        source_key: key,
+                        inserted_at: Instant::now(),
+                        payload: serialized.clone(),
+                    },
+                );
+            }
+        }
+        Ok(serialized)
     }
 
     pub fn match_work_references(
@@ -595,6 +753,7 @@ impl AuroraCoreEngine {
             .hub
             .seed_bundled_channel(&channel, &index_json, |name| loader.load_asset(name.to_owned()))
             .map_err(map_hub_err)?;
+        self.invalidate_all_plugin_caches();
         Ok(count as u32)
     }
 
@@ -1057,5 +1216,99 @@ fn map_hub_err(e: aurora_hub::HubError) -> AuroraCoreError {
         aurora_hub::HubError::Network(n) => AuroraCoreError::Network { msg: n },
         aurora_hub::HubError::Validation(v) => AuroraCoreError::Config { msg: v },
         aurora_hub::HubError::Runtime(r) => AuroraCoreError::Plugin { msg: r },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct MemLoader(&'static str, &'static [u8]);
+
+    impl BundledAssetLoader for MemLoader {
+        fn load_asset(&self, name: String) -> Option<Vec<u8>> {
+            if name == self.0 {
+                Some(self.1.to_vec())
+            } else {
+                None
+            }
+        }
+    }
+
+    #[test]
+    fn browse_plugin_cache_miss_and_hit_do_not_deadlock() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("aurora_ffi_browse_test_{nanos}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let engine = AuroraCoreEngine::open(
+            dir.to_string_lossy().into_owned(),
+            vec![7u8; 32],
+            "2.22.3".into(),
+        )
+        .unwrap();
+
+        let script: &'static [u8] = br#"
+(function () {
+  Aurora.register({
+    key: "demo_test",
+    name: "Demo Test",
+    version: "1.0.0",
+    apiVersion: 1,
+    minAppVersion: "2.20.0",
+    type: "comic",
+    category: "comic",
+    domains: ["example.com"],
+    defaultFeed: "latest",
+    feeds: [{ key: "latest", label: "Latest" }],
+    async feed(key, opts) {
+      var page = (opts && opts.page) || 1;
+      return { items: [{ id: "1", title: "Item " + page }], page: page, hasNext: false };
+    },
+  });
+})();
+"#;
+        let index = json!({
+            "name": "test",
+            "apiVersion": 1,
+            "channel": "sources",
+            "sources": [{
+                "key": "demo_test",
+                "file": "demo_test.js",
+                "version": "1.0.0"
+            }]
+        })
+        .to_string();
+        let seeded = engine
+            .load_bundled_plugins(index, Arc::new(MemLoader("demo_test.js", script)))
+            .unwrap();
+        assert_eq!(seeded, 1);
+
+        // First call is a plugin_meta_cache miss and browse_cache miss (previously self-deadlocked).
+        let first = engine
+            .browse_plugin("demo_test".into(), "feed".into(), r#"["latest",{"page":1}]"#.into())
+            .unwrap();
+        let v1: Value = serde_json::from_str(&first).unwrap();
+        assert_eq!(v1["ok"], true);
+        assert_eq!(v1["value"]["items"][0]["id"], "1");
+
+        // Second call hits both caches cleanly.
+        let second = engine
+            .browse_plugin("demo_test".into(), "feed".into(), r#"["latest",{"page":1}]"#.into())
+            .unwrap();
+        assert_eq!(first, second);
+
+        // Invalidate and confirm re-load from DB does not deadlock either.
+        engine.invalidate_plugin_cache("demo_test");
+        let third = engine
+            .browse_plugin("demo_test".into(), "feed".into(), r#"["latest",{"page":2}]"#.into())
+            .unwrap();
+        let v3: Value = serde_json::from_str(&third).unwrap();
+        assert_eq!(v3["value"]["items"][0]["title"], "Item 2");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

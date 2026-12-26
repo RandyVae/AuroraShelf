@@ -3,6 +3,7 @@ package com.aurorashelf.app.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.network.httpHeaders
 import com.aurorashelf.app.data.AppPreferences
 import com.aurorashelf.app.data.comic.EncryptedComicAuthStore
 import com.aurorashelf.app.data.comic.ComicRepository
@@ -92,11 +93,34 @@ class ComicViewModel(application: Application) : AndroidViewModel(application) {
     private var readerRequestToken: Long = 0L
     private var hasRefreshedThisSession: Boolean = false
 
+    private var pendingPersistedPluginId: String? = preferences.comicSourceId.takeIf { savedId ->
+        savedId.startsWith("plugin:") && repository.availableSources.none { it.id == savedId }
+    }
+
     init {
         viewModelScope.launch {
             com.aurorashelf.app.core.AuroraCoreManager.plugins.collect {
-                mutableUiState.update { state ->
-                    state.copy(sources = repository.availableSources)
+                val available = repository.availableSources
+                val pending = pendingPersistedPluginId
+                if (pending != null && available.any { it.id == pending }) {
+                    pendingPersistedPluginId = null
+                    val firstCategory = available.find { it.id == pending }?.categories?.firstOrNull()?.id.orEmpty()
+                    val snap = SourceSnapshotStore.getComicFeed(pending, firstCategory)?.items.orEmpty()
+                    mutableUiState.update { state ->
+                        state.copy(
+                            sources = available,
+                            selectedSourceId = pending,
+                            selectedCategoryId = firstCategory,
+                            comics = snap,
+                            page = if (snap.isNotEmpty()) 1 else 0,
+                            isSourceAuthenticated = repository.isAuthenticated(pending),
+                        )
+                    }
+                    if (hasRefreshedThisSession) refresh()
+                } else {
+                    mutableUiState.update { state ->
+                        state.copy(sources = available)
+                    }
                 }
             }
         }
@@ -344,8 +368,27 @@ class ComicViewModel(application: Application) : AndroidViewModel(application) {
                             pendingComicForRetry = null,
                         )
                     }
-                    // 静默预热第 1 话，用户点击「开始阅读」时 0ms 瞬间进入
-                    launch { runCatching { repository.prewarmChapter(details.comic, details.chapters[0].id) } }
+                    // 静默预热第 1 话及前 3 页图片至 Coil 缓存，用户点击「开始阅读」时瞬间出图
+                    launch {
+                        runCatching {
+                            val pages = repository.prewarmChapter(details.comic, details.chapters[0].id)
+                            val app = getApplication<Application>()
+                            val imageLoader = coil3.SingletonImageLoader.get(app)
+                            pages.take(3).forEach { page ->
+                                if (page.imageUrl.startsWith("https://")) {
+                                    val headers = coil3.network.NetworkHeaders.Builder().apply {
+                                        page.headers.forEach { (k, v) -> set(k, v) }
+                                        page.referer.takeIf(String::isNotBlank)?.let { set("Referer", it) }
+                                    }.build()
+                                    val req = coil3.request.ImageRequest.Builder(app)
+                                        .data(page.imageUrl)
+                                        .httpHeaders(headers)
+                                        .build()
+                                    imageLoader.enqueue(req)
+                                }
+                            }
+                        }
+                    }
                 }
                 .onFailure { failure ->
                     if (failure is CancellationException && failure !is TimeoutCancellationException) return@onFailure
@@ -463,7 +506,6 @@ class ComicViewModel(application: Application) : AndroidViewModel(application) {
                     if (listGeneration != gen) return@onSuccess
                     if (query.isBlank() && result.isNotEmpty()) {
                         SourceSnapshotStore.putComicFeed(sourceId, categoryId, result)
-                        preferences.saveComicFeed(sourceId, categoryId, result)
                     }
                     runCatching {
                         android.util.Log.i("AuroraPerf", "comic_net_load source=$sourceId ms=${System.currentTimeMillis() - startedAt} count=${result.size}")

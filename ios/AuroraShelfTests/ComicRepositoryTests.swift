@@ -25,6 +25,10 @@ final class ComicRepositoryTests: XCTestCase {
                 print("LIVE_COMIC_SOURCE \(source.id) skipped=login-or-local-protocol-config-required")
                 continue
             }
+            if source.id == "plugin:fanbox_creator" {
+                print("LIVE_COMIC_SOURCE \(source.id) skipped=creator-id-or-login-required")
+                continue
+            }
 
             var stage = "feed"
             do {

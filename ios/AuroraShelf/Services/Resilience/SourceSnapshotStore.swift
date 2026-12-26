@@ -18,15 +18,18 @@ public final class SourceSnapshotStore: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let writerQueue = DispatchQueue(label: "com.aurorashelf.snapshot.writer", qos: .utility)
     private let directory: URL
     private let clock: @Sendable () -> Date
     private var memoryObjectCache: [String: (savedAt: TimeInterval, items: any Sendable)] = [:]
     private var memoryDataCache: [String: (savedAt: TimeInterval, payload: Data)] = [:]
+    private var writesSinceTrim = 0
 
     public static let freshTTL: TimeInterval = 180
     public static let maxStaleAge: TimeInterval = 7 * 24 * 3600
     private static let maxSlots = 256
     private static let maxItemsPerSlot = 36
+    private static let diskTrimInterval = 16
 
     public init(directory: URL? = nil, clock: @escaping @Sendable () -> Date = Date.init) {
         if let directory {
@@ -96,10 +99,17 @@ public final class SourceSnapshotStore: @unchecked Sendable {
         lock.lock()
         memoryObjectCache.removeAll()
         memoryDataCache.removeAll()
+        writesSinceTrim = 0
         lock.unlock()
-        if let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
-            files.forEach { try? FileManager.default.removeItem(at: $0) }
+        writerQueue.sync {
+            if let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+                files.forEach { try? FileManager.default.removeItem(at: $0) }
+            }
         }
+    }
+
+    func flushForTest() {
+        writerQueue.sync {}
     }
 
     // MARK: - Internal Engine
@@ -187,19 +197,26 @@ public final class SourceSnapshotStore: @unchecked Sendable {
         memoryObjectCache[key] = (savedAt: nowEpoch, items: items)
         memoryDataCache[key] = (savedAt: nowEpoch, payload: encoded)
         evictMemoryCachesLocked()
+        writesSinceTrim += 1
+        let shouldTrim = writesSinceTrim % Self.diskTrimInterval == 0
         lock.unlock()
 
         let targetURL = fileURL(for: key)
-        let tmpURL = directory.appendingPathComponent("\(targetURL.lastPathComponent).tmp")
-        do {
-            try encoded.write(to: tmpURL, options: .atomic)
-            if FileManager.default.fileExists(atPath: targetURL.path) {
-                try FileManager.default.removeItem(at: targetURL)
+        let dir = self.directory
+        writerQueue.async {
+            let tmpURL = dir.appendingPathComponent("\(targetURL.lastPathComponent).tmp")
+            do {
+                try encoded.write(to: tmpURL, options: .atomic)
+                if FileManager.default.fileExists(atPath: targetURL.path) {
+                    try FileManager.default.removeItem(at: targetURL)
+                }
+                try FileManager.default.moveItem(at: tmpURL, to: targetURL)
+                if shouldTrim {
+                    self.trimDiskIfNeeded()
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: tmpURL)
             }
-            try FileManager.default.moveItem(at: tmpURL, to: targetURL)
-            trimDiskIfNeeded()
-        } catch {
-            try? FileManager.default.removeItem(at: tmpURL)
         }
     }
 

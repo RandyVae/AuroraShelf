@@ -21,6 +21,8 @@ function createSandbox({ allowLiveHttp = false } = {}) {
   const sandbox = {
     URL,
     URLSearchParams,
+    atob,
+    btoa,
     Date,
     Math,
     JSON,
@@ -134,18 +136,30 @@ async function smokeOne(pluginRel, method, argsJson) {
       }
       urlStr = u.href;
     }
+    const headers = {
+      "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+      ...(opts.headers || {}),
+    };
+    let reqBody = opts.body ?? undefined;
+    if (opts.json !== undefined) {
+      headers["Content-Type"] = headers["Content-Type"] || "application/json";
+      reqBody = JSON.stringify(opts.json);
+    } else if (opts.form !== undefined) {
+      headers["Content-Type"] = headers["Content-Type"] || "application/x-www-form-urlencoded";
+      reqBody = new URLSearchParams(opts.form).toString();
+    }
     const res = await fetch(urlStr, {
       method: opts.method || "GET",
-      headers: {
-        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
-        ...(opts.headers || {}),
-      },
-      body: opts.body ?? undefined,
+      headers,
+      body: reqBody,
+      redirect: opts.followRedirects === false ? "manual" : "follow",
     });
-    const body = await res.text();
-    const headers = {};
-    res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
-    return { status: res.status, ok: res.ok, url: res.url, headers, body, json: () => JSON.parse(body) };
+    const body = opts.responseType === "base64"
+      ? Buffer.from(await res.arrayBuffer()).toString("base64")
+      : await res.text();
+    const respHeaders = {};
+    res.headers.forEach((v, k) => { respHeaders[k.toLowerCase()] = v; });
+    return { status: res.status, ok: res.ok, url: res.url, headers: respHeaders, body, json: () => JSON.parse(body) };
   };
   vm.runInContext(src, sb, { filename: path.basename(fullPath) });
   await vm.runInContext("Aurora.setup(undefined, '{}')", sb);
@@ -154,11 +168,21 @@ async function smokeOne(pluginRel, method, argsJson) {
       const ctx = Object.assign(Object.create(Aurora.__pending), {
         config: {},
         http: {
-          request: (o) => auroraAsyncFetch(JSON.stringify(o)),
+          request: (o) => auroraAsyncFetch(JSON.stringify(o || {})),
           get: (u, o) => auroraAsyncFetch(JSON.stringify({ ...(o || {}), url: u, method: 'GET' })),
           post: (u, o) => auroraAsyncFetch(JSON.stringify({ ...(o || {}), url: u, method: 'POST' })),
-          text: async (u, o) => (await auroraAsyncFetch(JSON.stringify({ ...(o || {}), url: u, method: 'GET' }))).body,
-          json: async (u, o) => (await auroraAsyncFetch(JSON.stringify({ ...(o || {}), url: u, method: 'GET' }))).json(),
+          text: async (u, o) => {
+            const r = await auroraAsyncFetch(JSON.stringify({ ...(o || {}), url: u, method: (o && o.method) || 'GET' }));
+            if (r.status === 404) throw Aurora.error('NOT_FOUND', '内容不存在', { status: 404, url: r.url });
+            if (!r.ok) throw Aurora.error('HTTP', 'HTTP ' + r.status, { status: r.status, url: r.url });
+            return r.body;
+          },
+          json: async (u, o) => {
+            const r = await auroraAsyncFetch(JSON.stringify({ ...(o || {}), url: u, method: (o && o.method) || 'GET' }));
+            if (r.status === 404) throw Aurora.error('NOT_FOUND', '内容不存在', { status: 404, url: r.url });
+            if (!r.ok) throw Aurora.error('HTTP', 'HTTP ' + r.status, { status: r.status, url: r.url });
+            return r.json();
+          },
         },
         store: { get: (_, f) => f, set: () => {}, flush: async () => {} },
         cookies: { get: () => ({}), set: () => {}, clear: () => {} },

@@ -520,12 +520,23 @@ public final class ForumRepository: ObservableObject {
     private var hasMorePages = true
     private var detailCache: [String: ForumPostItem] = [:]
     private var inFlightDetailTasks: [String: Task<ForumPostItem, Error>] = [:]
+    private var pendingPluginBoardId: String?
+    private var pluginReadyTask: Task<Void, Never>?
 
     public func cachedDetail(for post: ForumPostItem) -> ForumPostItem? {
         detailCache[post.compositeID]
     }
 
     public static let selectedBoardStorageKey = "aurora_selected_forum_source_id"
+
+    private func boardStorageID(for fid: Int?) -> String {
+        guard let fid else { return "all" }
+        if let board = ForumSourceCatalog.allBoards.first(where: { $0.fid == fid }),
+           board.id.hasPrefix("plugin:") {
+            return board.id
+        }
+        return String(fid)
+    }
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -540,15 +551,41 @@ public final class ForumRepository: ObservableObject {
         if !savedBoardId.isEmpty,
            let matched = ForumSourceCatalog.allBoards.first(where: { $0.id == savedBoardId }) {
             self.selectedBoardFid = matched.fid
+        } else if savedBoardId.hasPrefix("plugin:") {
+            self.pendingPluginBoardId = savedBoardId
+            self.selectedBoardFid = nil
+            observePluginsReadyIfNeeded()
         } else {
             self.selectedBoardFid = nil
         }
-        let key = selectedBoardFid.map(String.init) ?? "all"
-        if !savedBoardId.hasPrefix("plugin:"),
-           let snapshot = SourceSnapshotStore.shared.getForumFeed(boardKey: key),
+        let key = savedBoardId.hasPrefix("plugin:") ? savedBoardId : (selectedBoardFid.map(String.init) ?? "all")
+        if let snapshot = SourceSnapshotStore.shared.getForumFeed(boardKey: key),
            !snapshot.items.isEmpty {
             self.posts = snapshot.items
-            print("[AuroraPerf] forum_swr_init count=\(snapshot.items.count) fresh=\(snapshot.isFresh)")
+            print("[AuroraPerf] forum_swr_init key=\(key) count=\(snapshot.items.count) fresh=\(snapshot.isFresh)")
+        }
+    }
+
+    private func observePluginsReadyIfNeeded() {
+        guard pluginReadyTask == nil else { return }
+        pluginReadyTask = Task { @MainActor [weak self] in
+            for _ in 0..<40 {
+                guard let self, let pending = self.pendingPluginBoardId else { return }
+                if AuroraCoreManager.shared.isReady,
+                   let matched = ForumSourceCatalog.allBoards.first(where: { $0.id == pending }) {
+                    self.pendingPluginBoardId = nil
+                    self.selectedBoardFid = matched.fid
+                    if let snap = SourceSnapshotStore.shared.getForumFeed(boardKey: pending),
+                       !snap.items.isEmpty {
+                        self.posts = snap.items
+                    }
+                    if self.hasTriggeredInitialLoad {
+                        _ = self.startLoad(for: matched.fid)
+                    }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
     }
 
@@ -577,7 +614,7 @@ public final class ForumRepository: ObservableObject {
             UserDefaults.standard.set(storedId, forKey: Self.selectedBoardStorageKey)
         }
         if postFetcher == nil,
-           let snapshot = SourceSnapshotStore.shared.getForumFeed(boardKey: fid.map(String.init) ?? "all"),
+           let snapshot = SourceSnapshotStore.shared.getForumFeed(boardKey: boardStorageID(for: fid)),
            !snapshot.items.isEmpty {
             posts = snapshot.items
         } else {
@@ -721,7 +758,7 @@ public final class ForumRepository: ObservableObject {
         currentLoadTask?.cancel()
         let requestID = UUID()
         activeRequestID = requestID
-        let boardKey = selectedFid.map(String.init) ?? "all"
+        let boardKey = boardStorageID(for: selectedFid)
         if postFetcher == nil && self.posts.isEmpty,
            let snapshot = SourceSnapshotStore.shared.getForumFeed(boardKey: boardKey),
            !snapshot.items.isEmpty {
@@ -760,27 +797,44 @@ public final class ForumRepository: ObservableObject {
     }
 
     private func prefetchPostImages(for candidatePosts: [ForumPostItem]) {
-        let targets = Array(candidatePosts.prefix(12))
+        let targets = Array(candidatePosts.prefix(6))
+        guard !targets.isEmpty else { return }
         Task { [weak self] in
-            for target in targets {
-                guard let self else { return }
-                do {
-                    let detail = try await self.loadDetail(for: target)
-                    await MainActor.run { [weak self] in
-                        guard let self else { return }
-                        self.detailCache[target.compositeID] = detail
-                        if let idx = self.posts.firstIndex(where: { $0.id == target.id && $0.fid == target.fid }) {
-                            self.posts[idx] = detail
-                        }
+            guard let self else { return }
+            var nextIdx = 0
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<min(2, targets.count) {
+                    let target = targets[nextIdx]
+                    nextIdx += 1
+                    group.addTask { await self.prefetchSinglePost(target) }
+                }
+                while await group.next() != nil {
+                    guard !Task.isCancelled else { break }
+                    if nextIdx < targets.count {
+                        let target = targets[nextIdx]
+                        nextIdx += 1
+                        group.addTask { await self.prefetchSinglePost(target) }
                     }
-                    // 管道预热前 2 张重点图片
-                    for imgUrl in detail.contentImageUrls.prefix(2) {
-                        _ = await CoverImageLoader.shared.loadImage(from: imgUrl, requestReferer: target.threadUrl)
-                    }
-                } catch {
-                    // Silently ignore prefetch errors
                 }
             }
+        }
+    }
+
+    private func prefetchSinglePost(_ target: ForumPostItem) async {
+        do {
+            let detail = try await self.loadDetail(for: target)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.detailCache[target.compositeID] = detail
+                if let idx = self.posts.firstIndex(where: { $0.id == target.id && $0.fid == target.fid }) {
+                    self.posts[idx] = detail
+                }
+            }
+            for imgUrl in detail.contentImageUrls.prefix(2) {
+                _ = await CoverImageLoader.shared.loadImage(from: imgUrl, requestReferer: target.threadUrl)
+            }
+        } catch {
+            // Silently ignore prefetch errors
         }
     }
 

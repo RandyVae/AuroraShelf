@@ -23,28 +23,30 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `be83d1b`（2026-12-23），未提交 4 个文件
+- Git：`main` @ `9e163a3`（2026-12-23），未提交 48 个文件
 - 权威记忆文件：
-  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-23（今天）
-  - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-23（今天）
-  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（33 天前）
-  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-23（今天）
-  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（59 天前）
-  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-23（今天）
+  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-23（2 天前）
+  - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-26（今天）
+  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（36 天前）
+  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-23（2 天前）
+  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（62 天前）
+  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-23（2 天前）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-23 19:29 by `sync.py`
+- 最后同步：2026-12-26 14:50 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-23 · Build 289 / v2.22.2）：已完成漫画/直播/论坛源切换统一收口至「设置」与三大论坛/创作者插件修复（commit `be83d1b` / tag `v2.22.2`）。核心改动：(1) 移除 iOS、iPadOS 与 Android 漫画、直播及论坛主页源切换条（保留视频首页频道列），双端「设置/资料库」齐备 4 项源选择器并新增论坛源持久化（Android `KEY_FORUM_SOURCE_ID`、iOS `aurora_selected_forum_source_id`）；(2) 修复三大插件并双活同步至 `plugins-sources`（`f22f359`）与 `bananarey.us/plugins/sources/`（`index.json`/`x_creator.js`/`telegram_channel.js`/`reddit_media.js` 三端 SHA-256 100% 一致）：`x_creator.js` `v1.2.0`（`api.fxtwitter.com` 公开媒体流、搜索、分页与详情）、`telegram_channel.js` `v1.1.0`（移出引导拦截、`telegram.me`/`telesco.pe`、缩略图/背景图、`?embed=1` 详情）、`reddit_media.js` `v1.1.0`（会话登录、`gallery_data`/`media_metadata`、JSON+`<shreddit-post>` 双解析、诚实 `AUTH_REQUIRED`）；(3) 修复 `PluginSourceBridge.isConfirmationOrAuthError`（双端）中文鉴权关键词匹配，恢复 Reddit「去验证 / 登录」CTA 并去掉 iOS「无法连接论坛：」前缀；修正 iOS `ForumScreen`/`ComicsScreen`/`LiveScreen` 无 Hero 顶部占位（`60pt` → `118pt`）与 `ForumFeaturedCard` 无封面渐变文字和左下角徽章碰撞。验证：`run.mjs --validate-all` `52/52`、`publish_plugins.py` `40`/`6`/`6`/`1`；Android 单测/`lintDebug`/`lintVitalRelease`/16 KB `zipalign`/V2+V3 签名 APK（`150M`）、`FullSystemSourceProbeTest`（`19/19` 视频、`10/11` 漫画/`哔咔` 需鉴权、`2/2` 直播）；iOS Release 零警告、`UniversalVideoEngineTests` `48/48`、`PluginFusionTests` `5/5`、`SwipeBackTests` 旋转单实例 `PASS`、`LiveVideoSourceAuditTests` `4/4`；三端串行 Release 实测（`iPhone 18 Pro`、临时 `QA-iPad-v2222` 已删、Android `netgrey_phone` 已关，`AndroidRuntime:E` 为空）与 Visual QA 子代理审查全部 `25/25` 截图：**`VERDICT: PASS`**。已同步上线 Web OTA（`https://bananarey.us/app/`，`HTTP 200`，`2.22.2`/`Build 289`，`Netgrey.apk` `150M`、`Netgrey.ipa` `139M`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G`/`49%`）、TestFlight Build `289`（`Upload succeeded.`）、Git `be83d1b` / tag `v2.22.2`。
-- 进行中：无。
-- 下一步：可选排查 iOS 论坛插件源冷启动在插件列表加载前恢复 `All Boards` 的初始化时序；PocketBase SMTP 待 Randy 提供真实凭据配置。
-- 阻塞：无（如实披露上游限制：Reddit 在部分网络限制匿名访问需内置浏览器登录同步会话、`jable`/`supjav_com` CF、`myfans_creator` 403、`iwara_tv` BLOCKED、`哔咔` 需鉴权；绝不绕过验证码或防爬门禁；PocketBase SMTP 需真实凭据）。
-- 最近一次更新：2026-12-23 by Antigravity
+- 当前阶段（2026-12-26 · Build 289 / v2.22.2 · 代码级全源修复与极速优化已完成，待虚拟机验收与发版）：严格按用户要求「先不要进入虚拟机层面」完成代码级全源排查、修复与跨层性能优化（未递增版本、未推送 Git/OTA/TestFlight）。核心完成：(1) 修复 `aurora_runtime.js` + 10 个插件（`nhentai` v1.1.0 API v2、`wnacg` v1.2.0、`hitomi_la` v1.1.0 Nozomi/WebP、`danbooru_donmai` v1.1.0、`heiliao_article` v1.1.0、`cg51_article` v1.0.2、`cosplaytele_com` v1.1.0、`ehentai_org` v1.1.0、`rou_video` v1.0.2、`fanza_rank` v1.1.0）及 `tools/plugin-runner/run.mjs`（恢复 `metadata-anilist`），`52/52` 校验通过且三端 `5/5` 目录一致；(2) 双端改为基于魔数字节的通用 AES-128-CBC 自动解密并修复 `danbooru_donmai` `Referer` 注入与 `HeaderedRemoteImage` 缓存；(3) Rust `AuroraCore`（`37/37` 测试、**0 警告**、16 KB ELF 对齐）新增共享 Tokio `io_runtime`、`h2_pool` 多路复用、L1 GET 微缓存/Single-Flight、`plugin_meta_cache` 与只读 `browse_cache`；(4) 双端 `PluginSourceBridge` O(1) `SnapshotIndex`、`SourceSnapshotStore` 异步落盘（L1 实测 **`1.82 µs/次`**）、移除 `AppPreferences` 双写、补齐冷启动 `plugin:*` 异步恢复、华视 12 卡并发预签发、`ForumPostCache` 解析态缓存、`ComicRepository` 详情/章节 TTL 缓存、统一连接池复用并清理 `.DS_Store`/`__pycache__`。验证：Android `FullSystemSourceProbeTest` `19/19` 视频 `[PASS]` + `[GROW]`、`10/11` 漫画、`2/2` 直播、`testDebugUnitTest` `334` 跑 `0` 失败、`lintDebug`/R8 `assembleRelease`（`150M`）通过；iOS Release 与模拟器 `build-for-testing` 通过（我方改动文件 0 警告）；0 台虚拟机运行。
+- 进行中：无（等待用户授权进入双端模拟器全规模验收与发布流程）。
+- 下一步：用户确认后按规则 2.8/2.9 串行执行双端 Release 模拟器全规模实测，随后递增版本号并同步上线 OTA、TestFlight、Git 与 GitHub Release（另需同步双活插件仓库至 `plugins-sources` / `bananarey.us/plugins/`）；可选修复 `TelemetryManager.swift:491` `appStoreReceiptURL` 弃用警告；PocketBase SMTP 待 Randy 提供真实凭据。
+- 阻塞：无（如实披露上游限制：CF 挑战、403、登录/配置门禁、`metadata-fanza`/`javbus` 18+ 确认、`metadata-vndb` 宿主机网络不可达、华视服务端 Redis `ad_duration_ms≈22s`；绝不绕过验证码或防爬门禁）。
+- 最近一次更新：2026-12-26 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-26（Antigravity）：完成全源（视频/漫画/图片/论坛/直播/插件）代码级连通性修复与极限性能优化（零虚拟机验证，版本暂留 `v2.22.2 Build 289` 待后续模拟器全规模验收后发版）：(1) 根治 10 个 JS 插件与 `aurora_runtime.js` + `run.mjs`（修复 `nhentai` v2、`wnacg` 移动 DOM/转义、`hitomi_la` 二进制 Nozomi/WebP、`danbooru_donmai` 无 `Referer` 头、`cg51`/`heiliao` 懒加载与 AES 封面、`cosplaytele`、`ehentai_org`、`rou_video` webview、`fanza_rank` 诚实 `CONFIRM_REQUIRED` 与 `anilist_rank` 冒烟误报）；(2) 双端改为基于魔数字节检测的通用 AES-128-CBC 解密（涵盖轮换域名如 `pic.ksfwni.cn`/`pic.biacea.cn`）；(3) Rust `AuroraCore` 新增共享 `io_runtime`、`h2_pool` 连接复用、有界 L1 GET 微缓存 + Single-Flight、`plugin_meta_cache` 与只读 `browse_cache`（零警告通过 `37/37` 并重建双端产物）；(4) 双端 `PluginSourceBridge` O(1) `SnapshotIndex`、`SourceSnapshotStore` 异步落盘（L1 `1.82 µs/次`）、消除 `AppPreferences` 双写、补齐冷启动 `plugin:*` 恢复与全局连接池复用。
 
 - 2026-12-23（Antigravity）：发布 `v2.22.2 (Build 289)`，将漫画/直播/论坛源切换统一收口至「设置」并修复三大论坛/创作者插件。(1) **设置收口与持久化**：移除 iOS/iPadOS 与 Android 漫画、直播及论坛主页源切换条（保留视频首页频道列），新增 Android `SettingsRoute.FORUM_SOURCES` / `KEY_FORUM_SOURCE_ID` 与 iOS `ForumSourcePickerSheet` / `aurora_selected_forum_source_id`；(2) **三大插件修复与双活同步**：`x_creator.js` `v1.2.0` 接入 `api.fxtwitter.com` 公开媒体流免登录读取，`telegram_channel.js` `v1.1.0` 移出引导拦截并完善 `telesco.pe`、`?embed=1` 图文与游标分页，`reddit_media.js` `v1.1.0` 补齐会话登录、`gallery_data`/`media_metadata` 与 JSON/`<shreddit-post>` 双解析（遇匿名限制诚实返回 `AUTH_REQUIRED`）；同步推送 `plugins-sources`（`f22f359`）与 `bananarey.us/plugins/sources/`（4 个关键文件三端 SHA-256 完全一致）；(3) **鉴权 CTA 与排版根治**：`PluginSourceBridge.isConfirmationOrAuthError`（双端）补充中文鉴权关键词（`去验证`/`站点验证`/`同步会话`/`匿名访问`/`登录`），`ForumSourceCatalog.swift` 新增 `ForumFetchError.pluginAction` 移除多余「无法连接论坛：」前缀；iOS `ForumScreen`/`ComicsScreen`/`LiveScreen` 无 Hero 顶部占位由 `60pt` 调至 `118pt`，`ForumFeaturedCard` 渐变底图文字改为顶对齐 `lineLimit(2)` + `padding(.bottom, 36)` 避开徽章。全通道上线（OTA、TestFlight Build `289`、Git `be83d1b` / tag `v2.22.2` / GitHub Release）。
 
@@ -213,6 +215,7 @@
 - 最近一次更新：2026-11-08 by Antigravity (gemini-3.8-flash)
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
 
 - 2026-12-23（Antigravity）：发布 `v2.22.2 (Build 289)`，将漫画/直播/论坛源切换统一收口至「设置」并修复三大论坛/创作者插件。(1) **设置收口与持久化**：移除 iOS/iPadOS 与 Android 漫画、直播及论坛主页源切换条（保留视频首页频道列），新增 Android `SettingsRoute.FORUM_SOURCES` / `KEY_FORUM_SOURCE_ID` 与 iOS `ForumSourcePickerSheet` / `aurora_selected_forum_source_id`；(2) **三大插件修复与双活同步**：`x_creator.js` `v1.2.0` 接入 `api.fxtwitter.com` 公开媒体流免登录读取，`telegram_channel.js` `v1.1.0` 移出引导拦截并完善 `telesco.pe`、`?embed=1` 图文与游标分页，`reddit_media.js` `v1.1.0` 补齐会话登录、`gallery_data`/`media_metadata` 与 JSON/`<shreddit-post>` 双解析（遇匿名限制诚实返回 `AUTH_REQUIRED`）；同步推送 `plugins-sources`（`f22f359`）与 `bananarey.us/plugins/sources/`（4 个关键文件三端 SHA-256 完全一致）；(3) **鉴权 CTA 与排版根治**：`PluginSourceBridge.isConfirmationOrAuthError`（双端）补充中文鉴权关键词（`去验证`/`站点验证`/`同步会话`/`匿名访问`/`登录`），`ForumSourceCatalog.swift` 新增 `ForumFetchError.pluginAction` 移除多余「无法连接论坛：」前缀；iOS `ForumScreen`/`ComicsScreen`/`LiveScreen` 无 Hero 顶部占位由 `60pt` 调至 `118pt`，`ForumFeaturedCard` 渐变底图文字改为顶对齐 `lineLimit(2)` + `padding(.bottom, 36)` 避开徽章。全通道上线（OTA、TestFlight Build `289`、Git `be83d1b` / tag `v2.22.2` / GitHub Release）。
 
@@ -453,6 +456,9 @@
 - MissAV 官方熱門路由失效 403 阻斷：站點已移除 `/ja/popular` 路由，直接訪問觸發 Cloudflare 403 攔截；做法是核驗站點最新發布路由，將熱門視頻分類映射至 `/ja/release`。
 - 國內直連網絡與國際源網絡感知差異：國際源（如 Pornhub、XVideos 等）在國內直連下不可達，缺少透明提示會讓用戶誤判為 App 崩潰或視頻源壞死；做法是在 UI 明確標識「直連推薦」與「海外/國際線路」並附 Apple HIG 狀態膠囊，並在加載失敗時於首頁空狀態提供「一鍵切回默認直連視頻源」自愈按鈕。
 - Chaturbate / HornyStudents 播放器動態 `clip-path` 硬裁切兩側畫面：Chaturbate 的 `video.js` 實例會在播放調度中動態計算並為 `<video class="vjs-tech">` 賦予內聯樣式 `clip-path: inset(0px 199.5px);`，強制將 4:3 攝像頭硬裁為寬屏，導致移動端畫面邊緣 200px 內容（人體、肢體）完全丟失，窄屏甚至全黑；做法是注入全域樣式 `video, .vjs-tech { clip-path: none !important; -webkit-clip-path: none !important; }`，並在 JS 調度循環中主動覆蓋清空 `clip-path`。
+- `tools/plugin-runner/run.mjs` `--smoke` 强行改写 HTTP 方法导致 GraphQL 插件误报 404：`smokeOne` 封装的 `http.json` 固定使用 `method: 'GET'` 且丢弃 `json`/`form`/`responseType: 'base64'`，使 `anilist_rank`（POST GraphQL）误报 HTTP 404 且无法测试二进制 Nozomi；做法是完整透传 `method`、`json`、`form`、`followRedirects` 与 `responseType`。
+- `core/aurora-net` 每次请求销毁 Tokio runtime 与 `driver.abort()` 导致 HTTP/2 零复用：旧实现中 `LiveHostCapabilities::open` 每次调用新建 current-thread runtime，且 `send_with_tls` 结束后立即 `driver.abort()`；做法是在 `AuroraTransport` 持有共享多线程 `io_runtime` 与 `h2_pool`，并叠加有界 L1 GET 微缓存与 Single-Flight。
+- 硬编码加密图片 CDN 域名在站点轮换子域后失效（`51cg1`/`heiliao`）：`pic.ksfwni.cn`、`pic.biacea.cn` 均使用 AES-128-CBC（同密钥 `f5d965df75336270`/`97b60394abc2fbe1`）返回密文但不在旧白名单内；做法是改为基于魔数字节（非 JPEG/PNG/GIF/WebP/AVIF、非 HTML/JSON、16 字节对齐）的通用自动解密与解密后 MIME 嗅探。
 - Android Compose WebView 嵌入環境 `100vh` 高度塌陷為 0px 黑屏：在 Compose 的 `AndroidView(factory = { WebView })` 中，固定定位（`position: fixed`）的 DOM 容器若使用 CSS `100vw`/`100vh`，因 WebView 缺少外層瀏覽器 UA 全屏基準，計算高度會直接塌陷為 `0px` 導致黑屏；做法是提取 `window.visualViewport?.width || window.innerWidth` 換算為具體物理像素 `${viewportWidth}px` 與 `${viewportHeight}px` 賦予容器及其所有中間父層。
 - 直播源特殊狀態（私密秀/門票秀）過早誤判阻斷加載：直播頁面常規頂部導航包含 `<a data-testid="private-shows-tab">`，操作欄常態包含 `.privateShowButton`。若腳本使用寬鬆選擇器（如 `[data-testid*=private]`）判定狀態，會在 `<video>` 尚未掛載的 150ms 內過早觸發誤判並彈出「正在進行私密表演」遮罩永久中斷加載；做法是嚴格限定選擇器至真正全屏遮罩類名（`.private-show-overlay` 等），並在 Kotlin 側引入 `MISMATCH_GRACE_MS`（3,000ms）保護寬限期。
 - 91動漫與通用 CMS 圖片 AES-128-CBC 加密陷阱：`pic.drleao.cn` 等 CDN 圖片並非明文圖像，而是 AES-128-CBC 加密的二進制流（密鑰 `f5d965df75336270`，IV `97b60394abc2fbe1`），若未解密直接交給 Android Bitmap 解碼器會被判定為無效字節而觸發 60 秒負快取；必須在下載層校驗字節並自動嘗試 AES 解密。

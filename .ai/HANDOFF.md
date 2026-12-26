@@ -1,4 +1,44 @@
-## 最新交接：2026-12-23 — 源切换收口至设置、X/Telegram/Reddit 插件修复与双活同步、全通道上线 · v2.22.2 (Build 289)
+## 最新交接：2026-12-26 — 全源代码级连通性修复与极速加载优化（零虚拟机、未发版）· v2.22.2 (Build 289)
+
+### 本次完成
+1. **10 个 JS 插件与 `aurora_runtime.js` 修复（`52/52` 校验通过，三端目录一致）**：
+   - `aurora_runtime.js`：补充 Cloudflare 挑战 HTML 特征识别、401/403 `AUTH_REQUIRED` 映射与 HTML-非-JSON 防护；
+   - `nhentai.js` `v1.1.0`（迁移 `/api/v2/galleries`、`/popular`、`/search`、`/galleries/<id>`，保留 v1 回退）；
+   - `wnacg.js` `v1.2.0`（适配移动端 `#classify_container li`/`ul.col_2 li`、跳过 `/link-index-aid-`、`////` 规范化、转义 `imglist` 正则、扩展 `wn01.cc`/`wn02.cc`/`qy0.ru`）；
+   - `hitomi_la.js` `v1.1.0`（Range 二进制 `.nozomi` 索引 + `gg.js` 缓存 + `lruMap(128)` + `mapLimit(6)` + 真实 WebP `tn.`/`w{n}.` 直链）；
+   - `danbooru_donmai.js` `v1.1.0`（显式 UA-only `imageHeaders: { "User-Agent": "Netgrey/2.22" }`）；
+   - `heiliao_article.js` `v1.1.0`（`z-image-loader-url`、`.editormd-preview`、过滤推广 `<blockquote>`）、`cg51_article.js` `v1.0.2`（`z-image-loader-url` 与 URL 规范化）；
+   - `cosplaytele_com.js` `v1.1.0`（`.col.post-item`/`.box-blog-post`/`.gallery-item img` 过滤 Logo）；
+   - `ehentai_org.js` `v1.1.0`（`.glthumb img` 封面、`mapLimit(4)` 解析查看页 `img#img[src]`）；
+   - `rou_video.js` `v1.0.2`（移除必败 `videos()`，切换 `media: { mode: "webview" }` 并用 JSON-LD 增强 `detail()`）；
+   - `fanza_rank.js` `v1.1.0`（扩展 `domains` 并在 `age_check` 重定向时诚实返回 `CONFIRM_REQUIRED`）；
+   - 修复 `tools/plugin-runner/run.mjs` `--smoke` 强行改写 GET 并丢弃 `json` 请求体的缺陷（`metadata-anilist` 实测恢复 20 条 / `425 ms`）。
+2. **双端通用魔数 AES-128-CBC 自动解密与请求头治理**：
+   - Android `CoverImageLoader.kt`、`AuroraApplication.kt`、`ForumImageSaver.kt` 与 iOS `CoverImageLoader.swift`、`ComicPageImageLoader.swift`、`DiscoveryPlazaView.swift` 改为基于魔数字节检测候选密文（两套密钥 × 两种填充），`51cg1`（`pic.ksfwni.cn`）与 `heiliao`（`pic.biacea.cn`）实时封面均验证解出合法 JPEG 魔数（`ffd8ffdb`/`ffd8ffe0`）；
+   - iOS `CoverImageLoader.imageRequest` 当显式 `imageHeaders` 省略 `Referer` 时不再错误注入默认 `Referer`（修复 `danbooru_donmai` 403），`HeaderedRemoteImage` 接入双层缓存 `CoverImageLoader.shared.loadImage`。
+3. **Rust `AuroraCore` 零警告重建与多级缓存/复用**：
+   - `core/aurora-net/src/transport.rs`：消除 4 条 `rustls` 弃用警告、新增共享多线程 `io_runtime`、`h2_pool` 多路复用连接池（停止每请求 `driver.abort()`）、有界 L1 GET 微缓存（96 项 / 45s / ≤512KB）与 Single-Flight `Notify` 合并；
+   - `core/aurora-runtime/src/host.rs`：移除每次调用新建 Tokio 运行时；
+   - `core/aurora-ffi/src/lib.rs`：新增 `plugin_meta_cache` 与只读 `browse_cache`（256 项 / 180s）及完整变更失效；
+   - `cargo test --workspace` **`37/37` 通过（0 警告）**，重建 Android `arm64-v8a`（`7.27 MiB`，16 KB ELF 对齐 `['0x4000']`）、`armeabi-v7a`（`4.79 MiB`）与 `ios/Frameworks/AuroraCore.xcframework`。
+4. **双端原生性能优化与冗余清理**：
+   - 双端 `PluginSourceBridge` 预计算 O(1) `SnapshotIndex`（iOS `ComicItem.coverBaseURL`/`sourceName` 免全量扫描）；
+   - 双端 `SourceSnapshotStore` 改为后台异步写盘 + 每 16 次修剪（基准实测 L1 读取 **`1.82 µs/次`**）；移除 ViewModel 对 `AppPreferences` 的双写并新增 `pruneLegacyFeedBlobsIfMigrated()`；
+   - 双端补齐冷启动 `plugin:*` 源持久化异步恢复（Android `ComicViewModel`、iOS `VideoRepository`/`ComicRepository`/`LiveRepository`/`ForumRepository` 统一按 `plugin:<key>` 存储快照）；
+   - 华视令牌预签发扩至 12 张卡片（并发 2、120ms 错峰，Android 新增 `too_early` 重试兜底，保留 `safetyBufferMs=1200ms`）；
+   - Android `ForumPostCache` 新增解析态 `ForumThreadDetail` 缓存、`ComicRepository` 新增 `detailsCache`/`chapterCache` TTL 缓存与首话前 3 页 Coil 预热；`AuroraApplication`/`StripchatLiveRepository`/`ForumImageSaver`/`doubanClient` 全部复用全局 `AuroraHttpClient` 连接池；
+   - 双端预热引擎纳入 18 个健康非门禁 JS 插件；清理 5 个 `.DS_Store` 与 `scripts/server/__pycache__/`。
+5. **宿主机核验结果（严格零虚拟机、版本号保持 `2.22.2 Build 289`、未发版/未推送）**：
+   - `run.mjs --validate-all` `52/52`；三端插件目录 `diff -qr` `5/5` 一致；
+   - 实时插件基准：`nhentai` `309.6ms→0.14ms (2171x)`、`hitomi_la` `1866.0ms→0.22ms (8475x)`、`danbooru_donmai` `576.7ms→0.23ms (2555x)`、`wnacg` `358.2ms→1.80ms (199x)`、`rou_video` `518.7ms→1.77ms (293x)`、`cg51_article` `314.8ms→8.09ms (39x)`、`heiliao_article` `297.6ms→5.59ms (53x)`、`cosplaytele_com` `548.3ms→6.71ms (82x)`、`ehentai_org` `407.6ms→6.45ms (63x)`、`metadata-anilist` `20` 条；
+   - Android：`FullSystemSourceProbeTest` **`19/19` 视频 `[PASS]` + `19/19` `[GROW]`**、**`10/11` 漫画 `[PASS]`**（`哔咔` 需鉴权）、**`2/2` 直播 `[PASS]`**；`testDebugUnitTest` **`334` 跑 `0` 失败 `11` 跳过**（含新增 `SourceOptimizationRegressionTest` `4/4`）、`lintDebug`、`lintVitalRelease`、R8 `assembleRelease`（`150M`）全部通过；
+   - iOS：Release 真机编译 `** BUILD SUCCEEDED **`（我方修改文件 0 警告，仅存量未改动 `TelemetryManager.swift:491` 弃用警告），Simulator `** TEST BUILD SUCCEEDED **`；
+   - `xcrun simctl list devices booted` 与 `adb devices` 均为空（0 台运行）。
+6. **下一步与待授权项**：
+   - 按规则 2.8 及用户「先不要进入虚拟机层面」要求，本轮未递增版本号、未执行双端模拟器验收、未发布 OTA/TestFlight/Tag；待用户确认进入虚拟机验收阶段后，再串行完成双端 Release 模拟器全规模实测与 `v2.22.3` 全通道发布。
+   - 已知诚实边界（不绕过）：`hanime1_me`/`tikporn_short`/`jable`/`supjav_com`/`iwara_tv`/`literotica_novel` CF、`myfans_creator` 403、`ao3_novel` 超时、`reddit_media`/`kungal_res`/`哔咔` 需登录、`alist_voice`/`fanbox_creator` 需配置、`metadata-fanza`/`metadata-javbus` 需 18+ 确认、`metadata-vndb` 当前宿主机网络不可达；`ikmmh` 维持下架。
+
+## 历史交接：2026-12-23 — 源切换收口至设置、X/Telegram/Reddit 插件修复与双活同步、全通道上线 · v2.22.2 (Build 289)
 
 ### 本次完成
 1. **源切换统一收口至「设置」**：移除 Android 与 iOS/iPadOS 漫画、直播、论坛主页源切换条（视频首页频道列维持不变），双端齐备 4 项源选择器及论坛源持久化。

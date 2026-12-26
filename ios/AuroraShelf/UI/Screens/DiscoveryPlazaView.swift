@@ -10,17 +10,7 @@ private let configOrAuthPlugins: Set<String> = [
 ]
 
 func pluginDefaultImageHeaders(_ plugin: InstalledPluginInfo) -> [String: String] {
-    var out: [String: String] = [:]
-    if let data = plugin.imageHeadersJson.data(using: .utf8),
-       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-        for (k, v) in obj {
-            if let s = v as? String, !k.isEmpty, !s.isEmpty { out[k] = s }
-        }
-    }
-    if out.isEmpty && plugin.homepage.hasPrefix("https://") {
-        out["Referer"] = plugin.homepage.hasSuffix("/") ? plugin.homepage : (plugin.homepage + "/")
-    }
-    return out
+    PluginSourceBridge.parseImageHeaders(for: plugin)
 }
 
 struct HeaderedRemoteImage: View {
@@ -53,23 +43,17 @@ struct HeaderedRemoteImage: View {
     }
 
     private func load() async {
-        guard urlString.hasPrefix("https://"), let url = URL(string: urlString) else {
+        didFail = false
+        guard urlString.hasPrefix("https://") else {
             didFail = true
             return
         }
-        var req = URLRequest(url: url, timeoutInterval: 15)
-        for (k, v) in headers {
-            req.setValue(v, forHTTPHeaderField: k)
-        }
-        do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let decoded = UIImage(data: data) else {
-                didFail = true
-                return
-            }
+        if let decoded = await CoverImageLoader.shared.loadImage(
+            from: urlString,
+            customHeaders: headers.isEmpty ? nil : headers
+        ) {
             uiImage = decoded
-        } catch {
+        } else {
             didFail = true
         }
     }

@@ -84,6 +84,11 @@ public final class AuroraCoreManager: ObservableObject {
 
     nonisolated private static let keychainService = "com.aurorashelf.aurora_core"
     nonisolated private static let keychainAccount = "device_key_v1"
+    nonisolated private static let browseQueue = DispatchQueue(
+        label: "com.aurorashelf.aurora-core.browse",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
 
     @Published public private(set) var isReady: Bool = false
     @Published public private(set) var plugins: [InstalledPluginInfo] = []
@@ -439,10 +444,17 @@ public final class AuroraCoreManager: ObservableObject {
             throw NSError(domain: "AuroraCore", code: -1, userInfo: [NSLocalizedDescriptionKey: "Core not ready"])
         }
         let rawKey = key.hasPrefix("plugin:") ? String(key.dropFirst("plugin:".count)) : key
-        return try await Task.detached(priority: .userInitiated) {
-            Self.syncSystemProxy(engine)
-            return try engine.browsePlugin(key: rawKey, method: method, argsJson: argsJson)
-        }.value
+        return try await withCheckedThrowingContinuation { continuation in
+            Self.browseQueue.async {
+                do {
+                    Self.syncSystemProxy(engine)
+                    let result = try engine.browsePlugin(key: rawKey, method: method, argsJson: argsJson)
+                    continuation.resume(returning: result)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
     }
 
     public func browsePlugin(key: String, method: String, argsJson: String) async throws -> [String: Any] {

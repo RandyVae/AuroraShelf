@@ -46,23 +46,88 @@ object PluginSourceBridge {
         }
     }
 
+    private class SnapshotIndex(
+        val sourceRef: List<InstalledPluginInfo>,
+        val byKey: Map<String, InstalledPluginInfo>,
+        val headersByKey: Map<String, Map<String, String>>,
+        val domainHeaders: List<Pair<String, Map<String, String>>>,
+        val content: List<InstalledPluginInfo>,
+        val video: List<InstalledPluginInfo>,
+        val comic: List<InstalledPluginInfo>,
+        val live: List<InstalledPluginInfo>,
+        val forum: List<InstalledPluginInfo>,
+        val extensions: List<InstalledPluginInfo>,
+    )
+
+    @Volatile private var cachedIndex: SnapshotIndex? = null
+
+    private fun indexFor(all: List<InstalledPluginInfo>): SnapshotIndex {
+        val current = cachedIndex
+        if (current != null && current.sourceRef === all) return current
+        val byKey = HashMap<String, InstalledPluginInfo>(all.size * 2)
+        val headersByKey = HashMap<String, Map<String, String>>(all.size * 2)
+        val domainHeaders = ArrayList<Pair<String, Map<String, String>>>()
+        val content = ArrayList<InstalledPluginInfo>()
+        val video = ArrayList<InstalledPluginInfo>()
+        val comic = ArrayList<InstalledPluginInfo>()
+        val live = ArrayList<InstalledPluginInfo>()
+        val forum = ArrayList<InstalledPluginInfo>()
+        val extensions = ArrayList<InstalledPluginInfo>()
+        for (p in all) {
+            byKey[p.key] = p
+            val headers = computeImageHeaders(p)
+            headersByKey[p.key] = headers
+            if (!p.metadataOnly && !p.reverseSearchOnly) {
+                for (rawDomain in p.domains) {
+                    val d = rawDomain.trim().lowercase(Locale.US)
+                    if (d.isNotEmpty()) domainHeaders.add(d to headers)
+                }
+            }
+            if (p.enabled && !p.metadataOnly && !p.reverseSearchOnly) {
+                content.add(p)
+                when {
+                    p.type == "video" && p.category == "live" -> live.add(p)
+                    p.type == "video" -> video.add(p)
+                    p.type == "comic" && p.key !in DEDUPLICATED_COMIC_PLUGIN_KEYS -> comic.add(p)
+                    p.type == "article" -> forum.add(p)
+                    p.type in EXTENSION_PLUGIN_TYPES -> extensions.add(p)
+                }
+            }
+        }
+        domainHeaders.sortByDescending { it.first.length }
+        val built = SnapshotIndex(
+            sourceRef = all,
+            byKey = byKey,
+            headersByKey = headersByKey,
+            domainHeaders = domainHeaders,
+            content = content,
+            video = video,
+            comic = comic,
+            live = live,
+            forum = forum,
+            extensions = extensions,
+        )
+        cachedIndex = built
+        return built
+    }
+
     fun contentPlugins(all: List<InstalledPluginInfo> = AuroraCoreManager.plugins.value): List<InstalledPluginInfo> =
-        all.filter { it.enabled && !it.metadataOnly && !it.reverseSearchOnly }
+        indexFor(all).content
 
     fun enabledVideoPlugins(all: List<InstalledPluginInfo> = AuroraCoreManager.plugins.value): List<InstalledPluginInfo> =
-        contentPlugins(all).filter { it.type == "video" && it.category != "live" }
+        indexFor(all).video
 
     fun enabledComicPlugins(all: List<InstalledPluginInfo> = AuroraCoreManager.plugins.value): List<InstalledPluginInfo> =
-        contentPlugins(all).filter { it.type == "comic" && it.key !in DEDUPLICATED_COMIC_PLUGIN_KEYS }
+        indexFor(all).comic
 
     fun enabledLivePlugins(all: List<InstalledPluginInfo> = AuroraCoreManager.plugins.value): List<InstalledPluginInfo> =
-        contentPlugins(all).filter { it.type == "video" && it.category == "live" }
+        indexFor(all).live
 
     fun enabledForumPlugins(all: List<InstalledPluginInfo> = AuroraCoreManager.plugins.value): List<InstalledPluginInfo> =
-        contentPlugins(all).filter { it.type == "article" }
+        indexFor(all).forum
 
     fun enabledExtensionPlugins(all: List<InstalledPluginInfo> = AuroraCoreManager.plugins.value): List<InstalledPluginInfo> =
-        contentPlugins(all).filter { it.type in EXTENSION_PLUGIN_TYPES }
+        indexFor(all).extensions
 
     fun isSubscriptionGuidedPlugin(key: String): Boolean =
         key.removePrefix("plugin:") in SUBSCRIPTION_GUIDED_PLUGIN_KEYS
@@ -92,7 +157,7 @@ object PluginSourceBridge {
         }
     }
 
-    fun parseImageHeaders(plugin: InstalledPluginInfo): Map<String, String> {
+    private fun computeImageHeaders(plugin: InstalledPluginInfo): Map<String, String> {
         val out = linkedMapOf<String, String>()
         runCatching {
             val obj = JSONObject(plugin.imageHeadersJson)
@@ -109,20 +174,22 @@ object PluginSourceBridge {
         return out
     }
 
+    fun parseImageHeaders(plugin: InstalledPluginInfo): Map<String, String> =
+        cachedIndex?.headersByKey?.get(plugin.key) ?: computeImageHeaders(plugin)
+
     fun imageHeadersForUrl(
         url: String,
         plugins: List<InstalledPluginInfo> = AuroraCoreManager.plugins.value,
     ): Map<String, String> {
         val host = runCatching { URI(url.trim()).host?.lowercase(Locale.US) }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: return emptyMap()
-        val matched = plugins.firstOrNull { plugin ->
-            !plugin.metadataOnly && !plugin.reverseSearchOnly &&
-                plugin.domains.any { domain ->
-                    val d = domain.trim().lowercase(Locale.US)
-                    d.isNotEmpty() && (host == d || host.endsWith(".$d"))
-                }
-        } ?: return emptyMap()
-        return parseImageHeaders(matched)
+        val entries = indexFor(plugins).domainHeaders
+        for ((domain, headers) in entries) {
+            if (host == domain || host.endsWith(".$domain")) {
+                return headers
+            }
+        }
+        return emptyMap()
     }
 
     fun encodePluginUrl(
@@ -180,7 +247,7 @@ object PluginSourceBridge {
 
     fun findPlugin(key: String, plugins: List<InstalledPluginInfo> = AuroraCoreManager.plugins.value): InstalledPluginInfo? {
         val rawKey = key.removePrefix("plugin:")
-        return plugins.firstOrNull { it.key == rawKey }
+        return indexFor(plugins).byKey[rawKey]
     }
 
     /**

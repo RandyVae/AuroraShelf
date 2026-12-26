@@ -39,6 +39,13 @@ internal object AllSourcePrewarmEngine {
     private const val TAG = "AllSourcePrewarm"
     private const val HYDRATION_FRESH_MS = 10L * 60L * 1000L
     private const val CONCURRENCY = 3
+    private val HEALTHY_PLUGIN_PREWARM_KEYS = setOf(
+        "nhentai", "wnacg", "hitomi_la", "danbooru_donmai", "gelbooru_com",
+        "mangadex_org", "pixiv_illust", "pornpics_com", "yandere_re",
+        "cosplaytele_com", "cg51_article", "heiliao_article",
+        "cam4_live", "fyptt_short", "koreanbj_vod", "redgifs_short",
+        "rou_video", "rule34video_com",
+    )
 
     private val started = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -82,6 +89,9 @@ internal object AllSourcePrewarmEngine {
             addAll(SourceHealthRegistry.resolveOrigins("copy").take(2))
             addAll(SourceHealthRegistry.resolveOrigins("baozi").take(1))
             addAll(SourceHealthRegistry.resolveOrigins("t906", T906ForumSource.CANDIDATE_BASE_URLS).take(2))
+            com.aurorashelf.app.core.PluginSourceBridge.contentPlugins()
+                .filter { it.key in HEALTHY_PLUGIN_PREWARM_KEYS && it.homepage.startsWith("https://") }
+                .forEach { add(it.homepage) }
         }.distinct()
 
         rawOrigins.chunked(6).forEach { batch ->
@@ -115,6 +125,12 @@ internal object AllSourcePrewarmEngine {
                 }
             add(WarmTask.Live)
             add(WarmTask.Forum)
+            com.aurorashelf.app.core.PluginSourceBridge.enabledComicPlugins()
+                .filter { it.key in HEALTHY_PLUGIN_PREWARM_KEYS }
+                .forEach { plugin ->
+                    val firstFeed = com.aurorashelf.app.core.PluginSourceBridge.parseFeeds(plugin).firstOrNull()?.first.orEmpty()
+                    add(WarmTask.Comic("plugin:${plugin.key}", firstFeed))
+                }
         }
 
         val videoRepo = VideoRepository()

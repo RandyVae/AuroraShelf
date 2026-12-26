@@ -22,20 +22,110 @@ public enum PluginSourceBridge {
     public static let subscriptionGuidedPluginKeys: Set<String> = ["fanbox_creator"]
     public static let extensionPluginTypes: Set<String> = ["novel", "voice", "tavern", "game"]
 
+    private struct SnapshotIndex {
+        let plugins: [InstalledPluginInfo]
+        let byKey: [String: InstalledPluginInfo]
+        let content: [InstalledPluginInfo]
+        let video: [InstalledPluginInfo]
+        let comic: [InstalledPluginInfo]
+        let live: [InstalledPluginInfo]
+        let forum: [InstalledPluginInfo]
+        let extensions: [InstalledPluginInfo]
+        let comicSourceNameById: [String: String]
+        let comicBaseURLById: [String: URL]
+        let domainHeaders: [(domain: String, headers: [String: String])]
+        let headersByKey: [String: [String: String]]
+
+        static let empty = SnapshotIndex(
+            plugins: [], byKey: [:], content: [], video: [], comic: [], live: [],
+            forum: [], extensions: [], comicSourceNameById: [:], comicBaseURLById: [:],
+            domainHeaders: [], headersByKey: [:]
+        )
+
+        static func build(from plugins: [InstalledPluginInfo]) -> SnapshotIndex {
+            var byKey: [String: InstalledPluginInfo] = [:]
+            var content: [InstalledPluginInfo] = []
+            var video: [InstalledPluginInfo] = []
+            var comic: [InstalledPluginInfo] = []
+            var live: [InstalledPluginInfo] = []
+            var forum: [InstalledPluginInfo] = []
+            var extensions: [InstalledPluginInfo] = []
+            var comicNames: [String: String] = [:]
+            var comicURLs: [String: URL] = [:]
+            var domainHeaders: [(domain: String, headers: [String: String])] = []
+            var headersByKey: [String: [String: String]] = [:]
+
+            for p in plugins {
+                byKey[p.key] = p
+                let headers = PluginSourceBridge.computeImageHeaders(for: p)
+                headersByKey[p.key] = headers
+                if !p.metadataOnly && !p.reverseSearchOnly {
+                    for rawDomain in p.domains {
+                        let d = rawDomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if !d.isEmpty {
+                            domainHeaders.append((domain: d, headers: headers))
+                        }
+                    }
+                }
+                if p.enabled && !p.metadataOnly && !p.reverseSearchOnly {
+                    content.append(p)
+                    if p.type == "video" && p.category == "live" {
+                        live.append(p)
+                    } else if p.type == "video" {
+                        video.append(p)
+                    } else if p.type == "comic" && !PluginSourceBridge.deduplicatedComicPluginKeys.contains(p.key) {
+                        comic.append(p)
+                    } else if p.type == "article" {
+                        forum.append(p)
+                    } else if PluginSourceBridge.extensionPluginTypes.contains(p.type) {
+                        extensions.append(p)
+                    }
+                }
+                if p.type == "comic" {
+                    let sourceId = "plugin:\(p.key)"
+                    comicNames[sourceId] = p.name
+                    if let url = URL(string: p.homepage), !p.homepage.isEmpty {
+                        comicURLs[sourceId] = url
+                    }
+                }
+            }
+            domainHeaders.sort { $0.domain.count > $1.domain.count }
+            return SnapshotIndex(
+                plugins: plugins, byKey: byKey, content: content, video: video,
+                comic: comic, live: live, forum: forum, extensions: extensions,
+                comicSourceNameById: comicNames, comicBaseURLById: comicURLs,
+                domainHeaders: domainHeaders, headersByKey: headersByKey
+            )
+        }
+    }
+
     nonisolated(unsafe) private static var snapshotLock = NSLock()
-    nonisolated(unsafe) private static var cachedPlugins: [InstalledPluginInfo] = []
+    nonisolated(unsafe) private static var cachedIndex: SnapshotIndex = .empty
 
     public static func updateSnapshot(_ plugins: [InstalledPluginInfo]) {
+        let index = SnapshotIndex.build(from: plugins)
         snapshotLock.lock()
-        cachedPlugins = plugins
+        cachedIndex = index
         snapshotLock.unlock()
     }
 
-    public static func pluginsSnapshot() -> [InstalledPluginInfo] {
+    private static func currentIndex() -> SnapshotIndex {
         snapshotLock.lock()
-        let copy = cachedPlugins
+        let copy = cachedIndex
         snapshotLock.unlock()
         return copy
+    }
+
+    public static func pluginsSnapshot() -> [InstalledPluginInfo] {
+        currentIndex().plugins
+    }
+
+    public static func comicSourceName(for sourceId: String) -> String? {
+        currentIndex().comicSourceNameById[sourceId]
+    }
+
+    public static func comicBaseURL(for sourceId: String) -> URL? {
+        currentIndex().comicBaseURLById[sourceId]
     }
 
     public static func pluginDomain(for plugin: InstalledPluginInfo) -> UnifiedSourceDomain {
@@ -61,28 +151,34 @@ public enum PluginSourceBridge {
         }
     }
 
-    public static func contentPlugins(from all: [InstalledPluginInfo] = pluginsSnapshot()) -> [InstalledPluginInfo] {
-        all.filter { $0.enabled && !$0.metadataOnly && !$0.reverseSearchOnly }
+    public static func contentPlugins(from all: [InstalledPluginInfo]? = nil) -> [InstalledPluginInfo] {
+        guard let all else { return currentIndex().content }
+        return all.filter { $0.enabled && !$0.metadataOnly && !$0.reverseSearchOnly }
     }
 
-    public static func enabledVideoPlugins(from all: [InstalledPluginInfo] = pluginsSnapshot()) -> [InstalledPluginInfo] {
-        contentPlugins(from: all).filter { $0.type == "video" && $0.category != "live" }
+    public static func enabledVideoPlugins(from all: [InstalledPluginInfo]? = nil) -> [InstalledPluginInfo] {
+        guard let all else { return currentIndex().video }
+        return contentPlugins(from: all).filter { $0.type == "video" && $0.category != "live" }
     }
 
-    public static func enabledComicPlugins(from all: [InstalledPluginInfo] = pluginsSnapshot()) -> [InstalledPluginInfo] {
-        contentPlugins(from: all).filter { $0.type == "comic" && !deduplicatedComicPluginKeys.contains($0.key) }
+    public static func enabledComicPlugins(from all: [InstalledPluginInfo]? = nil) -> [InstalledPluginInfo] {
+        guard let all else { return currentIndex().comic }
+        return contentPlugins(from: all).filter { $0.type == "comic" && !deduplicatedComicPluginKeys.contains($0.key) }
     }
 
-    public static func enabledLivePlugins(from all: [InstalledPluginInfo] = pluginsSnapshot()) -> [InstalledPluginInfo] {
-        contentPlugins(from: all).filter { $0.type == "video" && $0.category == "live" }
+    public static func enabledLivePlugins(from all: [InstalledPluginInfo]? = nil) -> [InstalledPluginInfo] {
+        guard let all else { return currentIndex().live }
+        return contentPlugins(from: all).filter { $0.type == "video" && $0.category == "live" }
     }
 
-    public static func enabledForumPlugins(from all: [InstalledPluginInfo] = pluginsSnapshot()) -> [InstalledPluginInfo] {
-        contentPlugins(from: all).filter { $0.type == "article" }
+    public static func enabledForumPlugins(from all: [InstalledPluginInfo]? = nil) -> [InstalledPluginInfo] {
+        guard let all else { return currentIndex().forum }
+        return contentPlugins(from: all).filter { $0.type == "article" }
     }
 
-    public static func enabledExtensionPlugins(from all: [InstalledPluginInfo] = pluginsSnapshot()) -> [InstalledPluginInfo] {
-        contentPlugins(from: all).filter { extensionPluginTypes.contains($0.type) }
+    public static func enabledExtensionPlugins(from all: [InstalledPluginInfo]? = nil) -> [InstalledPluginInfo] {
+        guard let all else { return currentIndex().extensions }
+        return contentPlugins(from: all).filter { extensionPluginTypes.contains($0.type) }
     }
 
     public static func isSubscriptionGuidedPlugin(_ key: String) -> Bool {
@@ -115,7 +211,7 @@ public enum PluginSourceBridge {
         }
     }
 
-    public static func parseImageHeaders(for plugin: InstalledPluginInfo) -> [String: String] {
+    fileprivate static func computeImageHeaders(for plugin: InstalledPluginInfo) -> [String: String] {
         var out: [String: String] = [:]
         if let data = plugin.imageHeadersJson.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -131,18 +227,22 @@ public enum PluginSourceBridge {
         return out
     }
 
+    public static func parseImageHeaders(for plugin: InstalledPluginInfo) -> [String: String] {
+        if let cached = currentIndex().headersByKey[plugin.key] {
+            return cached
+        }
+        return computeImageHeaders(for: plugin)
+    }
+
     public static func imageHeadersSnapshot(for url: URL) -> [String: String] {
         guard let host = url.host?.lowercased(), !host.isEmpty else { return [:] }
-        let plugins = pluginsSnapshot()
-        guard let matched = plugins.first(where: { plugin in
-            !plugin.metadataOnly && !plugin.reverseSearchOnly && plugin.domains.contains(where: { domain in
-                let d = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                return !d.isEmpty && (host == d || host.hasSuffix(".\(d)"))
-            })
-        }) else {
-            return [:]
+        let entries = currentIndex().domainHeaders
+        for entry in entries {
+            if host == entry.domain || host.hasSuffix(".\(entry.domain)") {
+                return entry.headers
+            }
         }
-        return parseImageHeaders(for: matched)
+        return [:]
     }
 
     public static func encodePluginURL(
@@ -218,6 +318,10 @@ public enum PluginSourceBridge {
 
     public static func findPlugin(_ key: String, in plugins: [InstalledPluginInfo] = pluginsSnapshot()) -> InstalledPluginInfo? {
         let rawKey = key.hasPrefix("plugin:") ? String(key.dropFirst("plugin:".count)) : key
+        let idx = currentIndex()
+        if plugins.count == idx.plugins.count, let hit = idx.byKey[rawKey] {
+            return hit
+        }
         return plugins.first(where: { $0.key == rawKey })
     }
 

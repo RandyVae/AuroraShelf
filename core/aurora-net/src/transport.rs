@@ -11,14 +11,15 @@ use hyper_util::rt::TokioIo;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use std::collections::HashMap;
 use std::io::Read;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use tokio_rustls::TlsConnector;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -27,6 +28,37 @@ pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 li
 const DEFAULT_HEDGE_DELAY_MS: u64 = 1_100;
 const MAX_REDIRECTS: usize = 6;
 const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+const L1_CACHE_MAX_ENTRIES: usize = 96;
+const L1_CACHE_MAX_BODY_BYTES: usize = 512 * 1024;
+const L1_CACHE_TTL: Duration = Duration::from_secs(45);
+
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+struct H2PoolKey {
+    host: String,
+    port: u16,
+    proxy: Option<String>,
+    tls_kind: u8,
+}
+
+#[derive(Clone)]
+struct CachedGetEntry {
+    source_key: String,
+    inserted_at: Instant,
+    response: HttpResponse,
+}
+
+struct InFlightGuard<'a> {
+    map: &'a Mutex<HashMap<String, Arc<Notify>>>,
+    key: String,
+    notify: Arc<Notify>,
+}
+
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.key);
+        self.notify.notify_waiters();
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum NetError {
@@ -176,27 +208,39 @@ pub struct AuroraTransport {
     health: Arc<SourceHealthRegistry>,
     manual_proxy: Mutex<Option<Url>>,
     runtime_proxy: Mutex<Option<Url>>,
+    io_runtime: OnceLock<tokio::runtime::Runtime>,
+    h2_pool: Mutex<HashMap<H2PoolKey, hyper::client::conn::http2::SendRequest<Full<Bytes>>>>,
+    get_cache: Mutex<HashMap<String, CachedGetEntry>>,
+    inflight_gets: Mutex<HashMap<String, Arc<Notify>>>,
 }
 
 impl AuroraTransport {
     pub fn new(health: Arc<SourceHealthRegistry>) -> Self {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // Intentionally use ring (leaner mobile binary footprint than aws-lc-rs).
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut roots = RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
 
-        let mut h2 = ClientConfig::builder()
+        let mut h2 = ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .expect("rustls default protocol versions")
             .with_root_certificates(roots.clone())
             .with_no_client_auth();
         h2.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         let tls_h2 = Arc::new(h2);
 
-        let mut h1 = ClientConfig::builder()
+        let mut h1 = ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .expect("rustls default protocol versions")
             .with_root_certificates(roots)
             .with_no_client_auth();
         h1.alpn_protocols = vec![b"http/1.1".to_vec()];
         let tls_h1 = Arc::new(h1);
 
-        let mut perm = ClientConfig::builder()
+        let mut perm = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("rustls default protocol versions")
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(PermissiveCertVerifier))
             .with_no_client_auth();
@@ -212,7 +256,37 @@ impl AuroraTransport {
             health,
             manual_proxy: Mutex::new(None),
             runtime_proxy: Mutex::new(None),
+            io_runtime: OnceLock::new(),
+            h2_pool: Mutex::new(HashMap::new()),
+            get_cache: Mutex::new(HashMap::new()),
+            inflight_gets: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Runs an async future on the shared multi-threaded I/O runtime so HTTP/2 connection
+    /// drivers stay alive across calls instead of spawning a fresh Tokio runtime per invocation.
+    pub fn block_on<F: std::future::Future>(&self, fut: F) -> F::Output {
+        let rt = self.io_runtime.get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name("aurora-net-io")
+                .enable_all()
+                .build()
+                .expect("aurora-net shared tokio runtime")
+        });
+        rt.block_on(fut)
+    }
+
+    pub fn clear_cache(&self) {
+        self.h2_pool.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.get_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    pub fn invalidate_source_cache(&self, source_key: &str) {
+        self.get_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|_, entry| entry.source_key != source_key);
     }
 
     pub fn health(&self) -> &Arc<SourceHealthRegistry> {
@@ -243,13 +317,23 @@ impl AuroraTransport {
 
     pub fn set_proxy(&self, raw: Option<&str>) -> Result<(), NetError> {
         let parsed = Self::parse_proxy_url(raw)?;
-        *self.manual_proxy.lock().unwrap_or_else(|e| e.into_inner()) = parsed;
+        let mut guard = self.manual_proxy.lock().unwrap_or_else(|e| e.into_inner());
+        if *guard != parsed {
+            *guard = parsed;
+            drop(guard);
+            self.clear_cache();
+        }
         Ok(())
     }
 
     pub fn set_runtime_proxy(&self, raw: Option<&str>) -> Result<(), NetError> {
         let parsed = Self::parse_proxy_url(raw)?;
-        *self.runtime_proxy.lock().unwrap_or_else(|e| e.into_inner()) = parsed;
+        let mut guard = self.runtime_proxy.lock().unwrap_or_else(|e| e.into_inner());
+        if *guard != parsed {
+            *guard = parsed;
+            drop(guard);
+            self.clear_cache();
+        }
         Ok(())
     }
 
@@ -265,11 +349,129 @@ impl AuroraTransport {
         self.effective_proxy().0
     }
 
-    /// Executes a request with automatic redirect handling, cookie isolation, HTTP/2->HTTP/1.1
-    /// downgrade, and domain-scoped permissive TLS fallback (never on strict hosts).
+    fn get_cached(&self, key: &str) -> Option<HttpResponse> {
+        let mut cache = self.get_cache.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = cache.get(key)?;
+        if entry.inserted_at.elapsed() <= L1_CACHE_TTL {
+            let mut resp = entry.response.clone();
+            resp.latency_ms = 0;
+            return Some(resp);
+        }
+        cache.remove(key);
+        None
+    }
+
+    fn put_cached(&self, key: String, source_key: String, resp: &HttpResponse) {
+        if !resp.status.is_success() || resp.body.len() > L1_CACHE_MAX_BODY_BYTES {
+            return;
+        }
+        if resp.headers.contains_key(header::SET_COOKIE) {
+            return;
+        }
+        if let Some(cc) = resp.headers.get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok()) {
+            if cc.to_ascii_lowercase().contains("no-store") {
+                return;
+            }
+        }
+        let mut cache = self.get_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() >= L1_CACHE_MAX_ENTRIES {
+            let now = Instant::now();
+            cache.retain(|_, v| now.duration_since(v.inserted_at) <= L1_CACHE_TTL);
+            if cache.len() >= L1_CACHE_MAX_ENTRIES {
+                if let Some(oldest_key) = cache
+                    .iter()
+                    .min_by_key(|(_, v)| v.inserted_at)
+                    .map(|(k, _)| k.clone())
+                {
+                    cache.remove(&oldest_key);
+                }
+            }
+        }
+        cache.insert(
+            key,
+            CachedGetEntry {
+                source_key,
+                inserted_at: Instant::now(),
+                response: resp.clone(),
+            },
+        );
+    }
+
+    fn build_get_cache_key(req: &HttpRequest) -> Option<String> {
+        if req.method != Method::GET || req.body.is_some() {
+            return None;
+        }
+        let mut key = String::with_capacity(req.source_key.len() + req.url.as_str().len() + 64);
+        key.push_str(&req.source_key);
+        key.push('|');
+        key.push_str(req.url.as_str());
+        if let Some(ref jar) = req.cookie_jar {
+            if let Some(line) = jar.cookie_header_for(&req.url) {
+                key.push_str("|c:");
+                key.push_str(&line);
+            }
+        }
+        for hdr in [header::AUTHORIZATION, header::RANGE, header::ACCEPT, header::USER_AGENT] {
+            if let Some(v) = req.headers.get(&hdr).and_then(|v| v.to_str().ok()) {
+                key.push('|');
+                key.push_str(hdr.as_str());
+                key.push('=');
+                key.push_str(v);
+            }
+        }
+        Some(key)
+    }
+
+    /// Executes a request with L1 GET micro-cache, single-flight coalescing, automatic redirect
+    /// handling, cookie isolation, multiplexed HTTP/2 pool, HTTP/2->HTTP/1.1 downgrade, and
+    /// domain-scoped permissive TLS fallback (never on strict hosts).
     pub async fn execute(
         &self,
         req: HttpRequest,
+        cancel: &CancellationToken,
+    ) -> Result<HttpResponse, NetError> {
+        let cache_key = Self::build_get_cache_key(&req);
+        let mut _flight_guard: Option<InFlightGuard<'_>> = None;
+        if let Some(ref ck) = cache_key {
+            if let Some(hit) = self.get_cached(ck) {
+                return Ok(hit);
+            }
+            let wait_notify = {
+                let mut flights = self.inflight_gets.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(existing) = flights.get(ck) {
+                    Some(existing.clone())
+                } else {
+                    let n = Arc::new(Notify::new());
+                    flights.insert(ck.clone(), n.clone());
+                    _flight_guard = Some(InFlightGuard {
+                        map: &self.inflight_gets,
+                        key: ck.clone(),
+                        notify: n,
+                    });
+                    None
+                }
+            };
+            if let Some(existing) = wait_notify {
+                tokio::select! {
+                    _ = cancel.cancelled() => return Err(NetError::Cancelled),
+                    _ = tokio::time::timeout(req.timeout, existing.notified()) => {}
+                }
+                if let Some(hit) = self.get_cached(ck) {
+                    return Ok(hit);
+                }
+            }
+        }
+
+        let result = self.execute_uncached(&req, cancel).await;
+        if let (Some(ref ck), Ok(ref resp)) = (&cache_key, &result) {
+            self.put_cached(ck.clone(), req.source_key.clone(), resp);
+        }
+        result
+    }
+
+    async fn execute_uncached(
+        &self,
+        req: &HttpRequest,
         cancel: &CancellationToken,
     ) -> Result<HttpResponse, NetError> {
         let mut current_url = req.url.clone();
@@ -574,7 +776,7 @@ impl AuroraTransport {
 
         // Attempt 1: strict TLS with ALPN h2/http1.1 using effective proxy (manual > runtime).
         let res = self
-            .send_with_tls(url, host, port, method, &headers, &body, self.tls_h2.clone(), active_proxy.as_ref())
+            .send_with_tls(url, host, port, method, &headers, &body, self.tls_h2.clone(), 0, active_proxy.as_ref())
             .await;
         match res {
             Ok((status, resp_headers, resp_body))
@@ -582,7 +784,7 @@ impl AuroraTransport {
             {
                 // Retry once over HTTP/1.1 in case a server rejects HTTP/2 framing.
                 if let Ok(h1_ok) = self
-                    .send_with_tls(url, host, port, method, &headers, &body, self.tls_h1.clone(), active_proxy.as_ref())
+                    .send_with_tls(url, host, port, method, &headers, &body, self.tls_h1.clone(), 2, active_proxy.as_ref())
                     .await
                 {
                     Ok(h1_ok)
@@ -601,6 +803,7 @@ impl AuroraTransport {
                     &headers,
                     &body,
                     self.tls_permissive_h1.clone(),
+                    1,
                     active_proxy.as_ref(),
                 )
                 .await
@@ -609,13 +812,13 @@ impl AuroraTransport {
                 if active_proxy.is_some() && !is_manual_proxy =>
             {
                 // Stale auto-detected OS proxy: transparently retry once directly.
-                self.send_with_tls(url, host, port, method, &headers, &body, self.tls_h2.clone(), None)
+                self.send_with_tls(url, host, port, method, &headers, &body, self.tls_h2.clone(), 0, None)
                     .await
                     .or(Err(e))
             }
             Err(NetError::Network) | Err(NetError::Connection) => {
                 // Automatic HTTP/2 -> HTTP/1.1 downgrade retry once
-                self.send_with_tls(url, host, port, method, &headers, &body, self.tls_h1.clone(), active_proxy.as_ref())
+                self.send_with_tls(url, host, port, method, &headers, &body, self.tls_h1.clone(), 2, active_proxy.as_ref())
                     .await
             }
             Err(e) => Err(e),
@@ -632,8 +835,44 @@ impl AuroraTransport {
         headers: &HeaderMap,
         body: &Option<Bytes>,
         tls_cfg: Arc<ClientConfig>,
+        tls_kind: u8,
         proxy: Option<&Url>,
     ) -> Result<(StatusCode, HeaderMap, Bytes), NetError> {
+        let pool_key = H2PoolKey {
+            host: host.to_ascii_lowercase(),
+            port,
+            proxy: proxy.map(|u| u.as_str().to_owned()),
+            tls_kind,
+        };
+        if tls_kind == 0 {
+            let pooled = {
+                let mut pool = self.h2_pool.lock().unwrap_or_else(|e| e.into_inner());
+                match pool.get(&pool_key) {
+                    Some(s) if !s.is_closed() => Some(s.clone()),
+                    Some(_) => {
+                        pool.remove(&pool_key);
+                        None
+                    }
+                    None => None,
+                }
+            };
+            if let Some(mut sender) = pooled {
+                let http_req = build_wire_request(url, host, method, headers, body.clone().unwrap_or_default(), true)?;
+                if let Ok(resp) = sender.send_request(http_req).await {
+                    let status = resp.status();
+                    let mut resp_headers = resp.headers().clone();
+                    let collected = Limited::new(resp.into_body(), MAX_RESPONSE_BYTES)
+                        .collect()
+                        .await
+                        .map_err(|_| NetError::Limit)?
+                        .to_bytes();
+                    let decoded = decompress_body_if_needed(&mut resp_headers, collected)?;
+                    return Ok((status, resp_headers, decoded));
+                }
+                self.h2_pool.lock().unwrap_or_else(|e| e.into_inner()).remove(&pool_key);
+            }
+        }
+
         let (io, is_h2) = self.connect_socket(host, port, proxy, tls_cfg).await?;
         let http_req = build_wire_request(url, host, method, headers, body.clone().unwrap_or_default(), is_h2)?;
 
@@ -644,13 +883,26 @@ impl AuroraTransport {
             )
             .await
             .map_err(|_| NetError::Network)?;
-            let driver = tokio::spawn(async move {
+            let pool_key_for_drop = pool_key.clone();
+            tokio::spawn(async move {
                 let _ = conn.await;
+                let _ = pool_key_for_drop;
             });
-            let resp = sender
-                .send_request(http_req)
-                .await
-                .map_err(|_| NetError::Network)?;
+            // Keep H2 driver alive and cache sender for multiplexed reuse (do NOT abort driver!).
+            if tls_kind == 0 {
+                let mut pool = self.h2_pool.lock().unwrap_or_else(|e| e.into_inner());
+                if pool.len() >= 32 {
+                    pool.retain(|_, s| !s.is_closed());
+                }
+                pool.insert(pool_key.clone(), sender.clone());
+            }
+            let resp = match sender.send_request(http_req).await {
+                Ok(r) => r,
+                Err(_) => {
+                    self.h2_pool.lock().unwrap_or_else(|e| e.into_inner()).remove(&pool_key);
+                    return Err(NetError::Network);
+                }
+            };
             let status = resp.status();
             let mut resp_headers = resp.headers().clone();
             let collected = Limited::new(resp.into_body(), MAX_RESPONSE_BYTES)
@@ -658,7 +910,6 @@ impl AuroraTransport {
                 .await
                 .map_err(|_| NetError::Limit)?
                 .to_bytes();
-            driver.abort();
             let decoded = decompress_body_if_needed(&mut resp_headers, collected)?;
             Ok((status, resp_headers, decoded))
         } else {
@@ -951,5 +1202,39 @@ mod tests {
         t.set_proxy(None).unwrap();
         assert_eq!(t.effective_proxy().0.as_ref().map(|u| u.as_str()), Some("http://127.0.0.1:1082/"));
         assert!(!t.effective_proxy().1);
+    }
+
+    #[test]
+    fn l1_get_cache_hits_and_invalidates_by_source() {
+        let t = AuroraTransport::new(Arc::new(SourceHealthRegistry::new(None)));
+        let req_a = HttpRequest {
+            url: Url::parse("https://example.com/a").unwrap(),
+            method: Method::GET,
+            headers: HeaderMap::new(),
+            body: None,
+            timeout: Duration::from_secs(5),
+            follow_redirects: true,
+            allowed_domains: vec![],
+            source_key: "src_a".into(),
+            cookie_jar: None,
+        };
+        let req_b = HttpRequest { source_key: "src_b".into(), ..req_a.clone() };
+        let resp = HttpResponse {
+            status: StatusCode::OK,
+            headers: HeaderMap::new(),
+            body: Bytes::from_static(b"hello"),
+            final_url: req_a.url.clone(),
+            latency_ms: 120,
+        };
+        let ka = AuroraTransport::build_get_cache_key(&req_a).unwrap();
+        let kb = AuroraTransport::build_get_cache_key(&req_b).unwrap();
+        t.put_cached(ka.clone(), "src_a".into(), &resp);
+        t.put_cached(kb.clone(), "src_b".into(), &resp);
+        assert_eq!(t.get_cached(&ka).unwrap().latency_ms, 0);
+        t.invalidate_source_cache("src_a");
+        assert!(t.get_cached(&ka).is_none());
+        assert!(t.get_cached(&kb).is_some());
+        t.clear_cache();
+        assert!(t.get_cached(&kb).is_none());
     }
 }

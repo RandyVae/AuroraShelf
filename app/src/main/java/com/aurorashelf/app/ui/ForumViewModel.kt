@@ -62,17 +62,16 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
         val gen = ++feedGeneration
         val isPluginSource = state.selectedSourceId?.startsWith("plugin:") == true
         refreshJob = viewModelScope.launch {
-            if (!isPluginSource) {
-                val cached = withContext(Dispatchers.IO) {
-                    SourceSnapshotStore.getForumFeed("all")?.items?.takeIf { it.isNotEmpty() }
-                        ?: preferences.cachedForumFirstPage()?.posts
+            val boardKey = if (isPluginSource) state.selectedSourceId.orEmpty() else "all"
+            val cached = withContext(Dispatchers.IO) {
+                SourceSnapshotStore.getForumFeed(boardKey)?.items?.takeIf { it.isNotEmpty() }
+                    ?: if (!isPluginSource) preferences.cachedForumFirstPage()?.posts else null
+            }
+            if (!cached.isNullOrEmpty() && mutableUiState.value.posts.isEmpty()) {
+                mutableUiState.update {
+                    it.copy(posts = cached, canLoadMore = false, error = null, loadMoreError = null)
                 }
-                if (!cached.isNullOrEmpty() && mutableUiState.value.posts.isEmpty()) {
-                    mutableUiState.update {
-                        it.copy(posts = cached, canLoadMore = false, error = null, loadMoreError = null)
-                    }
-                    logSafely { Log.i(TAG, "first-screen cache posts=${cached.size}") }
-                }
+                logSafely { Log.i(TAG, "first-screen cache board=$boardKey posts=${cached.size}") }
             }
             performRefresh(gen)
         }
@@ -138,11 +137,12 @@ class ForumViewModel(application: Application) : AndroidViewModel(application) {
                     unavailableSources = page.unavailableSources,
                 )
             }
-            val isPluginBoard = mutableUiState.value.selectedSourceId?.startsWith("plugin:") == true
-            if (!isPluginBoard && page.posts.isNotEmpty()) {
+            val activeBoard = mutableUiState.value.selectedSourceId
+            val isPluginBoard = activeBoard?.startsWith("plugin:") == true
+            val boardKey = if (isPluginBoard) activeBoard.orEmpty() else "all"
+            if (page.posts.isNotEmpty()) {
                 withContext(Dispatchers.IO) {
-                    SourceSnapshotStore.putForumFeed("all", page.posts)
-                    preferences.saveForumFirstPage(page.posts)
+                    SourceSnapshotStore.putForumFeed(boardKey, page.posts)
                 }
             }
             if (!isPluginBoard && page.canLoadMore && page.posts.isNotEmpty()) prefetchPage(2)

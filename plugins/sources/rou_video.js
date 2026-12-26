@@ -41,20 +41,33 @@
     }
     return { items: items, hasNext: items.length >= 16 };
   }
+
+  function parseJsonLd(html) {
+    const re = /<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      try {
+        const obj = JSON.parse(m[1].trim());
+        if (obj && obj["@type"] === "VideoObject") return obj;
+      } catch (_) {}
+    }
+    return null;
+  }
+
   const def = {
     key: "rou_video",
     name: "Rou.Video",
-    version: "1.0.1",
+    version: "1.0.2",
     minAppVersion: "2.20.0",
     type: "video",
     category: "adult",
     color: "#DC2626",
-    description: "综合高清成人视频与 HLS 流聚合",
+    description: "综合高清成人视频（内嵌播放直通）",
     homepage: BASE,
     domains: ["rou.video"],
     imageHeaders: { Referer: BASE + "/" },
     network: { mode: "auto", vpnHint: true },
-    media: { mode: "native", origin: BASE },
+    media: { mode: "webview", origin: BASE },
     defaultFeed: "latest",
     feeds: [
       { key: "latest", label: "最新" },
@@ -76,14 +89,11 @@
       const url = BASE + "/v/" + encodeURIComponent(id);
       const html = await this.http.text(url);
       const doc = Aurora.html.parse(html);
-      return { id: String(id), title: Aurora.html.text(doc.querySelector("h1")) || String(id), cover: "", url: url, tags: [], chapters: null, singleChapterId: "_", mediaKind: "video" };
-    },
-    async videos(id) {
-      const url = BASE + "/v/" + encodeURIComponent(id);
-      const html = await this.http.text(url);
-      const m = /(https:\/\/[^'"\s]+\.m3u8[^'"\s]*)/.exec(html);
-      if (!m) throw Aurora.error("PARSE", "未找到 Rou.Video HLS 地址");
-      return [{ quality: 1080, label: "HLS", url: m[1], format: "hls", headers: { Referer: url }, preferred: true }];
+      const ld = parseJsonLd(html);
+      const cover = ld ? (Array.isArray(ld.thumbnailUrl) ? (ld.thumbnailUrl[0] || "") : String(ld.thumbnailUrl || "")) : "";
+      const title = (ld && ld.name) || Aurora.html.text(doc.querySelector("h1")) || String(id);
+      const description = (ld && ld.description) ? String(ld.description) : "";
+      return { id: String(id), title: title, description: description, cover: cover, url: url, tags: [], chapters: null, singleChapterId: "_", mediaKind: "video" };
     },
     async webVideo(id) {
       return { url: BASE + "/v/" + encodeURIComponent(id), headers: { Referer: BASE + "/" } };

@@ -83,6 +83,10 @@ public final class LiveRepository: ObservableObject {
     private var currentLoadTask: Task<Void, Never>?
     private var activeRequestID = UUID()
     private var hasTriggeredInitialLoad = false
+    private var pendingPluginSourceId: String?
+    private var pluginReadyTask: Task<Void, Never>?
+
+    public static let selectedSourceStorageKey = "aurora_selected_live_source_id"
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -93,10 +97,44 @@ public final class LiveRepository: ObservableObject {
             "Accept": "application/xml, text/xml, */*"
         ]
         self.session = URLSession.permissive(configuration: config)
+        let savedSourceId = UserDefaults.standard.string(forKey: Self.selectedSourceStorageKey) ?? ""
+        if !savedSourceId.isEmpty, LiveSourceCatalog.validSourceIDs.contains(savedSourceId) {
+            self.selectedSourceID = savedSourceId
+        } else if savedSourceId.hasPrefix("plugin:") {
+            self.pendingPluginSourceId = savedSourceId
+            observePluginsReadyIfNeeded()
+        }
         if let snapshot = SourceSnapshotStore.shared.getLiveFeed(sourceId: selectedSourceID, gender: selectedGender),
            !snapshot.items.isEmpty {
             self.liveStreams = snapshot.items
-            print("[AuroraPerf] live_swr_init count=\(snapshot.items.count) fresh=\(snapshot.isFresh)")
+            print("[AuroraPerf] live_swr_init source=\(selectedSourceID) count=\(snapshot.items.count) fresh=\(snapshot.isFresh)")
+        }
+    }
+
+    private func observePluginsReadyIfNeeded() {
+        guard pluginReadyTask == nil else { return }
+        pluginReadyTask = Task { @MainActor [weak self] in
+            for _ in 0..<40 {
+                guard let self, let pending = self.pendingPluginSourceId else { return }
+                if AuroraCoreManager.shared.isReady, LiveSourceCatalog.validSourceIDs.contains(pending) {
+                    self.pendingPluginSourceId = nil
+                    self.selectedSourceID = pending
+                    self.currentPage = 1
+                    self.canLoadMore = pending != LiveSourceCatalog.hornyStudentsID
+                    if let snap = SourceSnapshotStore.shared.getLiveFeed(sourceId: pending, gender: self.selectedGender),
+                       !snap.items.isEmpty {
+                        self.liveStreams = snap.items
+                        self.loadErrorMessage = nil
+                    } else {
+                        self.liveStreams = []
+                    }
+                    if self.hasTriggeredInitialLoad {
+                        _ = self.startLoading()
+                    }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
     }
 
@@ -116,6 +154,8 @@ public final class LiveRepository: ObservableObject {
 
     public func selectSource(_ sourceID: String) {
         guard LiveSourceCatalog.validSourceIDs.contains(sourceID), selectedSourceID != sourceID else { return }
+        pendingPluginSourceId = nil
+        UserDefaults.standard.set(sourceID, forKey: Self.selectedSourceStorageKey)
         selectedSourceID = sourceID
         currentPage = 1
         canLoadMore = sourceID != LiveSourceCatalog.hornyStudentsID

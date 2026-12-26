@@ -86,7 +86,13 @@ public actor CoverImageLoader {
         return false
     }
 
-    public func loadImage(from urlString: String, title: String? = nil, baseURL: URL? = nil, requestReferer: String? = nil) async -> UIImage? {
+    public func loadImage(
+        from urlString: String,
+        title: String? = nil,
+        baseURL: URL? = nil,
+        requestReferer: String? = nil,
+        customHeaders: [String: String]? = nil
+    ) async -> UIImage? {
         let rawNormalized = Self.normalizeUrl(urlString, baseURL: baseURL)
         let normalized = DoubanPosterResolver.upgradePosterURL(rawNormalized) ?? rawNormalized
         let canUseDouban = Self.allowsDoubanPosterFallback(urlString: normalized, baseURL: baseURL, requestReferer: requestReferer)
@@ -141,6 +147,7 @@ public actor CoverImageLoader {
             guard let (image, finalData) = await Self.fetchAndDecodeCover(
                 url: url,
                 referer: initialReferer,
+                customHeaders: customHeaders,
                 session: session,
                 aesKey: aesKey,
                 aesIv: aesIv
@@ -364,9 +371,14 @@ public actor CoverImageLoader {
         return candidates
     }
 
-    private static func fetchCandidateBytes(session: URLSession, url: URL, referer: String?) async -> Data? {
+    private static func fetchCandidateBytes(
+        session: URLSession,
+        url: URL,
+        referer: String?,
+        customHeaders: [String: String]? = nil
+    ) async -> Data? {
         let requests = [
-            imageRequest(for: url, referer: referer),
+            imageRequest(for: url, referer: referer, customHeaders: customHeaders),
             imageRequest(for: url, referer: nil, forceNoReferer: true),
         ]
         for request in requests {
@@ -414,18 +426,30 @@ public actor CoverImageLoader {
 
     private static func decryptCoverPayload(data: Data, url: URL, aesKey: String, aesIv: String) -> Data? {
         let host = url.host?.lowercased() ?? ""
-        if host.contains("mwappimgs") || host.contains("manwa") {
-            return decryptAES128CBC(data: data, key: "my2ecret782ecret", iv: "my2ecret782ecret", options: CCOptions(kCCOptionPKCS7Padding))
-                ?? decryptAES128CBC(data: data, key: "my2ecret782ecret", iv: "my2ecret782ecret", options: 0)
-                ?? decryptAES128CBC(data: data, key: aesKey, iv: aesIv)
+        let defaultCandidates: [(String, String, CCOptions)] = [
+            (aesKey, aesIv, CCOptions(kCCOptionPKCS7Padding)),
+            (aesKey, aesIv, 0),
+        ]
+        let manwaCandidates: [(String, String, CCOptions)] = [
+            ("my2ecret782ecret", "my2ecret782ecret", CCOptions(kCCOptionPKCS7Padding)),
+            ("my2ecret782ecret", "my2ecret782ecret", 0),
+        ]
+        let candidates = (host.contains("mwappimgs") || host.contains("manwa"))
+            ? (manwaCandidates + defaultCandidates)
+            : (defaultCandidates + manwaCandidates)
+        for (key, iv, opts) in candidates {
+            if let out = decryptAES128CBC(data: data, key: key, iv: iv, options: opts),
+               looksLikeImageBytes(out) {
+                return out
+            }
         }
-        return decryptAES128CBC(data: data, key: aesKey, iv: aesIv)
-            ?? decryptAES128CBC(data: data, key: "my2ecret782ecret", iv: "my2ecret782ecret", options: CCOptions(kCCOptionPKCS7Padding))
+        return nil
     }
 
     private static func fetchAndDecodeCover(
         url: URL,
         referer: String?,
+        customHeaders: [String: String]? = nil,
         session: URLSession,
         aesKey: String,
         aesIv: String
@@ -434,7 +458,8 @@ public actor CoverImageLoader {
             guard let rawData = await fetchCandidateBytes(
                 session: session,
                 url: candidate.url,
-                referer: candidate.referer
+                referer: candidate.referer,
+                customHeaders: customHeaders
             ) else {
                 continue
             }
@@ -467,7 +492,12 @@ public actor CoverImageLoader {
         return cgImage.bytesPerRow * cgImage.height
     }
 
-    static func imageRequest(for url: URL, referer suppliedReferer: String? = nil, forceNoReferer: Bool = false) -> URLRequest {
+    static func imageRequest(
+        for url: URL,
+        referer suppliedReferer: String? = nil,
+        forceNoReferer: Bool = false,
+        customHeaders: [String: String]? = nil
+    ) -> URLRequest {
         var request = URLRequest(url: url)
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         request.setValue("image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
@@ -526,14 +556,21 @@ public actor CoverImageLoader {
         } else {
             defaultReferer = nil
         }
-        let pluginHeaders = PluginSourceBridge.imageHeadersSnapshot(for: url)
+        let pluginHeaders = (customHeaders?.isEmpty == false)
+            ? customHeaders!
+            : PluginSourceBridge.imageHeadersSnapshot(for: url)
         for (k, v) in pluginHeaders {
             if k.caseInsensitiveCompare("Referer") != .orderedSame {
                 request.setValue(v, forHTTPHeaderField: k)
             }
         }
         let pluginReferer = pluginHeaders.first(where: { $0.key.caseInsensitiveCompare("Referer") == .orderedSame })?.value
-        if let rawReferer = pluginReferer ?? suppliedReferer ?? defaultReferer {
+        // If explicit plugin headers omit Referer (e.g. danbooru_donmai requires UA-only without Referer),
+        // do NOT inject suppliedReferer or defaultReferer.
+        let effectiveReferer: String? = pluginHeaders.isEmpty
+            ? (suppliedReferer ?? defaultReferer)
+            : pluginReferer
+        if let rawReferer = effectiveReferer {
             let trimmedReferer = rawReferer.trimmingCharacters(in: .whitespacesAndNewlines)
             let safeReferer = Self.encodeUnsafeURLCharacters(trimmedReferer)
             if let refererURL = URL(string: safeReferer),
@@ -566,17 +603,28 @@ public actor CoverImageLoader {
             host.contains("cuinhri.cn") ||
             host.contains("zdmhyg.cn") ||
             host.contains("fisawck.cn") ||
+            host.contains("ksfwni.cn") ||
+            host.contains("biacea.cn") ||
             host.contains("mwappimgs.cc") ||
             host.contains("manwa.me")
     }
 
+    static func looksLikeImageBytes(_ data: Data) -> Bool {
+        if data.count >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF { return true } // JPEG
+        if data.count >= 8 && data.prefix(8) == Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return true } // PNG
+        if data.count >= 4 && data.prefix(4) == Data([0x47, 0x49, 0x46, 0x38]) { return true } // GIF
+        if data.count >= 12 && data.prefix(4) == Data("RIFF".utf8) && data.subdata(in: 8..<12) == Data("WEBP".utf8) { return true } // WEBP
+        if data.count >= 12 && data.subdata(in: 4..<8) == Data("ftyp".utf8) {
+            let brand = String(data: data.subdata(in: 8..<12), encoding: .ascii)?.lowercased() ?? ""
+            if ["avif", "avis", "miaf", "heic", "heix", "hevc", "hevx", "mif1", "msf1"].contains(brand) { return true }
+        }
+        return false
+    }
+
     private static func isPossibleEncryptedImage(_ data: Data) -> Bool {
-        guard data.count >= 16 else { return false }
-        if data.count >= 2 && data[0] == 0xFF && data[1] == 0xD8 { return false } // JPEG
-        if data.count >= 8 && data.prefix(8) == Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return false } // PNG
-        if data.count >= 4 && data.prefix(4) == Data([0x47, 0x49, 0x46, 0x38]) { return false } // GIF
-        if data.count >= 12 && data.prefix(4) == Data("RIFF".utf8) && data.subdata(in: 8..<12) == Data("WEBP".utf8) { return false } // WEBP
-        return data.count % 16 == 0
+        guard data.count >= 16, data.count % 16 == 0, !looksLikeImageBytes(data) else { return false }
+        let b0 = data[0]
+        return b0 != 0x3C && b0 != 0x7B && b0 != 0x5B // skip HTML/JSON/XML
     }
 
     private static func decryptAES128CBC(data: Data, key: String, iv: String, options: CCOptions = 0) -> Data? {

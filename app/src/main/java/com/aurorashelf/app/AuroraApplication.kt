@@ -51,6 +51,7 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
             {
                 runCatching { OfflineCacheManager.get(this) }
                 runCatching { StreamPreloadCache.initialize(this) }
+                runCatching { com.aurorashelf.app.data.AppPreferences.get(this).pruneLegacyFeedBlobsIfMigrated() }
             },
             "offline-cache-warmup",
         ).apply {
@@ -65,7 +66,7 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
             maxRequests = 32
             maxRequestsPerHost = 12
         }
-        val client = OkHttpClient.Builder()
+        val client = com.aurorashelf.app.data.resilience.AuroraHttpClient.standardClient.newBuilder()
             .dispatcher(dispatcher)
             .dns(ResilientDns)
             .connectTimeout(12, TimeUnit.SECONDS)
@@ -180,7 +181,14 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
 
         val finalResponse = response ?: chain.proceed(request)
 
-        if (finalResponse.isSuccessful && CoverImageLoader.isEncryptedCover(urlString, referer)) {
+        val mayNeedDecrypt = finalResponse.isSuccessful && (
+            CoverImageLoader.isEncryptedCover(urlString, referer) ||
+                runCatching {
+                    val peek = finalResponse.peekBody(16L).bytes()
+                    CoverImageLoader.isCandidateCiphertext(peek)
+                }.getOrDefault(false)
+            )
+        if (mayNeedDecrypt) {
             val mediaType = finalResponse.body?.contentType() ?: "image/jpeg".toMediaType()
             val rawBytes = finalResponse.body?.bytes()
             if (rawBytes != null) {

@@ -279,7 +279,7 @@ actor ComicPageImageLoader {
         let defaultCipher: (String, String, [CCOptions]) = (
             "f5d965df75336270",
             "97b60394abc2fbe1",
-            [CCOptions(0), CCOptions(kCCOptionPKCS7Padding)]
+            [CCOptions(kCCOptionPKCS7Padding), CCOptions(0)]
         )
         let ciphers = (host.contains("mwappimgs") || host.contains("manwa"))
             ? [manwaCipher, defaultCipher]
@@ -306,6 +306,7 @@ actor ComicPageImageLoader {
                 }
                 guard status == kCCSuccess else { continue }
                 output.count = written
+                guard CoverImageLoader.looksLikeImageBytes(output) else { continue }
                 if let image = Self.decodeImageData(from: output, allowDownsample: true) { return image }
             }
         }

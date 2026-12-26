@@ -73,17 +73,51 @@ public final class VideoRepository: ObservableObject {
     private var feedGeneration = UUID()
     private var activeSearchTask: Task<Void, Never>?
     private var currentSearchToken = UUID()
+    private var hasExplicitLaunchSource = false
+    private var isInitializing = true
+    private var pendingPluginSourceId: String?
+    private var pluginReadyTask: Task<Void, Never>?
+
+    public static let selectedSourceStorageKey = "aurora_selected_video_source_id"
 
     private init() {
         self.session = AuroraNetworkEngine.shared.session
 
         let args = ProcessInfo.processInfo.arguments
         if let idx = args.firstIndex(of: "--video-source"), idx + 1 < args.count {
+            self.hasExplicitLaunchSource = true
             let srcId = args[idx + 1]
             let src = VideoSourceCatalog.find(by: srcId)
             self.switchSource(to: src)
         } else {
-            self.switchSource(to: VideoSourceCatalog.huavod)
+            let savedSourceId = UserDefaults.standard.string(forKey: Self.selectedSourceStorageKey) ?? ""
+            if !savedSourceId.isEmpty,
+               let matched = VideoSourceCatalog.allSources.first(where: { $0.id == savedSourceId }) {
+                self.switchSource(to: matched)
+            } else {
+                if savedSourceId.hasPrefix("plugin:") {
+                    self.pendingPluginSourceId = savedSourceId
+                    self.observePluginsReadyIfNeeded()
+                }
+                self.switchSource(to: VideoSourceCatalog.huavod)
+            }
+        }
+        self.isInitializing = false
+    }
+
+    private func observePluginsReadyIfNeeded() {
+        guard pluginReadyTask == nil else { return }
+        pluginReadyTask = Task { @MainActor [weak self] in
+            for _ in 0..<40 {
+                guard let self, let pending = self.pendingPluginSourceId else { return }
+                if AuroraCoreManager.shared.isReady,
+                   let matched = VideoSourceCatalog.allSources.first(where: { $0.id == pending }) {
+                    self.pendingPluginSourceId = nil
+                    self.switchSource(to: matched)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
     }
 
@@ -115,6 +149,10 @@ public final class VideoRepository: ObservableObject {
     }
 
     public func switchSource(to source: VideoSourceDefinition) {
+        if !isInitializing && !hasExplicitLaunchSource {
+            pendingPluginSourceId = nil
+            UserDefaults.standard.set(source.id, forKey: Self.selectedSourceStorageKey)
+        }
         shelfHydrationTask?.cancel()
         shelfHydrationTask = nil
         paginationTask?.cancel()

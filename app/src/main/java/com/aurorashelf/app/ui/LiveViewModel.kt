@@ -171,7 +171,6 @@ class LiveViewModel(
                 if (feedGeneration != gen) return@onSuccess
                 if (page == 1 && res.items.isNotEmpty()) {
                     SourceSnapshotStore.putLiveFeed(activeSourceId, category.name, res.items)
-                    preferences.saveLiveFeed(activeSourceId, category.name, res.items)
                 }
                 mutableUiState.update { current ->
                     if (feedGeneration != gen) return@update current

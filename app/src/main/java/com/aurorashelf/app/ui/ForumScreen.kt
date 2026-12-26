@@ -177,11 +177,27 @@ internal fun ForumScreen(
     LaunchedEffect(state.posts.size) {
         if (state.posts.isNotEmpty()) {
             delay(400)
-            val nativeUrls = state.posts.map { it.url }.filter {
+            val topPosts = state.posts.take(POST_PREFETCH_LIMIT)
+            val nativeUrls = topPosts.map { it.url }.filter {
                 com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(it) == null
+            }
+            val pluginPosts = topPosts.filter {
+                com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(it.url) != null || it.sourceId.startsWith("plugin:")
             }
             if (nativeUrls.isNotEmpty()) {
                 ForumPostCache.prefetchAll(nativeUrls, limit = POST_PREFETCH_LIMIT, concurrency = 2)
+            }
+            if (pluginPosts.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    pluginPosts.take(4).forEach { p ->
+                        if (ForumPostCache.getDetail(p.url) == null) {
+                            runCatching {
+                                val parsed = com.aurorashelf.app.data.forum.PluginForumSource.loadThreadDetail(p)
+                                ForumPostCache.putDetail(p.url, parsed)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -816,19 +832,24 @@ private fun ForumReader(post: ForumPost, onClose: () -> Unit) {
         val started = System.currentTimeMillis()
         val outcome = withContext(Dispatchers.IO) {
             runCatching {
+                ForumPostCache.getDetail(targetUrl)?.let { return@runCatching it }
                 if (com.aurorashelf.app.core.PluginSourceBridge.decodePluginUrl(targetUrl) != null ||
                     post.sourceId.startsWith("plugin:")
                 ) {
-                    com.aurorashelf.app.data.forum.PluginForumSource.loadThreadDetail(post)
+                    com.aurorashelf.app.data.forum.PluginForumSource.loadThreadDetail(post).also {
+                        ForumPostCache.putDetail(targetUrl, it)
+                    }
                 } else {
                     val cached = ForumPostCache.get(targetUrl)
-                    if (cached != null) {
+                    val parsed = if (cached != null) {
                         ForumThreadParser.parse(cached, targetUrl, post)
                     } else {
                         val doc = ForumHttp.fetchDocument(targetUrl, mobileLayout = true)
                         ForumPostCache.put(targetUrl, doc.outerHtml())
                         ForumThreadParser.parse(doc, post)
                     }
+                    ForumPostCache.putDetail(targetUrl, parsed)
+                    parsed
                 }
             }
         }
@@ -2046,7 +2067,7 @@ private fun WebView.loadForumPost(url: String) {
 }
 
 private const val READER_LOAD_TIMEOUT_MS = 15_000L
-private const val POST_PREFETCH_LIMIT = 10
+private const val POST_PREFETCH_LIMIT = 6
 private const val TAG = "ForumReader"
 
 internal object ForumReaderRevealPolicy {

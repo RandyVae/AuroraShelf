@@ -38,7 +38,6 @@ pub struct LiveHostCapabilities {
     cookies: Arc<SiteCookieJar>,
     kv_data: RefCell<Value>,
     site_headers: HeaderMap,
-    io: tokio::runtime::Runtime,
 }
 
 impl LiveHostCapabilities {
@@ -67,11 +66,6 @@ impl LiveHostCapabilities {
         let site_headers = validate_site_headers(custom_headers_json, custom_ua)
             .unwrap_or_default();
 
-        let io = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| RuntimeError::Network)?;
-
         Ok(Self {
             source_key,
             domains,
@@ -80,7 +74,6 @@ impl LiveHostCapabilities {
             cookies,
             kv_data: RefCell::new(kv_data),
             site_headers,
-            io,
         })
     }
 
@@ -133,7 +126,7 @@ impl LiveHostCapabilities {
             .min(budget.remaining());
 
         let resp = self
-            .io
+            .transport
             .block_on(self.transport.execute(
                 HttpRequest {
                     url,

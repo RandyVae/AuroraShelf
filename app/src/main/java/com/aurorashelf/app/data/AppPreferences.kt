@@ -115,6 +115,21 @@ class AppPreferences internal constructor(
         preferences.edit { putString(KEY_LIVE_CACHE, encodeLiveCache(cache)) }
     }
 
+    /** Removes legacy single-slot feed JSON blobs from SharedPreferences after SourceSnapshotStore is active. */
+    fun pruneLegacyFeedBlobsIfMigrated() {
+        val hasAny = preferences.contains(KEY_FEED_CACHE) ||
+            preferences.contains(KEY_FORUM_CACHE) ||
+            preferences.contains(KEY_COMIC_CACHE) ||
+            preferences.contains(KEY_LIVE_CACHE)
+        if (!hasAny) return
+        preferences.edit {
+            remove(KEY_FEED_CACHE)
+            remove(KEY_FORUM_CACHE)
+            remove(KEY_COMIC_CACHE)
+            remove(KEY_LIVE_CACHE)
+        }
+    }
+
     fun savedVideos(): List<VideoItem> = runCatching {
         val raw = preferences.getString("saved_videos", "[]").orEmpty()
         if (raw == lastSavedVideosJson) {

@@ -10,6 +10,8 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,6 +45,10 @@ internal class SourceSnapshotStoreInstance(
 
     private val decodedCache = ConcurrentHashMap<String, DecodedSlot>()
     private val memoryCache = ConcurrentHashMap<String, MemorySlot>()
+    private val writesSinceTrim = AtomicInteger(0)
+    private val diskWriter = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "aurora-snapshot-writer").apply { isDaemon = true }
+    }
 
     fun getVideoFeed(sourceUrl: String, categoryKey: String): SnapshotResult<VideoItem>? {
         val key = "video|${sourceUrl.trimEnd('/')}|$categoryKey"
@@ -96,8 +102,14 @@ internal class SourceSnapshotStoreInstance(
         decodedCache.clear()
         memoryCache.clear()
         runCatching {
-            cacheDirProvider()?.listFiles()?.forEach { it.delete() }
+            diskWriter.submit {
+                runCatching { cacheDirProvider()?.listFiles()?.forEach { it.delete() } }
+            }.get()
         }
+    }
+
+    internal fun flushForTest() {
+        runCatching { diskWriter.submit {}.get() }
     }
 
     private fun <T> readSlot(key: String, decoder: (JSONArray) -> List<T>): SnapshotResult<T>? {
@@ -157,15 +169,19 @@ internal class SourceSnapshotStoreInstance(
         trimMemoryIfNeeded()
 
         val target = fileForKey(key) ?: return
-        runCatching {
-            target.parentFile?.mkdirs()
-            val tmp = File(target.parentFile, "${target.name}.tmp")
-            tmp.writeText(envelope, StandardCharsets.UTF_8)
-            if (!tmp.renameTo(target)) {
-                target.writeText(envelope, StandardCharsets.UTF_8)
-                tmp.delete()
+        diskWriter.execute {
+            runCatching {
+                target.parentFile?.mkdirs()
+                val tmp = File(target.parentFile, "${target.name}.tmp")
+                tmp.writeText(envelope, StandardCharsets.UTF_8)
+                if (!tmp.renameTo(target)) {
+                    target.writeText(envelope, StandardCharsets.UTF_8)
+                    tmp.delete()
+                }
+                if (writesSinceTrim.incrementAndGet() % DISK_TRIM_INTERVAL == 0) {
+                    trimDiskIfNeeded(target.parentFile)
+                }
             }
-            trimDiskIfNeeded(target.parentFile)
         }
     }
 
@@ -363,6 +379,7 @@ internal class SourceSnapshotStoreInstance(
         internal const val MAX_STALE_MS = 7L * 24L * 3_600_000L
         private const val MAX_SLOTS = 256
         private const val MAX_ITEMS_PER_SLOT = 36
+        private const val DISK_TRIM_INTERVAL = 16
     }
 }
 

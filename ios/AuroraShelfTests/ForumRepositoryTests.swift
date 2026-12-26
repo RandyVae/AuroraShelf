@@ -8,7 +8,7 @@ final class ForumRepositoryTests: XCTestCase {
         }
         let session = URLSession(configuration: .ephemeral)
         let sharedPinnedIDs: Set<String> = ["411942", "412035", "83424", "407901", "417968"]
-        for board in ForumSourceCatalog.allBoards {
+        for board in ForumSourceCatalog.nativeBoards {
             let listURL = try XCTUnwrap(ForumSourceAdapter.pageURL(fid: board.fid, page: 1))
             var request = URLRequest(url: listURL)
             request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
@@ -79,6 +79,37 @@ final class ForumRepositoryTests: XCTestCase {
             XCTAssertFalse(Set(pageTwoPosts.map(\.id)).isSubset(of: Set(posts.map(\.id))), "\(board.name) page 2 repeated only page 1 topics")
             print("LIVE_FORUM_PAGE fid=\(board.fid) page=2 status=\(pageTwoStatus ?? 0) parsed=\(pageTwoPosts.count)")
         }
+
+        let pluginBoards = await MainActor.run { ForumSourceCatalog.pluginBoards }
+        for board in pluginBoards {
+            guard let plugin = await MainActor.run(body: { ForumSourceCatalog.plugin(forFid: board.fid) }) else { continue }
+            do {
+                let posts = try await ForumRepository.fetchRealForumPosts(fid: board.fid, page: 1, session: session)
+                print("LIVE_FORUM_PLUGIN key=\(plugin.key) fid=\(board.fid) parsed=\(posts.count)")
+                XCTAssertFalse(posts.isEmpty, "\(board.name) plugin returned no items")
+                let first = try XCTUnwrap(posts.first)
+                let detail = try await ForumRepository.shared.loadDetail(for: first)
+                let bodyLen = detail.contentText.trimmingCharacters(in: .whitespacesAndNewlines).count
+                var coverDecoded = false
+                if let imageURL = first.previewImageUrl ?? detail.contentImageUrls.first ?? detail.previewImageUrl {
+                    let img = await CoverImageLoader.shared.loadImage(from: imageURL, requestReferer: detail.threadUrl)
+                    coverDecoded = (img?.cgImage != nil)
+                    if ["cg51_article", "heiliao_article"].contains(plugin.key) {
+                        XCTAssertTrue(coverDecoded, "\(board.name) AES/remote cover did not decode")
+                    }
+                }
+                print("LIVE_FORUM_PLUGIN_DETAIL key=\(plugin.key) text=\(bodyLen) images=\(detail.contentImageUrls.count) coverDecoded=\(coverDecoded)")
+                XCTAssertTrue(bodyLen > 0 || !detail.contentImageUrls.isEmpty || detail.previewImageUrl != nil, "\(board.name) plugin detail was empty")
+            } catch {
+                let message = error.localizedDescription
+                if message.contains("登录") || message.contains("验证") || message.contains("HTTP 403") || message.contains("CLOUDFLARE") {
+                    print("LIVE_FORUM_PLUGIN key=\(plugin.key) skipped=auth-or-cf-gated detail=\(message)")
+                    continue
+                }
+                XCTFail("\(board.name) (\(plugin.key)) failed: \(message)")
+                print("LIVE_FORUM_PLUGIN_ERROR key=\(plugin.key) error=\(message)")
+            }
+        }
     }
 
     private static func isPinnedOrAnnouncement(_ title: String) -> Bool {
@@ -89,7 +120,11 @@ final class ForumRepositoryTests: XCTestCase {
     func testAllSelectionIncludesEveryCatalogBoard() {
         XCTAssertEqual(
             ForumBoardSelection.fids(for: nil),
-            ForumSourceCatalog.allBoards.map(\.fid)
+            ForumSourceCatalog.nativeBoards.map(\.fid)
+        )
+        XCTAssertEqual(
+            ForumSourceCatalog.allBoards.count,
+            ForumSourceCatalog.nativeBoards.count + ForumSourceCatalog.pluginBoards.count
         )
         XCTAssertEqual(ForumBoardSelection.fids(for: 100), [100])
     }
@@ -105,7 +140,7 @@ final class ForumRepositoryTests: XCTestCase {
     }
 
     func testForumCatalogMatchesCurrent91BoardNames() {
-        XCTAssertEqual(ForumSourceCatalog.allBoards.map(\.name), [
+        XCTAssertEqual(ForumSourceCatalog.nativeBoards.map(\.name), [
             "原创自拍区", "我爱我妻区", "性趣闲谈", "两性健康", "海外专区", "草榴技术区", "达盖尔的旗帜"
         ])
     }

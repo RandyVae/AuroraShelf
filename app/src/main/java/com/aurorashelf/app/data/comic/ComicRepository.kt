@@ -33,8 +33,13 @@ class ComicRepository internal constructor(
         includePluginSources = true,
     )
 
-    private val chapterCache = object : LinkedHashMap<String, List<ComicPage>>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<ComicPage>>?): Boolean = size > 64
+    private class TimedCacheEntry<V>(val value: V, val savedAtMs: Long)
+
+    private val detailsCache = object : LinkedHashMap<String, TimedCacheEntry<ComicDetails>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TimedCacheEntry<ComicDetails>>?): Boolean = size > CACHE_MAX_ENTRIES
+    }
+    private val chapterCache = object : LinkedHashMap<String, TimedCacheEntry<List<ComicPage>>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TimedCacheEntry<List<ComicPage>>>?): Boolean = size > CACHE_MAX_ENTRIES
     }
     private val inFlightChapters = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<List<ComicPage>>>()
 
@@ -55,21 +60,47 @@ class ComicRepository internal constructor(
     suspend fun search(sourceId: String, query: String, page: Int): List<ComicSummary> =
         source(sourceId).search(query.trim(), page)
 
-    suspend fun details(comic: ComicSummary): ComicDetails =
-        withTimeout(DETAILS_TIMEOUT_MS) { source(comic.sourceId).details(comic) }
+    suspend fun details(comic: ComicSummary): ComicDetails {
+        val useCache = shouldCacheChapter(comic.sourceId)
+        val key = "${comic.sourceId}:${comic.id}"
+        if (useCache) {
+            synchronized(detailsCache) {
+                val entry = detailsCache[key]
+                if (entry != null) {
+                    if (System.currentTimeMillis() - entry.savedAtMs <= CACHE_TTL_MS) {
+                        return entry.value
+                    }
+                    detailsCache.remove(key)
+                }
+            }
+        }
+        val fetched = withTimeout(DETAILS_TIMEOUT_MS) { source(comic.sourceId).details(comic) }
+        if (useCache && fetched.chapters.isNotEmpty()) {
+            synchronized(detailsCache) {
+                detailsCache[key] = TimedCacheEntry(fetched, System.currentTimeMillis())
+            }
+        }
+        return fetched
+    }
 
     fun getCachedChapter(comic: ComicSummary, chapterId: String): List<ComicPage>? {
         if (!shouldCacheChapter(comic.sourceId)) return null
         val key = "${comic.sourceId}:${comic.id}:$chapterId"
-        return synchronized(chapterCache) { chapterCache[key] }
+        return synchronized(chapterCache) {
+            val entry = chapterCache[key] ?: return null
+            if (System.currentTimeMillis() - entry.savedAtMs <= CACHE_TTL_MS) {
+                entry.value
+            } else {
+                chapterCache.remove(key)
+                null
+            }
+        }
     }
 
-    suspend fun prewarmChapter(comic: ComicSummary, chapterId: String) = coroutineScope {
-        if (!shouldCacheChapter(comic.sourceId)) return@coroutineScope
+    suspend fun prewarmChapter(comic: ComicSummary, chapterId: String): List<ComicPage> = coroutineScope {
+        if (!shouldCacheChapter(comic.sourceId)) return@coroutineScope emptyList()
         val key = "${comic.sourceId}:${comic.id}:$chapterId"
-        synchronized(chapterCache) {
-            if (!chapterCache[key].isNullOrEmpty()) return@coroutineScope
-        }
+        getCachedChapter(comic, chapterId)?.takeIf { it.isNotEmpty() }?.let { return@coroutineScope it }
         lateinit var deferred: kotlinx.coroutines.Deferred<List<ComicPage>>
         deferred = async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
@@ -78,7 +109,7 @@ class ComicRepository internal constructor(
                 }
                 if (pages.isNotEmpty()) {
                     synchronized(chapterCache) {
-                        chapterCache[key] = pages
+                        chapterCache[key] = TimedCacheEntry(pages, System.currentTimeMillis())
                     }
                 }
                 pages
@@ -89,8 +120,10 @@ class ComicRepository internal constructor(
         val winner = inFlightChapters.putIfAbsent(key, deferred)
         if (winner == null) {
             deferred.start()
+            runCatching { deferred.await() }.getOrDefault(emptyList())
         } else {
             deferred.cancel()
+            runCatching { winner.await() }.getOrDefault(emptyList())
         }
     }
 
@@ -98,9 +131,7 @@ class ComicRepository internal constructor(
         val useCache = shouldCacheChapter(comic.sourceId)
         val key = "${comic.sourceId}:${comic.id}:$chapterId"
         if (useCache) {
-            synchronized(chapterCache) {
-                chapterCache[key]?.takeIf { it.isNotEmpty() }?.let { return it }
-            }
+            getCachedChapter(comic, chapterId)?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         inFlightChapters[key]?.takeIf { it.isActive }?.let { ongoing ->
             return try {
@@ -116,7 +147,7 @@ class ComicRepository internal constructor(
         }
         if (useCache && pages.isNotEmpty()) {
             synchronized(chapterCache) {
-                chapterCache[key] = pages
+                chapterCache[key] = TimedCacheEntry(pages, System.currentTimeMillis())
             }
         }
         return pages
@@ -127,6 +158,8 @@ class ComicRepository internal constructor(
     private companion object {
         const val DETAILS_TIMEOUT_MS = 16_000L
         const val CHAPTER_TIMEOUT_MS = 18_000L
+        const val CACHE_MAX_ENTRIES = 64
+        const val CACHE_TTL_MS = 10L * 60L * 1000L
     }
 
     fun isAuthenticationRequired(sourceId: String): Boolean = source(sourceId) is AuthenticatedComicSource

@@ -50,9 +50,11 @@ internal object CoverImageLoader {
         "new.qnlycc.cn",
         "image.qnlycc.cn",
         "pic.aluxvl.cn",
+        "pic.ksfwni.cn",
+        "pic.biacea.cn",
         "mwappimgs.cc",
     )
-    private val KNOWN_ENCRYPTED_SITE_HOSTS = setOf("huangguoai.com", "91dongman.net", "91dongman.com", "manwa.me")
+    private val KNOWN_ENCRYPTED_SITE_HOSTS = setOf("huangguoai.com", "91dongman.net", "91dongman.com", "manwa.me", "51cg1.com", "heiliao.com")
     private val MANWA_HOST_SET = setOf("mwappimgs.cc", "manwa.me")
     private val HUAVOD_REFERER_HOSTS = listOf(
         "huavod.com",
@@ -98,7 +100,7 @@ internal object CoverImageLoader {
         },
     )
     private val doubanClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        AuroraHttpClient.standardClient.newBuilder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -398,25 +400,48 @@ internal object CoverImageLoader {
         safePage to asciiOrigin
     }.getOrNull()
 
+    internal fun isCandidateCiphertext(payload: ByteArray): Boolean {
+        if (payload.size < AES_BLOCK_SIZE || payload.size % AES_BLOCK_SIZE != 0) return false
+        if (looksLikeImage(payload)) return false
+        val b0 = payload[0]
+        if (b0 == '<'.code.toByte() || b0 == '{'.code.toByte() || b0 == '['.code.toByte()) return false
+        return true
+    }
+
     internal fun decryptPayloadIfNeeded(
         payload: ByteArray,
         address: String,
         referer: String? = null,
     ): ByteArray {
-        if (looksLikeImage(payload)) return payload
-        if (!isEncryptedCover(address, referer) && payload.size < AES_BLOCK_SIZE) return payload
-        if (isManwaCover(address, referer)) {
-            return decryptIfNeeded(payload, MANWA_CONFIG)
-                ?: decryptIfNeeded(payload, MANWA_CONFIG.copy(padding = "NoPadding"))
-                ?: decryptIfNeeded(payload, FALLBACK_CONFIG)
-                ?: payload
+        if (looksLikeImage(payload) || !isCandidateCiphertext(payload)) return payload
+        val preferred = when {
+            isManwaCover(address, referer) -> listOf(
+                MANWA_CONFIG,
+                MANWA_CONFIG.copy(padding = "NoPadding"),
+                FALLBACK_CONFIG.copy(padding = "PKCS5Padding"),
+                FALLBACK_CONFIG,
+            )
+            isHuangguoCover(address, referer) -> {
+                val live = currentConfig(referer.orEmpty())
+                listOf(
+                    live,
+                    FALLBACK_CONFIG.copy(padding = "PKCS5Padding"),
+                    FALLBACK_CONFIG,
+                    MANWA_CONFIG,
+                    MANWA_CONFIG.copy(padding = "NoPadding"),
+                )
+            }
+            else -> listOf(
+                FALLBACK_CONFIG.copy(padding = "PKCS5Padding"),
+                FALLBACK_CONFIG,
+                MANWA_CONFIG,
+                MANWA_CONFIG.copy(padding = "NoPadding"),
+            )
         }
-        val huangguoCover = isHuangguoCover(address, referer)
-        val cryptoConfig = if (huangguoCover) currentConfig(referer.orEmpty()) else FALLBACK_CONFIG
-        return decryptIfNeeded(payload, cryptoConfig)
-            ?: decryptIfNeeded(payload, FALLBACK_CONFIG)
-            ?: decryptIfNeeded(payload, MANWA_CONFIG)
-            ?: payload
+        for (cfg in preferred) {
+            decryptIfNeeded(payload, cfg)?.let { return it }
+        }
+        return payload
     }
 
     private fun decryptIfNeeded(payload: ByteArray, config: CryptoConfig): ByteArray? {
@@ -643,10 +668,12 @@ internal object CoverImageLoader {
                     if (looksLikeImage(bytes)) {
                         return@runCatching AttemptOutcome.Success(bytes)
                     }
-                    val decrypted = if (encryptedCover || bytes.size >= AES_BLOCK_SIZE) {
+                    val decrypted = if (encryptedCover || isCandidateCiphertext(bytes)) {
                         decryptIfNeeded(bytes, cryptoConfig)
-                            ?: decryptIfNeeded(bytes, MANWA_CONFIG)
+                            ?: decryptIfNeeded(bytes, FALLBACK_CONFIG.copy(padding = "PKCS5Padding"))
                             ?: decryptIfNeeded(bytes, FALLBACK_CONFIG)
+                            ?: decryptIfNeeded(bytes, MANWA_CONFIG)
+                            ?: decryptIfNeeded(bytes, MANWA_CONFIG.copy(padding = "NoPadding"))
                     } else {
                         null
                     }

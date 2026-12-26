@@ -979,14 +979,35 @@
         url: res.url || o.url,
         headers: res.headers || {},
         body: res.body || "",
-        json: function () { return JSON.parse(this.body); },
+        json: function () {
+          const text = String(this.body || "").trim();
+          if (text.startsWith("<")) {
+            if (isCloudflareBody(text, this.headers)) {
+              throw createError("CLOUDFLARE", "需要完成站点安全验证", { status: this.status, url: this.url });
+            }
+            if (this.status === 401 || this.status === 403) {
+              throw createError("AUTH_REQUIRED", "访问被拒绝或需要登录 (HTTP " + this.status + ")", { status: this.status, url: this.url });
+            }
+            throw createError("PARSE", "站点返回了 HTML 页面而非 JSON (HTTP " + this.status + ")", { status: this.status, url: this.url });
+          }
+          return JSON.parse(this.body);
+        },
       };
+    }
+
+    function isCloudflareBody(body, headers) {
+      if (headers && String(headers["cf-mitigated"] || "").toLowerCase() === "challenge") return true;
+      const head = String(body || "").slice(0, 4096);
+      return /(?:just a moment\.\.\.|cf-browser-verification|challenge-platform|__cf_chl_|enable javascript and cookies to continue)/i.test(head);
     }
 
     async function ensureOk(res) {
       if (res.status === 404) throw createError("NOT_FOUND", "内容不存在", { status: 404, url: res.url });
-      if (res.status === 403 && res.headers && String(res.headers["cf-mitigated"] || "").toLowerCase() === "challenge") {
-        throw createError("CLOUDFLARE", "需要完成站点安全验证", { status: 403, url: res.url });
+      if ((res.status === 403 || res.status === 503) && isCloudflareBody(res.body, res.headers)) {
+        throw createError("CLOUDFLARE", "需要完成站点安全验证", { status: res.status, url: res.url });
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw createError("AUTH_REQUIRED", "访问被拒绝或需要登录 (HTTP " + res.status + ")", { status: res.status, url: res.url, params: { status: res.status } });
       }
       if (!res.ok) throw createError("HTTP", "站点返回 HTTP " + res.status, { status: res.status, url: res.url, params: { status: res.status } });
       return res;

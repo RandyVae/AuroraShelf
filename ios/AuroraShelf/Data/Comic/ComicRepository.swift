@@ -61,6 +61,10 @@ public final class ComicRepository: ObservableObject {
     private var chapterCache: [String: [ComicPage]] = [:]
     private var inFlightChapterTasks: [String: InFlightChapterEntry] = [:]
     private var preferredJMDomain: String?
+    private var pendingPluginSourceId: String?
+    private var pluginReadyTask: Task<Void, Never>?
+
+    public static let selectedSourceStorageKey = "aurora_selected_comic_source_id"
 
     public func cachedChapter(sourceId: String, comicId: String, chapterId: String) -> [ComicPage]? {
         let key = "\(sourceId):\(comicId):\(chapterId)"
@@ -82,10 +86,48 @@ public final class ComicRepository: ObservableObject {
 
     private init() {
         self.session = AuroraNetworkEngine.shared.session
+        let savedSourceId = UserDefaults.standard.string(forKey: Self.selectedSourceStorageKey) ?? ""
+        if !savedSourceId.isEmpty,
+           let matched = ComicSourceCatalog.allSources.first(where: { $0.id == savedSourceId }) {
+            self.currentSource = matched
+            self.selectedCategory = matched.categories.first ?? "全部"
+        } else if savedSourceId.hasPrefix("plugin:") {
+            self.pendingPluginSourceId = savedSourceId
+            observePluginsReadyIfNeeded()
+        }
         if let snapshot = SourceSnapshotStore.shared.getComicFeed(sourceId: currentSource.id, category: selectedCategory),
            !snapshot.items.isEmpty {
             self.comics = snapshot.items
             print("[AuroraPerf] comic_swr_init source=\(currentSource.id) count=\(snapshot.items.count) fresh=\(snapshot.isFresh)")
+        }
+    }
+
+    private func observePluginsReadyIfNeeded() {
+        guard pluginReadyTask == nil else { return }
+        pluginReadyTask = Task { @MainActor [weak self] in
+            for _ in 0..<40 {
+                guard let self, let pending = self.pendingPluginSourceId else { return }
+                if AuroraCoreManager.shared.isReady,
+                   let matched = ComicSourceCatalog.allSources.first(where: { $0.id == pending }) {
+                    self.pendingPluginSourceId = nil
+                    self.currentSource = matched
+                    self.selectedCategory = matched.categories.first ?? "全部"
+                    if let snap = SourceSnapshotStore.shared.getComicFeed(sourceId: matched.id, category: self.selectedCategory),
+                       !snap.items.isEmpty {
+                        self.comics = snap.items
+                        self.currentPage = 1
+                        self.errorMessage = nil
+                    } else {
+                        self.comics = []
+                        self.currentPage = 1
+                    }
+                    if self.hasTriggeredInitialLoad {
+                        self.loadComics(for: matched)
+                    }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
     }
 
@@ -98,6 +140,8 @@ public final class ComicRepository: ObservableObject {
 
     public func switchSource(to source: ComicSourceDefinition) {
         guard currentSource.id != source.id else { return }
+        self.pendingPluginSourceId = nil
+        UserDefaults.standard.set(source.id, forKey: Self.selectedSourceStorageKey)
         self.currentSource = source
         self.selectedCategory = source.categories.first ?? "全部"
         if let snapshot = SourceSnapshotStore.shared.getComicFeed(sourceId: source.id, category: self.selectedCategory),

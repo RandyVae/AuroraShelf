@@ -209,8 +209,8 @@ public final class VideoPreloadManager: ObservableObject {
         return entry
     }
 
-    /// 错峰预签发华视前 N 集 `/Player/next` `mt` 令牌（仅获取令牌并计时，绝不并发触发 `/Player/resolveUrl` 或 BunnyCDN）
-    public func prewarmHuavodTokens(videos: [VideoItem], limit: Int = 6) {
+    /// 并发 2、错峰 120ms 预签发华视前 N 集 `/Player/next` `mt` 令牌（仅获取令牌并计时，绝不并发触发 `/Player/resolveUrl` 或 BunnyCDN）
+    public func prewarmHuavodTokens(videos: [VideoItem], limit: Int = 12) {
         let candidates: [(VideoItem, String)] = videos.prefix(limit).compactMap { video in
             guard let ep = VideoRepository.huavodEpisodeParam(from: video.playbackUrl),
                   !hasValidHuavodToken(episode: ep) else {
@@ -221,13 +221,31 @@ public final class VideoPreloadManager: ObservableObject {
         guard !candidates.isEmpty else { return }
         huavodTokenWarmTask?.cancel()
         huavodTokenWarmTask = Task { @MainActor [weak self] in
-            for (idx, (_, episode)) in candidates.enumerated() {
-                guard !Task.isCancelled, self != nil else { break }
-                if idx > 0 {
-                    try? await Task.sleep(for: .milliseconds(350))
-                    guard !Task.isCancelled else { break }
+            var nextIdx = 0
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<min(2, candidates.count) {
+                    let idx = nextIdx
+                    nextIdx += 1
+                    let ep = candidates[idx].1
+                    group.addTask {
+                        if idx > 0 { try? await Task.sleep(for: .milliseconds(120)) }
+                        guard !Task.isCancelled else { return }
+                        await VideoRepository.shared.prefetchHuavodNextToken(episode: ep)
+                    }
                 }
-                await VideoRepository.shared.prefetchHuavodNextToken(episode: episode)
+                while await group.next() != nil {
+                    guard !Task.isCancelled, self != nil else { break }
+                    if nextIdx < candidates.count {
+                        let idx = nextIdx
+                        nextIdx += 1
+                        let ep = candidates[idx].1
+                        group.addTask {
+                            try? await Task.sleep(for: .milliseconds(120))
+                            guard !Task.isCancelled else { return }
+                            await VideoRepository.shared.prefetchHuavodNextToken(episode: ep)
+                        }
+                    }
+                }
             }
         }
     }
@@ -293,7 +311,7 @@ public final class VideoPreloadManager: ObservableObject {
             if let first = videos.first {
                 prewarm(video: first, prebufferMedia: true)
             }
-            prewarmHuavodTokens(videos: Array(videos.prefix(max(maxCount, 6))), limit: 6)
+            prewarmHuavodTokens(videos: Array(videos.prefix(max(maxCount, 12))), limit: 12)
             return
         }
 
@@ -331,12 +349,12 @@ public final class VideoPreloadManager: ObservableObject {
     /// 滚动可见视口预测性防抖预热（180ms 防抖）
     public func prewarmVisible(video: VideoItem, neighbors: [VideoItem] = []) {
         visibleDebounceTask?.cancel()
-        let candidates = [video] + neighbors.prefix(2)
+        let candidates = [video] + neighbors.prefix(5)
         visibleDebounceTask = Task(priority: .utility) { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled, let self, !self.isPlaybackActive else { return }
             if video.playbackUrl.contains("huavod.com") || video.sourceName == "华视影院" {
-                self.prewarmHuavodTokens(videos: candidates, limit: 3)
+                self.prewarmHuavodTokens(videos: candidates, limit: 6)
                 return
             }
             await self.prewarmItemNow(video: video, prebufferMedia: true)
