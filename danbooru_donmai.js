@@ -1,6 +1,7 @@
 /* Clean-room AuroraCore gallery plugin: danbooru_donmai */
 (function () {
   const BASE = "https://danbooru.donmai.us";
+  const IMG_HEADERS = { "User-Agent": "Netgrey/2.22" };
   function mapPosts(rows) {
     return (Array.isArray(rows) ? rows : []).filter(function (p) { return p && (p.large_file_url || p.file_url || p.preview_file_url); }).map(function (p) {
       return {
@@ -17,7 +18,7 @@
   const def = {
     key: "danbooru_donmai",
     name: "Danbooru 画廊",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "comic",
     category: "gallery",
@@ -25,6 +26,7 @@
     description: "Danbooru 官方 JSON API 二次元插画与标签聚合",
     homepage: BASE,
     domains: ["danbooru.donmai.us", "cdn.donmai.us"],
+    imageHeaders: IMG_HEADERS,
     network: { mode: "auto", vpnHint: true },
     defaultFeed: "latest",
     feeds: [
@@ -36,7 +38,7 @@
       const tags = key === "popular" ? "order:rank" : "";
       const rows = await this.http.json(BASE + "/posts.json", {
         params: { page: page, limit: 24, tags: tags || undefined },
-        headers: { "User-Agent": "Netgrey/2.21" },
+        headers: IMG_HEADERS,
       });
       return { items: mapPosts(rows), page: page, hasNext: Array.isArray(rows) && rows.length >= 20 };
     },
@@ -46,12 +48,12 @@
       if (!kw) return { items: [], page: page, hasNext: false };
       const rows = await this.http.json(BASE + "/posts.json", {
         params: { page: page, limit: 24, tags: kw },
-        headers: { "User-Agent": "Netgrey/2.21" },
+        headers: IMG_HEADERS,
       });
       return { items: mapPosts(rows), page: page, hasNext: Array.isArray(rows) && rows.length >= 20 };
     },
     async detail(id) {
-      const p = await this.http.json(BASE + "/posts/" + encodeURIComponent(id) + ".json", { headers: { "User-Agent": "Netgrey/2.21" } });
+      const p = await this.http.json(BASE + "/posts/" + encodeURIComponent(id) + ".json", { headers: IMG_HEADERS });
       return {
         id: String(p.id || id),
         title: String(p.tag_string_character || p.tag_string_copyright || ("Post #" + id)),
@@ -64,9 +66,9 @@
       };
     },
     async chapter(id) {
-      const p = await this.http.json(BASE + "/posts/" + encodeURIComponent(id) + ".json", { headers: { "User-Agent": "Netgrey/2.21" } });
+      const p = await this.http.json(BASE + "/posts/" + encodeURIComponent(id) + ".json", { headers: IMG_HEADERS });
       const u = p.large_file_url || p.file_url || p.preview_file_url;
-      return u ? [{ url: u }] : [];
+      return { pages: u ? [{ url: u, headers: IMG_HEADERS }] : [] };
     },
   };
   Aurora.enableUpdateSubscriptions(def, {

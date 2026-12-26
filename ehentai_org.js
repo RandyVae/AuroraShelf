@@ -1,28 +1,35 @@
 /* Clean-room AuroraCore comic plugin: ehentai_org */
 (function () {
   const BASE = "https://e-hentai.org";
+
   function parseList(html) {
     const doc = Aurora.html.parse(html);
-    const links = doc.querySelectorAll("td.gl3c a, .gl1t a");
+    const rows = doc.querySelectorAll("table.itg tr, .gl1t");
     const items = [];
     const seen = new Set();
-    for (let i = 0; i < links.length; i++) {
-      const a = links[i];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const a = row.querySelector("td.gl3c a, a[href*='/g/']");
+      if (!a) continue;
       const href = a.getAttribute("href") || "";
       const m = /\/g\/(\d+)\/([0-9a-f]+)\/?/i.exec(href);
       if (!m) continue;
       const id = m[1] + "/" + m[2];
       if (seen.has(id)) continue;
       seen.add(id);
-      const title = Aurora.html.text(a.querySelector(".glink")) || Aurora.html.text(a) || id;
-      items.push({ id: id, title: title, url: href, mediaKind: "comic" });
+      const title = Aurora.html.text(a.querySelector(".glink") || row.querySelector(".glink")) || Aurora.html.text(a) || id;
+      const img = row.querySelector(".glthumb img, img");
+      const rawCover = img ? String(img.getAttribute("data-src") || img.getAttribute("src") || "").trim() : "";
+      const cover = rawCover.startsWith("https://") ? rawCover : (rawCover.startsWith("//") ? "https:" + rawCover : "");
+      items.push({ id: id, title: title, cover: cover, url: href, mediaKind: "comic" });
     }
     return { items: items, hasNext: Boolean(doc.querySelector("a#dnext, .ptt td:last-child a")) };
   }
+
   const def = {
     key: "ehentai_org",
     name: "E-Hentai",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "comic",
     category: "doujin",
@@ -57,13 +64,39 @@
       const doc = Aurora.html.parse(html);
       const title = Aurora.html.text(doc.querySelector("#gn")) || id;
       const tags = doc.querySelectorAll("#taglist a").map(function (a) { return Aurora.html.text(a); }).filter(Boolean);
-      return { id: String(id), title: title, url: BASE + "/g/" + id + "/", tags: tags, chapters: null, singleChapterId: String(id) };
+      let cover = "";
+      const gd1Div = doc.querySelector("#gd1 div");
+      if (gd1Div) {
+        const bgM = /url\((https?:\/\/[^)\s"']+)\)/i.exec(gd1Div.getAttribute("style") || "");
+        if (bgM) cover = bgM[1];
+      }
+      if (!cover) {
+        const gd1Img = doc.querySelector("#gd1 img");
+        if (gd1Img) cover = gd1Img.getAttribute("src") || "";
+      }
+      return { id: String(id), title: title, cover: cover, url: BASE + "/g/" + id + "/", tags: tags, chapters: null, singleChapterId: String(id) };
     },
     async chapter(id) {
       const html = await this.http.text(BASE + "/g/" + id + "/");
       const doc = Aurora.html.parse(html);
-      const imgs = doc.querySelectorAll("#gdt a");
-      return imgs.slice(0, 20).map(function (a) { return { url: a.getAttribute("href") || "" }; }).filter(function (x) { return Boolean(x.url); });
+      const viewerUrls = doc.querySelectorAll("#gdt a")
+        .map(function (a) { return String(a.getAttribute("href") || "").trim(); })
+        .filter(function (u) { return u.indexOf("/s/") >= 0; })
+        .slice(0, 20);
+      const http = this.http;
+      const pages = await Aurora.utils.mapLimit(viewerUrls, 4, async function (viewerUrl) {
+        try {
+          const vHtml = await http.text(viewerUrl, { headers: { Referer: BASE + "/g/" + id + "/" } });
+          const vDoc = Aurora.html.parse(vHtml);
+          const img = vDoc.querySelector("img#img");
+          const src = img ? String(img.getAttribute("src") || "").trim() : "";
+          if (!src || src.indexOf("509.gif") >= 0) return null;
+          return { url: src, headers: { Referer: viewerUrl } };
+        } catch (_) {
+          return null;
+        }
+      });
+      return { pages: pages.filter(Boolean) };
     },
   };
   Aurora.enableUpdateSubscriptions(def, {
