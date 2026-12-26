@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.22.3 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.22.4 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,7 +23,7 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `64f0a10`（2026-12-26），未提交 4 个文件
+- Git：`main` @ `6cd8445`（2026-12-26），未提交 4 个文件
 - 权威记忆文件：
   - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-26（今天）
   - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-26（今天）
@@ -32,19 +32,21 @@
   - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（62 天前）
   - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-26（今天）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-26 16:04 by `sync.py`
+- 最后同步：2026-12-26 18:29 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-26 · Build 290 / v2.22.3 · 全通道发布已完成）：在真实 iOS 模拟器验收中捕获并根治 `core/aurora-ffi/src/lib.rs:519` Rust 2021 `if let` 临时 `MutexGuard` 自死锁（新增回归测试 `browse_plugin_cache_miss_and_hit_do_not_deadlock`，Rust 工作区 `38/38` 通过，重建 Android `.so` 16 KB 对齐 `['0x4000']` 与 iOS `AuroraCore.xcframework`）及 `AuroraCoreManager.swift` 阻塞 FFI 占用 Swift 协作线程池问题（改派发独立并发 `DispatchQueue`）；拆分修复 `ForumRepositoryTests.swift`（`20/20`）与 `ComicRepositoryTests.swift` 诚实略过 `fanbox_creator`/`reddit_media`。三端串行 Release 实源验收通过（iPhone 18 Pro：19/19 原生视频+7 插件、20/21 漫画、3/3 直播、7 原生+4 插件论坛含 `51吃瓜`/`黑料` AES 封面实机解密；临时 iPad Pro 13-inch M5 旋转测试 `2.081s` PASS 后已销毁；Android R8 Release `334/0/0/11`、19/19 视频 `[PASS]`+`[GROW]`、10/10 免登漫画、2/2 直播、`0` 崩溃、`video_swr_init ms=1`、`comic_net_load jm 457ms / 80 部`、`tracked=47 openCircuits=0`），独立视觉 QA 子代理评审 31 张截图 **`VERDICT: PASS`**（0 Blocker）。已全通道上线：双活插件 `plugins-sources`（`c6e6a87`）/`plugins-metadata`（`bd5347d`）+ `bananarey.us/plugins/` 三端 SHA-256 一致、Web OTA `https://bananarey.us/app/`（`HTTP 200`、远端 `/` 剩 `7.5G`）、TestFlight Build `290`（`Upload succeeded.`）、Git `64f0a10` / tag `v2.22.3` / GitHub Release（`Netgrey.apk` 157,012,312 B / `Netgrey.ipa` 144,841,381 B）。`cleanup_dev_disk.sh` 收尾完毕：0 台虚拟机在线、可用 `97 GiB`。
+- 当前阶段（2026-12-26 · Build 291 / v2.22.4 · 全通道发布已完成）：全面解决外接键盘无法操控与画中画/弱网/合盖休眠断线无法续播两大核心问题（双端 iOS/iPadOS + Android 齐平，涵盖全部 19+ 在线视频源与直播源）。iOS 通过 `ImmersiveNavigationController` UIKit 响应链 + 菜单栏快捷键 + `latestKeyEvent` 全路由分发实现全键盘操控（`Escape` 实测退出 5/5 全屏路由）；`HLSLoopbackRelayServer` 支持唤醒重建、`VideoPreloadManager` 收紧 TTL（`900s`/签名 `300s`/`penny` `90s`）、`PictureInPictureManager` + `VideoDetailPlaybackScreen` 前向缓冲 `25.0s` + 脱离 PiP 自愈与就地 `replaceCurrentItem` 重连；Android 新增 `PlayerKeyboardAndResilience.kt`、`ConnectivityManager` 监听、12s 卡顿看门狗与 `ResilientLoadErrorHandlingPolicy.retryDelayMsFor`。完成 Visual QA R1→R2 定点修复（加载条留白、iPad 消除重复搜索图标、Android `t66y` 桌面解析、设置页中文统一与 `v2.22.4 (Build 291)` 排版），31 张三端截图复审 **`VERDICT: PASS`**（0 Blocker）。测试全绿：iOS `102/102`（1 跳过）、在线审计 `32/32`（26 视频 `AVPLAYER_AUDIT PASS`、20 漫画、7 论坛、3 直播）、iPad 旋转 `7/7`；Android `337/337`（11 跳过）、`lintDebug`/`lintVitalRelease`/16 KB 对齐/v2+v3 签名、`FullSystemSourceProbeTest` `3/3`、`ForumSourcesTest` `10` 测 `0` 失败 `2` 跳过、`ZERO_CRASHES`。已全渠道上线：Web OTA `https://bananarey.us/app/`（`HTTP 200`、远端 `/` 剩 `7.5G`）、TestFlight Build `291`（`Upload succeeded.`）、Git `6cd8445` / tag `v2.22.4` / GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.4`（港式繁体说明，`Netgrey.apk` 157,011,691 B / `Netgrey.ipa` 144,925,230 B）。
 - 进行中：无。
-- 下一步：可选处理视觉 QA 备注的非阻塞细节（Android 设置页底部手势条间距与中英混排、iPhone 插件中心浅粉按钮对比度、补拍 Android 真实漫画阅读页/游戏内层及 `Build 290` 行）及 `TelemetryManager.swift:491` 弃用警告；PocketBase SMTP 待 Randy 提供真实凭据。
-- 阻塞：无（如实披露上游限制：CF 挑战、403、登录/配置门禁、`metadata-fanza`/`javbus` 18+ 确认、`metadata-vndb` 宿主机网络不可达、华视服务端 Redis `ad_duration_ms≈22s`；绝不绕过验证码或防爬门禁）。
+- 下一步：可选处理 Visual QA R2 备注的低优先级细节（补拍点入后的游戏大厅、清理 `t66y` 顶栏残余 `手機版/回帖/發布主題` 标签、优化漫画页深色顶边与状态栏对比度、iPhone 播放页动作条右缘留白及 `TelemetryManager.swift:491` 弃用警告）；PocketBase SMTP 待 Randy 提供真实凭据。
+- 阻塞：无（如实披露：无头模拟器无法 100% 复现实体妙控键盘与物理合盖休眠，已通过单测+响应链/恢复策略+模拟器 HID 按键覆盖；上游 CF/403/登录/18+ 门禁照旧诚实提示不绕过）。
 - 最近一次更新：2026-12-26 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-26（Antigravity）：发布 `v2.22.4 (Build 291)`，双端落地外接键盘全局操控与全源断点续播/画中画自愈。(1) **UIKit 响应链替代脆弱 SwiftUI focus**：iOS/iPadOS 通过 `ImmersiveNavigationController.keyCommands`（`wantsPriorityOverSystemBehavior`）与 `pressesBegan`/`pressesEnded` 实现全套播放/直播/漫画/论坛/游戏键盘控制（修复 `seekFwd5` 与 `rightArrowHoldTimer` 双触发、`WKContentView` 误拦 `Escape` 及 `.forumPost`/`.game` `Escape` 退出）；Android 新增 `PlayerKeyboardAndResilience.kt` 与 `MainActivity.dispatchKeyEvent`；(2) **全源断线恢复与 PiP 自愈**：`HLSLoopbackRelayServer` 容量 `128→256`、`NWPathMonitor` + 前台唤醒重建与 `didRebindPortNotification`，`VideoPreloadManager` 收紧一般 TTL `900s` / 签名 `300s` / `penny` `90s`，`PictureInPictureManager` + `VideoDetailPlaybackScreen` 前向缓冲 `25.0s`、分离 `pipItemNotificationTokens`、用 `shouldClearRecoveringFlag` 保护重试链并就地 `replaceCurrentItem` 保留 PiP 窗口；Android 补齐 `PlaybackRecoveryController`、12s 卡顿看门狗与 `ResilientLoadErrorHandlingPolicy.retryDelayMsFor`；(3) **Visual QA R1→R2 闭环**：修复加载条遮挡、iPad 三页重复搜索图标、Android `t66y` 桌面 HTML 解析与设置页版本行排版/图标/中文统一。31 张截图复审 `VERDICT: PASS`，同步发布 Web OTA、TestFlight Build `291`、Git `6cd8445` / tag `v2.22.4` 与 GitHub Release。
 
 - 2026-12-26（Antigravity）：发布 `v2.22.3 (Build 290)` 并根治 `AuroraCore` 关键并发死锁（教训：`core/aurora-ffi/src/lib.rs:519` 在 Rust 2021 的 `if let Some(hit) = self.plugin_meta_cache.lock()...` 中临时 `MutexGuard` 存活至 `else` 结束，导致双端任意插件首次未命中缓存必自死锁，宿主机单测未覆盖直到真实 iOS 模拟器验收才捕获）。通过先提取 `cached_meta` 释放锁并新增 `browse_plugin_cache_miss_and_hit_do_not_deadlock` 回归单测（`38/38` 通过），同时在 `AuroraCoreManager.swift` 用独立并发 `DispatchQueue` 隔离阻塞 FFI `browsePluginRaw`，拆分修复 `ForumRepositoryTests.swift`（`20/20`）并全量完成 iPhone/iPad/Android 串行 Release 验收、Visual QA（31 张 `VERDICT: PASS`）、双活插件同步、Web OTA、TestFlight Build `290`、Git `64f0a10` / tag `v2.22.3` 与 GitHub Release。
 
@@ -217,6 +219,8 @@
 - 最近一次更新：2026-11-08 by Antigravity (gemini-3.8-flash)
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-26（Antigravity）：发布 `v2.22.4 (Build 291)`，双端落地外接键盘全局操控与全源断点续播/画中画自愈。(1) **UIKit 响应链替代脆弱 SwiftUI focus**：iOS/iPadOS 通过 `ImmersiveNavigationController.keyCommands`（`wantsPriorityOverSystemBehavior`）与 `pressesBegan`/`pressesEnded` 实现全套播放/直播/漫画/论坛/游戏键盘控制（修复 `seekFwd5` 与 `rightArrowHoldTimer` 双触发、`WKContentView` 误拦 `Escape` 及 `.forumPost`/`.game` `Escape` 退出）；Android 新增 `PlayerKeyboardAndResilience.kt` 与 `MainActivity.dispatchKeyEvent`；(2) **全源断线恢复与 PiP 自愈**：`HLSLoopbackRelayServer` 容量 `128→256`、`NWPathMonitor` + 前台唤醒重建与 `didRebindPortNotification`，`VideoPreloadManager` 收紧一般 TTL `900s` / 签名 `300s` / `penny` `90s`，`PictureInPictureManager` + `VideoDetailPlaybackScreen` 前向缓冲 `25.0s`、分离 `pipItemNotificationTokens`、用 `shouldClearRecoveringFlag` 保护重试链并就地 `replaceCurrentItem` 保留 PiP 窗口；Android 补齐 `PlaybackRecoveryController`、12s 卡顿看门狗与 `ResilientLoadErrorHandlingPolicy.retryDelayMsFor`；(3) **Visual QA R1→R2 闭环**：修复加载条遮挡、iPad 三页重复搜索图标、Android `t66y` 桌面 HTML 解析与设置页版本行排版/图标/中文统一。31 张截图复审 `VERDICT: PASS`，同步发布 Web OTA、TestFlight Build `291`、Git `6cd8445` / tag `v2.22.4` 与 GitHub Release。
 
 
 - 2026-12-23（Antigravity）：发布 `v2.22.2 (Build 289)`，将漫画/直播/论坛源切换统一收口至「设置」并修复三大论坛/创作者插件。(1) **设置收口与持久化**：移除 iOS/iPadOS 与 Android 漫画、直播及论坛主页源切换条（保留视频首页频道列），新增 Android `SettingsRoute.FORUM_SOURCES` / `KEY_FORUM_SOURCE_ID` 与 iOS `ForumSourcePickerSheet` / `aurora_selected_forum_source_id`；(2) **三大插件修复与双活同步**：`x_creator.js` `v1.2.0` 接入 `api.fxtwitter.com` 公开媒体流免登录读取，`telegram_channel.js` `v1.1.0` 移出引导拦截并完善 `telesco.pe`、`?embed=1` 图文与游标分页，`reddit_media.js` `v1.1.0` 补齐会话登录、`gallery_data`/`media_metadata` 与 JSON/`<shreddit-post>` 双解析（遇匿名限制诚实返回 `AUTH_REQUIRED`）；同步推送 `plugins-sources`（`f22f359`）与 `bananarey.us/plugins/sources/`（4 个关键文件三端 SHA-256 完全一致）；(3) **鉴权 CTA 与排版根治**：`PluginSourceBridge.isConfirmationOrAuthError`（双端）补充中文鉴权关键词（`去验证`/`站点验证`/`同步会话`/`匿名访问`/`登录`），`ForumSourceCatalog.swift` 新增 `ForumFetchError.pluginAction` 移除多余「无法连接论坛：」前缀；iOS `ForumScreen`/`ComicsScreen`/`LiveScreen` 无 Hero 顶部占位由 `60pt` 调至 `118pt`，`ForumFeaturedCard` 渐变底图文字改为顶对齐 `lineLimit(2)` + `padding(.bottom, 36)` 避开徽章。全通道上线（OTA、TestFlight Build `289`、Git `be83d1b` / tag `v2.22.2` / GitHub Release）。

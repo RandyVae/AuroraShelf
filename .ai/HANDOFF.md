@@ -1,4 +1,23 @@
-## 最新交接：2026-12-26 — `AuroraCore` 自死锁根治、三端 Release 验收与全通道上线 · v2.22.3 (Build 290)
+## 最新交接：2026-12-26 — 外接键盘全局操控、全源断点续播与画中画自愈、Visual QA 闭环与全渠道上线 · v2.22.4 (Build 291)
+
+### 本次完成
+1. **外接键盘全局操控（iOS / iPadOS & Android 双端齐平）**：
+   - iOS：`PlayerCoordinator.swift`（`PlayerKeyAction` / `HardwareKeyboardMapper`）、`AuroraAppCommands.swift`、`MainContainerView.swift`（`ImmersiveNavigationController`、`pressesBegan`/`pressesEnded` 短按 `→` +5s / 长按 2.0x、`seekFwd5` + `rightArrowHoldTimer` 防双触发、`WKContentView` 放行 `Escape`、`.forumPost`/`.game` 直接 `coordinator.dismiss()`）、`VideoDetailPlaybackScreen.swift`、`LiveDetailView.swift`、`LivePlayerView.swift`、`ComicReaderView.swift`。
+   - Android：`PlayerKeyboardAndResilience.kt`、`MainActivity.dispatchKeyEvent`（跳过 `EditText`、`@SuppressLint("RestrictedApi")`）、`NativeSitePlayer.kt`。
+2. **全源断点续播与画中画自愈（全部 19+ 在线源）**：
+   - iOS：`HLSLoopbackRelayServer.swift`（容量 `128→256`、`NWPathMonitor`、唤醒重建、`didRebindPortNotification`）、`VideoPreloadManager.swift`（TTL `900s`/签名 `300s`/`penny` `90s`）、`PictureInPictureManager.swift`（`PlaybackRecoveryPolicy`、`pipItemNotificationTokens` 独立管理、`shouldClearRecoveringFlag` 防重试中断、脱离 PiP 后原 `AVPlayer` 就地 `replaceCurrentItem` 重连）、`VideoDetailPlaybackScreen.swift`（前向缓冲 `25.0s`、智能 `togglePlayPause()`）、`LivePlayerView.swift`（`12.0s` 缓冲 + 3 次退避重连）。
+   - Android：`ResilientHttpDataSource.kt`（提取 `retryDelayMsFor` 补齐 DNS/Connect/EOF/Timeout/BehindLiveWindow 重试）、`NativeSitePlayer.kt`（`PlaybackRecoveryController`、`ConnectivityManager` 监听、12s 卡顿看门狗与智能 PiP/`ON_START` 重连）。
+3. **Visual QA 闭环与全渠道发布（commit `6cd8445`）**：
+   - 12 语种本地化补齐 13 键；修复 iPhone 加载条遮挡、iPad 三页重复搜索图标、Android `t66y` 桌面 HTML 解析与 `parseFallbackFloor` 剥离导航、Android 设置页统一中文「外观模式」与「关于与开源许可 / `v2.22.4 (Build 291)`」。
+   - iOS：`102/102`（1 跳过）、在线审计 `32/32`（`26` 视频 `AVPLAYER_AUDIT PASS`、`20` 漫画、`7` 论坛、`3` 直播）、iPad 旋转单实例 `7/7`、12+9 张 Release 截图，`Escape` 实测关闭 5/5 全屏路由。
+   - Android：`337/337`（11 跳过）、`lintDebug`/`lintVitalRelease`/`zipalign 16KB`/v2+v3 签名通过、`FullSystemSourceProbeTest` `3/3`、`ForumSourcesTest` `10` 测 `0` 失败 `2` 跳过、10 张 R8 截图、`ZERO_CRASHES`。
+   - 独立 Visual QA R2 复审 31 张截图：**`VERDICT: PASS`**（0 Blocker）。
+   - 发布：Web OTA `https://bananarey.us/app/`（`HTTP 200`、`2.22.4`/`Build 291`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G`）、TestFlight Build `291`（`Upload succeeded.`）、Git `6cd8445` / tag `v2.22.4` / GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.4`（港式繁体说明，`Netgrey.apk` 157,011,691 B / `Netgrey.ipa` 144,925,230 B）。
+4. **验证边界与后续打磨项（如实记录）**：
+   - 实体 iPad 妙控键盘与物理合盖休眠无法在无头模拟器 100% 复现，已通过单元测试、响应链/恢复策略验证与模拟器 HID `Escape`/`Space`/`→` 实测覆盖。
+   - Visual QA R2 备注（非阻塞）：`10b_game_lobby.png` 与 `08b_game_lobby.png` 仍停在暗色启动屏/菜单（未点入游戏大厅）；Android `07_forum_detail.png` 顶栏仍留少量 `手機版/回帖/發布主題` 繁体标签；iPhone/iPad 漫画页深色顶边与状态栏对比度、iPhone 播放详情动作条右缘裁切及个别中英混排待后续打磨。
+
+## 历史交接：2026-12-26 — `AuroraCore` 自死锁根治、三端 Release 验收与全通道上线 · v2.22.3 (Build 290)
 
 ### 本次完成
 1. **关键缺陷捕获与修复（真实 iOS 模拟器实源验收中发现）**：

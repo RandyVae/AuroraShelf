@@ -1,6 +1,25 @@
 # Project State
 
-## 最新工作状态（2026年12月26日 · `AuroraCore` 自死锁根治＋全源极速优化与插件修复＋三端 Release 验收＋全渠道上线 · v2.22.3 Build 290）
+## 最新工作状态（2026年12月26日 · 外接键盘全局操控＋全源断点续播与画中画自愈＋Visual QA 闭环＋全渠道上线 · v2.22.4 Build 291）
+
+- **版本号全链路同步至 `v2.22.4 (Build 291)`**：`./scripts/publish_ota.sh --check-versions` PASS（commit `6cd8445`）。
+- **外接键盘全局操控（iOS / iPadOS & Android 双端齐平）**：
+  - **iOS / iPadOS**：`PlayerCoordinator.swift` 新增 `PlayerKeyAction` / `HardwareKeyboardMapper`（视频/直播/漫画/论坛/游戏分路由与输入/弹窗/修饰键保护）；`AuroraAppCommands.swift` 增补 iPadOS 菜单栏快捷键（`Cmd+←/→`、`Cmd+Option+M`、`Cmd+Shift+I`、`Cmd+Shift+→`）；`MainContainerView.swift` `ImmersiveNavigationController` 接管第一响应者、`wantsPriorityOverSystemBehavior` 与 `pressesBegan`/`pressesEnded`（`→` 短按 +5s / 长按 0.35s 2.0x 倍速，修复 `seekFwd5` 与 `rightArrowHoldTimer` 双触发及 `WKContentView` 误拦 `Escape`，并补齐 `.forumPost`/`.game` 直接 `coordinator.dismiss()`）；`VideoDetailPlaybackScreen.swift`、`LiveDetailView.swift`、`LivePlayerView.swift`、`ComicReaderView.swift` 全部接入 `latestKeyEvent`。
+  - **Android**：新增 `PlayerKeyboardAndResilience.kt`（`HardwareKeyboardMapper`）与 `MainActivity.dispatchKeyEvent`（跳过 `EditText`，`@SuppressLint("RestrictedApi")`）；`NativeSitePlayer.kt` 完整支持播放/暂停、±5s/±10s、长按 `→` 2.0x 倍速、音量、静音、全屏、画中画、填充、倍速、百分比跳转、下一集与 `Escape` 返回。
+- **全源断点续播、画中画自愈与本地代理重启（覆盖全部 19+ 在线视频源与直播源）**：
+  - **iOS / iPadOS**：`HLSLoopbackRelayServer.swift` 容量 `128→256`、`NWPathMonitor` + 前后台唤醒监听、埠口变更通知 `didRebindPortNotification` 与 `0.5s` 自动重启；`VideoPreloadManager.swift` 收紧一般缓存 TTL `7200s→900s`、签名短效 URL `300s`（保留 `/link/penny-` `90s`）并清理预缓冲；`PictureInPictureManager.swift` 新增 `PlaybackRecoveryPolicy`（4 次退避 `0/1.5/3.5/7s`、5s 稳定播放重置配额）、独立 `pipItemNotificationTokens` 及脱离播放页后全量错误/卡顿/音频中断/网络恢复监听与 `shouldClearRecoveringFlag` 防重试中断，以原 `AVPlayer` 就地 `replaceCurrentItem` 重连不掉画中画窗；`VideoDetailPlaybackScreen.swift` 前向缓冲 `1.5s→25.0s` 并补齐 `shouldClearRecoveringFlag` 与智能 `togglePlayPause()`；`LivePlayerView.swift` 前向缓冲 `12.0s` + 3 次退避重连。
+  - **Android**：`ResilientHttpDataSource.kt` 提取 `retryDelayMsFor` 补齐 `UnknownHostException`/`ConnectException`/`EOFException`/`ERROR_CODE_TIMEOUT`/`ERROR_CODE_BEHIND_LIVE_WINDOW` 重试；`NativeSitePlayer.kt` 接入 `PlaybackRecoveryController`、`ConnectivityManager.NetworkCallback`、12s `STATE_BUFFERING` 看门狗与智能 PiP/`ON_START` 重连。
+- **12 语种本地化与 Visual QA R1/R2 定点修复**：
+  - 12 套 `Localizable.strings` 新增 13 个快捷键/续播键（`zh-Hant.lproj` 采用香港繁体）。
+  - 修复 iPhone 加载提示 `.padding(.bottom, 120)` 防悬浮底栏遮挡；iPad `ComicsScreen`/`ForumScreen`/`LiveScreen` 补齐 `horizontalSizeClass != .regular` 移除重复右上角搜索图标；Android `ForumPostCache.kt`/`ForumScreen.kt` 改 `mobileLayout = false` 还原 `t66y` 桌面 `.tpc_content`（9 楼 · 18 图）并在 `parseFallbackFloor` 剥离 `header/nav/footer`；`PersonalScreen.kt` 统一中文「外观模式」（齿轮图标）与「关于与开源许可」（`v2.22.4 (Build 291)` 清晰显示）。
+- **验证与全通道发布**：
+  - **iOS (`iPhone 18 Pro`)**：核心单测 `102/102`（1 跳過、0 失败，含 `VideoPlayerNaturalUXTests` 6 项）；在线全源审计 `32/32`（`AVPLAYER_AUDIT PASS` `26` 源 = 19 内置 + 7 插件、4 预期 CF/登录门禁；20 漫画源首頁解码、2 登录跳过；7 论坛版块/帖子/第 2 页；3 直播源）；12 张 Release 截图，`Escape` 实测关闭 5/5 全屏路由（视频/漫画/论坛/游戏/直播）。
+  - **iPad（临时 `QA-iPad-v2224-r2`，已销毁）**：`SwipeBackTests` 旋转单播放器测试 + `VideoPlayerNaturalUXTests` `7/7` PASS；9 张 Release 宽屏截图，HID `Space`/`→`（进度推进至 `3%`）/`Escape` 实测通过。
+  - **Android（R8 Release `Netgrey.apk` `150M`）**：`testDebugUnitTest` `337/337`（0 失败、11 跳过，含 `PlayerKeyboardAndResilienceTest`）；`lintDebug`/`lintVitalRelease`/`zipalign -c -P 16 4`/v2+v3 签名通过；`FullSystemSourceProbeTest` `3/3`（19/19 视频多页 `[GROW]`、9/10 免登漫画、`stripchat` 25 房/`verifiedHls=1`、`hornystudents` 30 房）、`ForumSourcesTest` `10` 测 `0` 失败 `2` 跳过；`netgrey_phone` 10 张 R8 截图、`ZERO_CRASHES`、`Escape` 实测退出视频播放。
+  - **独立视觉 QA R2**：全部 31 张三端截图复审 **`VERDICT: PASS`**（0 Blocker）。
+  - **全渠道上线**：Web OTA `https://bananarey.us/app/`（`HTTP 200`、`2.22.4`/`Build 291`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G` / `49%`）、TestFlight Build `291`（`Upload succeeded.`）、Git `6cd8445` / tag `v2.22.4` / GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.4`（港式繁体说明，`Netgrey.apk` 157,011,691 B、`Netgrey.ipa` 144,925,230 B）。
+
+## 历史工作状态（2026年12月26日 · `AuroraCore` 自死锁根治＋全源极速优化与插件修复＋三端 Release 验收＋全渠道上线 · v2.22.3 Build 290）
 
 - **版本号全链路同步至 `v2.22.3 (Build 290)`**：`./scripts/publish_ota.sh --check-versions` PASS。
 - **关键并发死锁与线程饥饿修复（commit `64f0a10`）**：

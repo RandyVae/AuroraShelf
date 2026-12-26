@@ -1,5 +1,16 @@
 # Existing Architectural Decisions
 
+## Hardware Keyboard Responder Chain, Detached PiP Self-Healing & All-Source Resume (v2.22.4 Build 291)
+
+Date: 2026-12-26
+
+Status: Implemented, verified (iOS 102/102 unit + 32/32 live audits + temp iPad 7/7 rotation + live HID `Escape`/`Space`/`→` across Release simulators; Android 337/0/11 unit + lint + 16 KB align + V2/V3 signed R8 APK + live probes 19/19 video / 9/10 built-in comic / 2/2 live / forum; Visual QA R2 31 screenshots `VERDICT: PASS`), and shipped via Web OTA, TestFlight Build 291, Git `6cd8445` / tag `v2.22.4`, and GitHub Release.
+
+Decisions:
+1. **UIKit Responder Chain Over Fragile SwiftUI Focus (`ImmersiveNavigationController` + `PlayerCoordinator.latestKeyEvent`)**: Replace SwiftUI `.focusable()`/`.onKeyPress(...)` with `ImmersiveNavigationController.keyCommands` (`wantsPriorityOverSystemBehavior = true`) and `pressesBegan`/`pressesEnded` (`→` tap = +5s / 0.35s hold = 2.0x boost). Guard `handleHardwareKeyCommand("seekFwd5")` with `rightArrowHoldTimer != nil || isRightArrowBoosting` to eliminate double-firing; exclude `UITextInput` from `isEditingTextInput()` so `WKContentView` does not swallow `Escape` on `.game`/web-embed; dismiss `.forumPost`/`.game` directly via `coordinator.dismiss()`.
+2. **Detached PiP Self-Healing, Loopback Relay Restart & Signed URL TTL (`HLSLoopbackRelayServer`, `VideoPreloadManager`, `PictureInPictureManager`, `VideoDetailPlaybackScreen`, `NativeSitePlayer`)**: Restart dead `NWListener` on wake/foreground/network recovery with `didRebindPortNotification`, tighten remote URL cache TTL (`7200s -> 900s`, signed URLs `300s`, `/link/penny-` `90s`), raise iOS forward buffer (`1.5s -> 25.0s`), separate `pipItemNotificationTokens`, guard recursive retry `defer` blocks with `shouldClearRecoveringFlag`, and recover in-place on the existing `AVPlayer` via `replaceCurrentItem` so PiP windows stay alive across all 19+ online sources. Mirror recovery policy, stall watchdog, and `ConnectivityManager` wake-up on Android, extracting pure `ResilientLoadErrorHandlingPolicy.retryDelayMsFor` for JVM unit testing without `Uri.EMPTY`.
+3. **Visual QA Parity & `t66y` Desktop Thread Parsing**: Gate iPad search toolbar icons behind `horizontalSizeClass != .regular` on Comics/Forum/Live to remove duplicates; lift iOS Home loading indicator bottom padding to `120pt`; fetch `t66y.com` threads on Android with `mobileLayout = false` (matching iOS `.tpc_content` selector) and strip `header/nav/footer` in `parseFallbackFloor`; unify Android Settings Appearance gear icon and `关于与开源许可` version summary layout.
+
 ## `AuroraCore` Rust 2021 `if let` Lock Lifetime Fix, Dedicated iOS FFI Browse Queue & Full-Channel v2.22.3 Release
 
 Date: 2026-12-26
