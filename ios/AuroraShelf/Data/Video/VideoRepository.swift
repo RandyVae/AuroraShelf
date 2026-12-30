@@ -1457,12 +1457,12 @@ public final class VideoRepository: ObservableObject {
         case "上月最热": queryPrefix = "category=top&m=-1"
         case "10分钟以上": queryPrefix = "category=long"
         case "20分钟以上": queryPrefix = "category=longer"
-        case "收藏最多": queryPrefix = "category=tf"
-        case "本月收藏": queryPrefix = "category=mf"
+        case "收藏最多": queryPrefix = "category=mf"
+        case "本月收藏": queryPrefix = "category=tf"
         case "本月讨论": queryPrefix = "category=md"
         case "高清": queryPrefix = "category=hd"
         case "最新上传": queryPrefix = "next=watch"
-        default: queryPrefix = "category=top"
+        default: queryPrefix = "category=mf"
         }
 
         let p = max(page, 1)
@@ -1723,7 +1723,7 @@ public final class VideoRepository: ObservableObject {
             throw NSError(
                 domain: "VideoRepository",
                 code: 403,
-                userInfo: [NSLocalizedDescriptionKey: "91视频站方限制游客仅可观看早于当前窗口的视频，请切换「本月最热」或「收藏最多」分类"]
+                userInfo: [NSLocalizedDescriptionKey: "91视频站方限制游客仅可观看早于当前窗口的视频，请切换「收藏最多」或「上月最热」分类"]
             )
         }
 
@@ -2329,7 +2329,10 @@ public final class VideoRepository: ObservableObject {
         referer: String? = nil,
         depth: Int = 0
     ) async throws -> PlaybackSourceResult {
-        guard let pageURL = URL(string: pageUrl) else {
+        let effectivePageUrl = source.id == "xnxx"
+            ? pageUrl.replacingOccurrences(of: "/THUMBNUM/", with: "/0/", options: .caseInsensitive)
+            : pageUrl
+        guard let pageURL = URL(string: effectivePageUrl) else {
             throw VideoFeedError.invalidURL(source: source.name)
         }
         var request = URLRequest(url: pageURL)

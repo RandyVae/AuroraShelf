@@ -70,7 +70,7 @@ internal object AllSourcePrewarmEngine {
             addAll(
                 listOf(
                     "https://komiic.com/",
-                    "https://cn.webmota.com/",
+                    "https://www.twmanga.com/",
                     "https://www.mangacopy.com/",
                     "https://e-hentai.org/",
                     "https://18comic.vip/",

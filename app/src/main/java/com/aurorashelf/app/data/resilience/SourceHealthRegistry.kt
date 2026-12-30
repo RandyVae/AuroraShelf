@@ -362,7 +362,7 @@ internal class SourceHealthRegistryStore(
             "missav" to listOf("https://missav.media", "https://missav123.com", "https://missav.ws", "https://missav.ai"),
             "jm" to listOf("https://www.cdnhjk.net", "https://www.cdngwc.net", "https://www.cdngwc.club", "https://www.cdngwc.cc"),
             "t906" to listOf("https://t924.sol140.com", "https://t925.sol140.com", "https://t906.abc2507.cc"),
-            "baozi" to listOf("https://cn.webmota.com", "https://cn.twbzmg.com", "https://www.baozimh.com"),
+            "baozi" to listOf("https://www.twmanga.com", "https://www.twbzmg.com", "https://cn.twbzmg.com", "https://cn.webmota.com"),
             "baozi-cdn" to listOf("https://s1.baozicdn.com", "https://s2.baozicdn.com", "https://static-tw.baozimh.com", "https://s1.bzcdn.net", "https://s2.bzcdn.net"),
             "jm-cdn" to listOf("https://cdn-msp.jmapiproxy2.cc", "https://cdn-msp2.jmapiproxy2.cc", "https://cdn-msp3.jmapiproxy2.cc", "https://cdn-msp.jmapinodeudzn.net", "https://cdn-msp.jmapiproxy1.cc"),
         )
@@ -395,7 +395,11 @@ internal class SourceHealthRegistryStore(
                 "91porn" -> "91"
                 "t906" -> "sol"
                 "copy" -> "manga"
-                "baozi" -> "webmota"
+                "baozi" -> return finalHost.contains("twmanga") ||
+                    finalHost.contains("twbzmg") ||
+                    finalHost.contains("czmanga") ||
+                    finalHost.contains("webmota") ||
+                    finalHost.contains("baozimh")
                 else -> origHost.substringBefore('.').takeIf { it.length >= 4 } ?: return false
             }
             return finalHost.contains(keyword) || finalHost.endsWith(origHost.substringAfter('.', origHost))
@@ -460,7 +464,7 @@ internal object SourceHealthRegistry {
             host.contains("2024manga") || host.contains("mangacopy") -> "copy"
             host.contains("cdnhjk") || host.contains("cdngwc") -> "jm"
             host.contains("sol140.com") || host.contains("abc2507") -> "t906"
-            host.contains("webmota") || host.contains("twbzmg") || host.contains("baozimh") -> "baozi"
+            host.contains("twmanga") || host.contains("czmanga") || host.contains("webmota") || host.contains("twbzmg") || host.contains("baozimh") -> "baozi"
             else -> null
         }
     }

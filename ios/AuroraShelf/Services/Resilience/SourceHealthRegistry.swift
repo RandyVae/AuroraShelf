@@ -45,7 +45,7 @@ public final class SourceHealthRegistry: @unchecked Sendable {
         "missav": ["https://missav.media", "https://missav123.com", "https://missav.ws", "https://missav.ai"],
         "jm": ["https://www.cdnhjk.net", "https://www.cdngwc.net", "https://www.cdngwc.club", "https://www.cdngwc.cc"],
         "t906": ["https://t924.sol140.com", "https://t925.sol140.com", "https://t906.abc2507.cc"],
-        "baozi": ["https://cn.webmota.com", "https://cn.twbzmg.com", "https://www.baozimh.com"],
+        "baozi": ["https://www.twmanga.com", "https://www.twbzmg.com", "https://cn.twbzmg.com", "https://cn.webmota.com"],
         "baozi-cdn": ["https://s1.baozicdn.com", "https://s2.baozicdn.com", "https://static-tw.baozimh.com", "https://s1.bzcdn.net", "https://s2.bzcdn.net"],
         "jm-cdn": ["https://cdn-msp.jmapiproxy2.cc", "https://cdn-msp2.jmapiproxy2.cc", "https://cdn-msp3.jmapiproxy2.cc", "https://cdn-msp.jmapinodeudzn.net", "https://cdn-msp.jmapiproxy1.cc"],
     ]
@@ -338,7 +338,7 @@ public final class SourceHealthRegistry: @unchecked Sendable {
         if host.contains("2024manga") || host.contains("mangacopy") { return "copy" }
         if host.contains("cdnhjk") || host.contains("cdngwc") { return "jm" }
         if host.contains("sol140.com") || host.contains("abc2507") { return "t906" }
-        if host.contains("webmota") || host.contains("twbzmg") || host.contains("baozimh") { return "baozi" }
+        if host.contains("twmanga") || host.contains("czmanga") || host.contains("webmota") || host.contains("twbzmg") || host.contains("baozimh") { return "baozi" }
         return nil
     }
 
@@ -376,7 +376,7 @@ public final class SourceHealthRegistry: @unchecked Sendable {
         case "91porn": return finalHost.contains("91") || finalHost.contains("sol")
         case "t906": return finalHost.contains("sol")
         case "copy": return finalHost.contains("manga")
-        case "baozi": return finalHost.contains("webmota") || finalHost.contains("baozimh") || finalHost.contains("twbzmg")
+        case "baozi": return finalHost.contains("twmanga") || finalHost.contains("twbzmg") || finalHost.contains("czmanga") || finalHost.contains("webmota") || finalHost.contains("baozimh")
         default:
             let stem = origHost.split(separator: ".").first.map(String.init) ?? ""
             return stem.count >= 4 && finalHost.contains(stem)

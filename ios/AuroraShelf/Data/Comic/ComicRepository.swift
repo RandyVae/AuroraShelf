@@ -399,7 +399,7 @@ public final class ComicRepository: ObservableObject {
         guard let url = ComicSourceAdapter.browseURL(source: ComicSourceCatalog.baozi, category: category, page: page) else {
             throw ComicFetchError.invalidURL
         }
-        let response = try await request(url, headers: ComicSourceAdapter.requestHeaders(sourceID: "baozi", referer: "https://cn.webmota.com/"))
+        let response = try await request(url, headers: ComicSourceAdapter.requestHeaders(sourceID: "baozi", referer: "https://www.twmanga.com/"))
         return try Self.decodeBaoziFeed(data: response.data, statusCode: response.statusCode)
     }
 
@@ -1191,7 +1191,7 @@ public final class ComicRepository: ObservableObject {
 
     // 真实抓取章节正文全部图片
     public func fetchChapterPages(comicId: String, chapterId: String) async throws -> [ComicPage] {
-        guard let baseURL = URL(string: "https://cn.webmota.com") else {
+        guard let baseURL = URL(string: "https://www.twmanga.com") else {
             throw ComicFetchError.invalidURL
         }
         let initialURL: URL
@@ -1207,7 +1207,7 @@ public final class ComicRepository: ObservableObject {
         }
 
         var request = URLRequest(url: initialURL)
-        request.setValue("https://cn.webmota.com/comic/\(comicId)", forHTTPHeaderField: "Referer")
+        request.setValue("https://www.twmanga.com/comic/\(comicId)", forHTTPHeaderField: "Referer")
         request.setValue(ComicSourceAdapter.userAgent, forHTTPHeaderField: "User-Agent")
         let (data, response): (Data, URLResponse)
         do {
@@ -1217,14 +1217,14 @@ public final class ComicRepository: ObservableObject {
         }
         guard let httpResponse = response as? HTTPURLResponse else { throw ComicFetchError.invalidResponse }
 
-        // 404 回退机制：完整保留 Query 与 Path 切换至 cn.twbzmg.com
+        // 404 回退机制：完整保留 Query 与 Path 切换至 www.twbzmg.com
         if httpResponse.statusCode == 404,
            var fallbackComponents = URLComponents(url: initialURL, resolvingAgainstBaseURL: true) {
             fallbackComponents.scheme = "https"
-            fallbackComponents.host = "cn.twbzmg.com"
+            fallbackComponents.host = "www.twbzmg.com"
             if let fallbackURL = fallbackComponents.url {
                 var fallbackRequest = URLRequest(url: fallbackURL)
-                fallbackRequest.setValue("https://cn.twbzmg.com/", forHTTPHeaderField: "Referer")
+                fallbackRequest.setValue("https://www.twbzmg.com/", forHTTPHeaderField: "Referer")
                 fallbackRequest.setValue(ComicSourceAdapter.userAgent, forHTTPHeaderField: "User-Agent")
                 let (fallbackData, fallbackResponse) = try await session.data(for: fallbackRequest)
                 guard let fallbackHTTP = fallbackResponse as? HTTPURLResponse,
@@ -1241,12 +1241,12 @@ public final class ComicRepository: ObservableObject {
     }
 
     public func fetchChapters(comicId: String) async throws -> [ComicChapter] {
-        guard let url = URL(string: "https://cn.webmota.com/comic/\(comicId)") else {
+        guard let url = URL(string: "https://www.twmanga.com/comic/\(comicId)") else {
             throw ComicFetchError.invalidURL
         }
 
         var request = URLRequest(url: url)
-        request.setValue("https://cn.webmota.com", forHTTPHeaderField: "Referer")
+        request.setValue("https://www.twmanga.com", forHTTPHeaderField: "Referer")
         request.setValue(ComicSourceAdapter.userAgent, forHTTPHeaderField: "User-Agent")
         let data: Data
         let response: URLResponse

@@ -92,7 +92,7 @@ public enum VideoSourceCatalog {
         description: "视频分类列表 · 原站播放页解析",
         baseUrl: "https://h1014.sol148.com",
         categories: [
-            "本月最热", "收藏最多", "上月最热", "当前最热", "最近加精", "91原创",
+            "收藏最多", "上月最热", "本月最热", "当前最热", "最近加精", "91原创",
             "10分钟以上", "20分钟以上", "本月收藏", "本月讨论", "高清", "最新上传"
         ],
         isDirectConnect: true

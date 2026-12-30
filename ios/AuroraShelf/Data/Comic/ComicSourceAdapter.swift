@@ -26,7 +26,7 @@ enum ComicSourceAdapter {
         let encoded = query(id)
         switch source.id {
         case "baozi":
-            return URL(string: "https://cn.webmota.com/api/bzmhq/amp_comic_list?type=\(id)&region=all&state=all&filter=%2A&page=\(page)&limit=36&language=cn")
+            return URL(string: "https://www.twmanga.com/api/bzmhq/amp_comic_list?type=\(id)&region=all&state=all&filter=%2A&page=\(page)&limit=36&language=cn")
         case "jm":
             return URL(string: "https://www.cdnhjk.net/categories/filter?o=mr&c=\(encoded)&page=\(page)")
         case "komiic":
@@ -79,7 +79,7 @@ enum ComicSourceAdapter {
     static func searchURL(source: ComicSourceDefinition, query: String, page: Int) -> URL? {
         let q = queryValue(query)
         switch source.id {
-        case "baozi": return URL(string: "https://cn.webmota.com/search?q=\(q)")
+        case "baozi": return URL(string: "https://www.twmanga.com/search?q=\(q)")
         case "jm": return URL(string: "https://www.cdnhjk.net/search?search_query=\(q)&o=mr&page=\(max(page, 1))")
         case "komiic": return URL(string: "https://komiic.com/api/query")
         case "copy": return URL(string: "https://api.2024manga.com/api/v3/search/comic?limit=24&offset=\((page - 1) * 24)&q=\(q)&q_type=&platform=3")
@@ -368,10 +368,13 @@ enum ComicSourceAdapter {
             let body = ns.substring(with: match.range(at: 2))
             guard let rawHref = attribute("href", in: attributes),
                   let subPath = extractJComicSubPath(from: decodeHTML(rawHref), prefix: "/page/") else { continue }
-            let hasButton = body.lowercased().contains("<button")
+            let lowerAttrs = attributes.lowercased()
+            let lowerBody = body.lowercased()
+            let hasExplicit = lowerBody.contains("<button") || lowerAttrs.contains("chip")
             let label = stripHTML(body).trimmingCharacters(in: .whitespacesAndNewlines)
+            if hasExplicit && label.isEmpty { continue }
             let safePath = "/page/\(pathSegments(subPath))"
-            rawChapters.append((path: safePath, title: label.isEmpty ? "全一话" : label, hasButton: hasButton))
+            rawChapters.append((path: safePath, title: label.isEmpty ? "全一话" : label, hasButton: hasExplicit))
         }
         let filtered = rawChapters.contains(where: \.hasButton)
             ? rawChapters.filter(\.hasButton)
@@ -467,6 +470,8 @@ enum ComicSourceAdapter {
             pageHTML = firstElementContents(tag: "div", classToken: "mc-rpages", in: html)
                 ?? firstElementContents(tag: "div", classToken: "reading-content", in: html)
                 ?? ""
+        } else if sourceID == "jcomic" {
+            pageHTML = firstElementContents(tag: "div", classToken: "reader-pages", in: html) ?? html
         } else {
             pageHTML = html
         }

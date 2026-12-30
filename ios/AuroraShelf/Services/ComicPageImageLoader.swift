@@ -114,7 +114,7 @@ actor ComicPageImageLoader {
 
         let data: Data
         let host = imageURL.host?.lowercased() ?? ""
-        let cdnPoolKey: String? = (host.hasSuffix("bzcdn.net") || host.hasSuffix("baozicdn.com") || host.hasSuffix("baozimh.com"))
+        let cdnPoolKey: String? = (host.hasSuffix("bzcdn.net") || host.hasSuffix("baozicdn.com") || host.hasSuffix("baozimh.com") || host.hasSuffix("twmanga.com") || host.hasSuffix("twbzmg.com"))
             ? "baozi-cdn"
             : ((host.contains("jmapiproxy") || host.contains("jmapinode")) ? "jm-cdn" : nil)
 
@@ -131,7 +131,7 @@ actor ComicPageImageLoader {
                 targetURL = rerouted
                 targetHost = bestHost
                 if cdnPoolKey == "baozi-cdn" && bestHost.contains("baozimh") {
-                    targetReferer = "https://cn.twbzmg.com/"
+                    targetReferer = "https://www.twbzmg.com/"
                 }
             }
         }
@@ -159,7 +159,7 @@ actor ComicPageImageLoader {
                 for backupHost in rankedHosts {
                     fallbackComponents.host = backupHost
                     let backupReferer = (cdnPoolKey == "baozi-cdn")
-                        ? (backupHost.contains("baozimh") ? "https://cn.twbzmg.com/" : "https://cn.webmota.com/")
+                        ? (backupHost.contains("baozimh") ? "https://www.twbzmg.com/" : "https://www.twmanga.com/")
                         : imageReferer
                     let hopStart = Date()
                     if let fallbackURL = fallbackComponents.url,

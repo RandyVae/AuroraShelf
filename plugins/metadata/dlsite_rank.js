@@ -3,38 +3,50 @@
   const BASE = "https://www.dlsite.com";
   const DESKTOP_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
   function absUrl(raw) {
-    const s = String(raw || "").trim();
-    if (!s) return "";
+    const s = String(raw || "").replace(/\\\//g, "/").trim();
+    if (!s || s.startsWith("data:")) return "";
     if (s.startsWith("//")) return "https:" + s;
     if (s.startsWith("/")) return BASE + s;
     return s;
+  }
+  function extractCover(el) {
+    const rawHtml = String(el.innerHTML || "");
+    const thumbMatch = /thumb-candidates=['"][^'"]*?(\/\/img\.dlsite\.jp\/[^'"\s\]]+)/i.exec(rawHtml);
+    if (thumbMatch && thumbMatch[1]) return absUrl(thumbMatch[1]);
+    const sampleMatch = /data-samples=['"][^'"]*?(\/\/img\.dlsite\.jp\/[^'"\s]+)/i.exec(rawHtml.replace(/\\\//g, "/"));
+    if (sampleMatch && sampleMatch[1]) return absUrl(sampleMatch[1]);
+    const imgMatch = /(\/\/img\.dlsite\.jp\/[^'"\s<>]+\.(?:webp|jpg|jpeg|png))/i.exec(rawHtml.replace(/\\\//g, "/"));
+    if (imgMatch && imgMatch[1]) return absUrl(imgMatch[1]);
+    const img = el.querySelector("img");
+    if (img) {
+      const candidate = img.getAttribute("data-src") || img.getAttribute("src") || "";
+      return absUrl(candidate);
+    }
+    return "";
   }
   function parseRows(html) {
     const doc = Aurora.html.parse(html);
     const out = [];
     const seen = new Set();
-    const nodes = doc.querySelectorAll(".ranking_worklist li, .n_worklist_item, tr.search_result_list_box, li");
+    const nodes = doc.querySelectorAll("#ranking_table tr, .ranking_worklist tr, .n_worklist_item, tr.search_result_list_box");
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
-      const a = el.querySelector("a[href*='/product_id/']");
-      if (!a) continue;
-      const href = a.getAttribute("href") || "";
+      const titleEl = el.querySelector("dt.work_name a, .work_name a");
+      if (!titleEl) continue;
+      const href = titleEl.getAttribute("href") || "";
       const m = /(RJ\d+|VJ\d+|BJ\d+)/i.exec(href);
       if (!m) continue;
       const code = m[1].toUpperCase();
       if (seen.has(code)) continue;
-      const titleEl = el.querySelector(".work_name a, a[title], a[href*='/product_id/']");
-      const title = Aurora.html.text(titleEl) || (titleEl && titleEl.getAttribute("title")) || "";
-      if (!title) continue;
+      const title = String(Aurora.html.text(titleEl) || titleEl.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+      if (!title || title === "カートに追加") continue;
       seen.add(code);
-      const img = el.querySelector("img");
-      const rawCover = img ? (img.getAttribute("data-src") || img.getAttribute("src") || "") : "";
       out.push({
         id: code,
         workCode: code,
         title: title,
         author: Aurora.html.text(el.querySelector(".maker_name a")),
-        cover: absUrl(rawCover),
+        cover: extractCover(el),
         url: absUrl(href),
       });
     }
@@ -43,7 +55,7 @@
   Aurora.register({
     key: "metadata-dlsite",
     name: "DLsite 榜单",
-    version: "1.1.0",
+    version: "1.2.0",
     minAppVersion: "2.20.0",
     type: "voice",
     category: "asmr",

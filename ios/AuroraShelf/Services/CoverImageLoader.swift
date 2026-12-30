@@ -510,8 +510,10 @@ public actor CoverImageLoader {
             defaultReferer = "https://91dongman.net/"
         } else if host == "qnlycc.cn" || host.hasSuffix(".qnlycc.cn") || host == "aluxvl.cn" || host.hasSuffix(".aluxvl.cn") {
             defaultReferer = url.path.lowercased().contains("/md-204/") ? "https://91dongman.net/" : "https://huangguoai.com/"
-        } else if ["bzcdn.net", "webmota.com", "baozimh.com"].contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
-            defaultReferer = "https://cn.webmota.com/"
+        } else if ["bzcdn.net", "webmota.com", "baozimh.com", "twmanga.com", "twbzmg.com", "czmanga.com"].contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
+            defaultReferer = "https://www.twmanga.com/"
+        } else if host == "jcomic.net" || host.hasSuffix(".jcomic.net") {
+            defaultReferer = "https://jcomic.net/"
         } else if ["externulls.com", "beeg.com"].contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
             defaultReferer = "https://beeg.com/"
         } else if host == "eporner.com" || host.hasSuffix(".eporner.com") {

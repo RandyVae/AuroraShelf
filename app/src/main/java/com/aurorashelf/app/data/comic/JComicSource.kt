@@ -66,8 +66,13 @@ internal class JComicSource : ComicSource {
 
     internal fun parseListHtml(html: String): List<ComicSummary> {
         val document = Jsoup.parse(html, BASE_URL)
+        val cards = document.select("article.comic-card")
         val rows = document.select("div.row:has(a[href*=/eps/], a[href*=/page/])")
-        val candidates = if (rows.isNotEmpty()) rows else document.select("a[href*=/eps/], a[href*=/page/]")
+        val candidates = when {
+            cards.isNotEmpty() -> cards
+            rows.isNotEmpty() -> rows
+            else -> document.select("a[href*=/eps/], a[href*=/page/]")
+        }
         return candidates.mapNotNull { container ->
             val primaryAnchor = if (container.tagName() == "a") {
                 container
@@ -116,10 +121,13 @@ internal class JComicSource : ComicSource {
         val rawChapters = document.select("a[href*=/page/]").mapNotNull { anchor ->
             val subPath = extractPageSubPath(anchor.attr("href")) ?: return@mapNotNull null
             val button = anchor.selectFirst("button")
+            val isExplicit = button != null || anchor.hasClass("chip")
             val label = button?.text()?.trim()?.ifBlank { null }
                 ?: anchor.ownText().trim().ifBlank { null }
-                ?: "全一话"
-            RawChapter(id = subPath, title = label, hasButton = button != null)
+                ?: anchor.text().trim().ifBlank { null }
+                ?: (if (isExplicit) null else "全一话")
+            if (isExplicit && label.isNullOrBlank()) return@mapNotNull null
+            RawChapter(id = subPath, title = label ?: "全一话", hasButton = isExplicit)
         }
 
         val hasExplicitChapterButtons = rawChapters.any { it.hasButton }
@@ -150,7 +158,12 @@ internal class JComicSource : ComicSource {
     internal fun parseChapterPagesHtml(html: String, readerUrl: String): List<ComicPage> {
         val document = Jsoup.parse(html, BASE_URL)
         val primary = document.select("img.jcomic-img")
-        val imgs = if (primary.isNotEmpty()) primary else document.select("img.comic-thumb, div.comic-page img")
+        val nextReader = document.select("div.reader-pages img, div.reader-page img")
+        val imgs = when {
+            primary.isNotEmpty() -> primary
+            nextReader.isNotEmpty() -> nextReader
+            else -> document.select("img.comic-thumb, div.comic-page img, main img[src*=jcomic.net]")
+        }
         val seen = linkedSetOf<String>()
         return imgs.mapNotNull { img ->
             val src = extractBestImageUrl(img) ?: return@mapNotNull null

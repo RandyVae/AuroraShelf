@@ -19,14 +19,14 @@
   const def = {
     key: "iwara_tv",
     name: "Iwara",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "video",
     category: "anime",
     color: "#38BDF8",
     description: "MMD 与 3D 同人动画社区订阅",
     homepage: BASE,
-    domains: ["www.iwara.tv", "api.iwara.tv", "i.iwara.tv", "files.iwara.tv"],
+    domains: ["iwara.tv", "www.iwara.tv", "api.iwara.tv", "i.iwara.tv", "files.iwara.tv", "filesq.iwara.tv"],
     imageHeaders: { Referer: BASE + "/" },
     network: { mode: "auto", vpnHint: true },
     media: { mode: "native", origin: BASE },
@@ -69,10 +69,14 @@
       const out = rows.map(function (f) {
         const raw = (f.src && (f.src.view || f.src.download)) || "";
         const url = raw.startsWith("//") ? "https:" + raw : raw;
-        const q = f.name === "Source" ? 1080 : (parseInt(f.name || "540", 10) || 540);
+        const q = f.name === "Source" ? 1080 : (f.name === "preview" ? 240 : (parseInt(f.name || "540", 10) || 540));
         return { quality: q, label: String(f.name || q + "p"), url: url, format: "mp4", headers: { Referer: BASE + "/" }, preferred: f.name === "Source" };
       }).filter(function (x) { return /^https:\/\//.test(x.url); });
       if (!out.length) throw Aurora.error("PARSE", "Iwara 未返回可播放视频流");
+      out.sort(function (a, b) {
+        if (a.preferred !== b.preferred) return a.preferred ? -1 : 1;
+        return b.quality - a.quality;
+      });
       return out;
     },
     subscription: {

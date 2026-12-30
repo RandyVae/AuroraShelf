@@ -166,6 +166,48 @@ class NewComicSourcesTest {
     }
 
     @Test
+    fun jcomicParsesNextJsAppRouterDom() {
+        val source = JComicSource()
+        val listHtml = """
+            <article class="comic-card">
+              <a target="_blank" href="/eps/%E3%82%86%E3%81%BE%20Fanbox">
+                <img src="https://images.jcomic.net/abc/1/1.jpeg" alt="Sample"/>
+                <p class="comic-title">Sample Comic (12)</p>
+              </a>
+              <p>作者: <a href="/author/test">TestAuthor</a></p>
+              <p>分類: <a class="chip" href="/cat/%E5%85%A8%E5%BD%A9">全彩</a></p>
+            </article>
+        """.trimIndent()
+        val list = source.parseListHtml(listHtml)
+        assertEquals(1, list.size)
+        assertEquals("ゆま Fanbox", list[0].id)
+        assertEquals("Sample Comic (12)", list[0].title)
+        assertEquals("https://images.jcomic.net/abc/1/1.jpeg", list[0].coverUrl)
+
+        val detailHtml = """
+            <a href="/page/sample"><img src="https://images.jcomic.net/abc/1/1.jpeg"/></a>
+            <a class="chip" href="/page/sample/1">第1話</a>
+            <a class="chip" href="/page/sample/2">第2話</a>
+        """.trimIndent()
+        val details = source.parseDetailsHtml(detailHtml, list[0])
+        assertEquals(listOf("sample/1", "sample/2"), details.chapters.map { it.id })
+        assertEquals(listOf("第1話", "第2話"), details.chapters.map { it.title })
+
+        val pageHtml = """
+            <header><img src="https://jcomic.net/logo.png"/></header>
+            <div class="reader-pages">
+              <div class="reader-page"><img src="https://images.jcomic.net/abc/1/1.jpeg" alt="Page 1"/></div>
+              <div class="reader-page"><img src="https://images.jcomic.net/abc/1/2.png" alt="Page 2"/></div>
+            </div>
+        """.trimIndent()
+        val pages = source.parseChapterPagesHtml(pageHtml, "https://jcomic.net/page/sample/1")
+        assertEquals(
+            listOf("https://images.jcomic.net/abc/1/1.jpeg", "https://images.jcomic.net/abc/1/2.png"),
+            pages.map { it.imageUrl },
+        )
+    }
+
+    @Test
     fun manwaParsesBooklistSearchRankDetailsAndEncryptedReaderPages() {
         val source = ManwaComicSource()
         assertEquals("manwa", source.info.id)

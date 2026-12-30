@@ -26,8 +26,8 @@ data class VideoItem(
 enum class FeedCategory(val label: String, val path: String, val xvideosKioskId: String? = null) {
     RECENT("最近加精", "v.php?category=rf&viewtype=basic", "latest"),
     CURRENT_HOT("当前最热", "v.php?category=hot&viewtype=basic", "best"),
-    MONTHLY_HOT("本月最热", "v.php?category=mf&viewtype=basic", null),
-    FAVORITES("收藏最多", "v.php?category=tf&viewtype=basic", null),
+    MONTHLY_HOT("本月最热", "v.php?category=top&viewtype=basic", null),
+    FAVORITES("收藏最多", "v.php?category=mf&viewtype=basic", null),
     ALL("全部分类", "v.php?viewtype=basic", null),
 
     CHINESE("中文", "c/chinese", "chinese"),

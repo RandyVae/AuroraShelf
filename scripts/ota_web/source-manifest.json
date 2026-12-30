@@ -1,6 +1,6 @@
 {
-  "version": "2.22.4",
-  "updatedAt": "2026-12-26T15:10:00+08:00",
+  "version": "2.22.5",
+  "updatedAt": "2026-12-30T11:55:00+08:00",
   "mirrors": {
     "copy": [
       "https://api.mangacopy.com",
@@ -33,9 +33,9 @@
       "https://t906.abc2507.cc"
     ],
     "baozi": [
-      "https://cn.webmota.com",
-      "https://cn.twbzmg.com",
-      "https://www.baozimh.com"
+      "https://www.twmanga.com",
+      "https://www.twbzmg.com",
+      "https://cn.twbzmg.com"
     ],
     "baozi-cdn": [
       "https://s1.baozicdn.com",

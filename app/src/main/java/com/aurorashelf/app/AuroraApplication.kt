@@ -100,7 +100,7 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
         val referer = request.header("Referer").orEmpty()
         val rawHost = request.url.host.lowercase()
         val cdnPoolKey = when {
-            rawHost.endsWith("bzcdn.net") || rawHost.endsWith("baozicdn.com") || rawHost.contains("baozimh") -> "baozi-cdn"
+            rawHost.endsWith("bzcdn.net") || rawHost.endsWith("baozicdn.com") || rawHost.contains("baozimh") || rawHost.contains("twmanga") || rawHost.contains("twbzmg") -> "baozi-cdn"
             rawHost.contains("jmapiproxy") || rawHost.contains("jmapinode") -> "jm-cdn"
             else -> null
         }
@@ -114,8 +114,8 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
             if (!bestHost.isNullOrBlank() && bestHost != rawHost) {
                 val reroutedUrl = request.url.newBuilder().host(bestHost).build()
                 val reroutedReferer = when {
-                    bestHost.contains("baozimh") -> "https://cn.twbzmg.com/"
-                    cdnPoolKey == "baozi-cdn" -> referer.ifBlank { "https://cn.webmota.com/" }
+                    bestHost.contains("baozimh") -> "https://www.twbzmg.com/"
+                    cdnPoolKey == "baozi-cdn" -> referer.ifBlank { "https://www.twmanga.com/" }
                     else -> referer
                 }
                 activeRequest = request.newBuilder()
@@ -152,8 +152,8 @@ class AuroraApplication : Application(), SingletonImageLoader.Factory {
                 for (candidateHost in backupHosts) {
                     val fallbackUrl = request.url.newBuilder().host(candidateHost).build()
                     val fallbackReferer = when {
-                        candidateHost.contains("baozimh") -> "https://cn.twbzmg.com/"
-                        cdnPoolKey == "baozi-cdn" -> referer.ifBlank { "https://cn.webmota.com/" }
+                        candidateHost.contains("baozimh") -> "https://www.twbzmg.com/"
+                        cdnPoolKey == "baozi-cdn" -> referer.ifBlank { "https://www.twmanga.com/" }
                         else -> referer
                     }
                     val fallbackRequest = request.newBuilder()

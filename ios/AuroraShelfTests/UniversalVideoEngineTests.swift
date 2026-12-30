@@ -110,6 +110,15 @@ final class UniversalVideoEngineTests: XCTestCase {
         XCTAssertEqual(videos.map(\.playbackUrl), ["https://www.pornhub.com/view_video.php?viewkey=abc123"])
     }
 
+    func testHTMLSourceAdapterNormalizesXnxxThumbnumPlaceholder() throws {
+        let html = #"<div><a href="/video-1g9zrv26/61667745/THUMBNUM/sample_title" title="XNXX Sample"><img data-src="https://img-hw.xnxx-cdn.com/videos/THUMBNUM/sample.jpg"></a></div>"#
+        let videos = HTMLVideoSourceAdapter.parseHTMLFeed(html, source: VideoSourceCatalog.xnxx, category: "今日精选")
+
+        XCTAssertEqual(videos.count, 1)
+        XCTAssertEqual(videos[0].playbackUrl, "https://www.xnxx.com/video-1g9zrv26/61667745/0/sample_title")
+        XCTAssertEqual(videos[0].coverUrl, "https://img-hw.xnxx-cdn.com/videos/1/sample.jpg")
+    }
+
     func testHTMLSourceAdapterResolvesNativeHLSFromPlayerMetadata() throws {
         let html = #"html5player.setVideoHLS('https:\/\/cdn.example\/stream.m3u8?token=one\\u0026quality=high');"#
         let pageURL = try XCTUnwrap(URL(string: "https://kissjav.li/video/123/example/"))

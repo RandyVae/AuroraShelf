@@ -135,7 +135,7 @@ internal class BaoziComicSource : ComicSource {
     }
 
     private companion object {
-        const val BASE_URL = "https://cn.webmota.com"
-        const val FALLBACK_HOST = "cn.twbzmg.com"
+        const val BASE_URL = "https://www.twmanga.com"
+        const val FALLBACK_HOST = "www.twbzmg.com"
     }
 }

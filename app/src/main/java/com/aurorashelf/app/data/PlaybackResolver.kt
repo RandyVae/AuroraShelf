@@ -168,7 +168,7 @@ class PlaybackResolver {
         }
         val pageText = page.text()
         if (ContentSourceCatalog.is91(pageUrl) && (pageText.contains("游客可以观看") || pageText.contains("仅限登录用户观看"))) {
-            throw IOException("91视频站方限制游客仅可观看早于当前窗口的视频，请切换「本月最热」或「收藏最多」分类")
+            throw IOException("91视频站方限制游客仅可观看早于当前窗口的视频，请切换「收藏最多」或「上月最热」分类")
         }
 
         throw IOException("页面未提供可识别的视频地址，请重试或检查站点是否要求登录")

@@ -395,10 +395,17 @@ enum HTMLVideoSourceAdapter {
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first { !$0.isEmpty } ?? ""
 
-            if let existingIndex = items.firstIndex(where: { $0.playbackUrl == itemURL.absoluteString }) {
+            let normalizedPlaybackURL = source.id == "xnxx"
+                ? itemURL.absoluteString.replacingOccurrences(of: "/THUMBNUM/", with: "/0/", options: .caseInsensitive)
+                : itemURL.absoluteString
+            let normalizedCover = source.id == "xnxx"
+                ? cover.replacingOccurrences(of: "THUMBNUM", with: "1", options: .caseInsensitive)
+                : cover
+
+            if let existingIndex = items.firstIndex(where: { $0.playbackUrl == normalizedPlaybackURL }) {
                 let old = items[existingIndex]
                 let updatedTitle = (!title.isEmpty && title != "精选视频") ? title : old.title
-                let updatedCover = old.coverUrl.isEmpty ? cover : old.coverUrl
+                let updatedCover = old.coverUrl.isEmpty ? normalizedCover : old.coverUrl
                 if updatedTitle != old.title || updatedCover != old.coverUrl {
                     items[existingIndex] = VideoItem(
                         id: old.id,
@@ -418,14 +425,14 @@ enum HTMLVideoSourceAdapter {
                 continue
             }
 
-            guard (!title.isEmpty || !cover.isEmpty), seen.insert(itemURL.absoluteString).inserted else { continue }
+            guard (!title.isEmpty || !normalizedCover.isEmpty), seen.insert(normalizedPlaybackURL).inserted else { continue }
 
             items.append(VideoItem(
-                id: "\(source.id)-\(itemURL.absoluteString)",
+                id: "\(source.id)-\(normalizedPlaybackURL)",
                 title: title.isEmpty ? "精选视频" : title,
                 subtitle: "\(source.name) · \(category)",
-                coverUrl: cover,
-                playbackUrl: itemURL.absoluteString,
+                coverUrl: normalizedCover,
+                playbackUrl: normalizedPlaybackURL,
                 tags: [source.name, category],
                 category: category,
                 sourceName: source.name

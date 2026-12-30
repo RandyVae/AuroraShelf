@@ -13,6 +13,10 @@ class VideoRepositoryTest {
         val repository = VideoRepository()
         assertEquals(
             "https://example.com/v.php?category=mf&viewtype=basic&page=2",
+            repository.pageUrl("https://example.com", com.aurorashelf.app.model.FeedCategory.FAVORITES, 2),
+        )
+        assertEquals(
+            "https://example.com/v.php?category=top&viewtype=basic&page=2",
             repository.pageUrl("https://example.com", com.aurorashelf.app.model.FeedCategory.MONTHLY_HOT, 2),
         )
     }

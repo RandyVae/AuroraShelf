@@ -28,7 +28,7 @@
   const def = {
     key: "hanime1_me",
     name: "Hanime1",
-    version: "1.0.0",
+    version: "1.1.0",
     minAppVersion: "2.20.0",
     type: "video",
     category: "anime",
@@ -85,7 +85,7 @@
       const html = await this.http.text(url);
       const doc = Aurora.html.parse(html);
       const sources = doc.querySelectorAll("video#player source, video source").map(function (s) {
-        const src = s.getAttribute("src") || "";
+        const src = s.getAttribute("src") || s.getAttribute("data-src") || "";
         const size = parseInt(s.getAttribute("size") || "720", 10) || 720;
         return { quality: size, label: size + "p", url: src, format: src.includes(".m3u8") ? "hls" : "mp4", headers: { Referer: url }, preferred: false };
       }).filter(function (x) { return /^https:\/\//.test(x.url); });

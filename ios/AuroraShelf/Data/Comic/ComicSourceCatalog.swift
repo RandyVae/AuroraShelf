@@ -116,7 +116,7 @@ public enum ComicSourceCatalog {
         id: "baozi",
         name: "包子漫画",
         description: "简体中文 · 302 自动重定向追踪",
-        baseUrl: "https://cn.webmota.com",
+        baseUrl: "https://www.twmanga.com",
         categories: ["全部", "恋爱", "纯爱", "古风", "都市", "热血", "搞笑"]
     )
     
