@@ -1102,6 +1102,29 @@ Status: Enforced across global rules (`~/.gemini/config/plugins/agent-memory/rul
 Decision:
 Require a mandatory full-scale pre-release simulator verification gate before any new version release (`publish_ota.sh`, `publish_testflight.sh`, release tags, or GitHub Releases). Verification must cover all video sources (actual playback), all forum sources, all image/comic sources, and full game functionality, executed separately on both **iOS Simulator** (iPhone + iPad Release build) and **Android Emulator** (R8 Release APK). Releases are strictly blocked until all checks pass; casual or partial-check releases are prohibited.
 
+## Multi-source repair, plugin updates, weekly audit automation, and resilient OTA GitHub pull (v2.22.5 Build 292)
+
+Date: 2026-12-30
+
+Status: Implemented, verified on Android & iOS/iPadOS live audits and serial Release simulators, published across dual-active plugin hosts, GitHub Release, TestFlight Build 292, and Web OTA (`https://bananarey.us/app/`).
+
+Decision:
+1. **`baozi` (`包子漫画`)**: Migrate primary host from timed-out `https://cn.webmota.com` directly to `https://www.twmanga.com` (avoiding `cn.czmanga.com` redirect query-string stripping) and chapter 404 fallback host to `www.twbzmg.com`, keeping `cn.twbzmg.com`/`cn.webmota.com` as fallbacks.
+2. **`jcomic` (`JComic`)**: Adapt parser on both platforms to Next.js App Router DOM (`article.comic-card`, `a.chip[href*=/page/]`, `div.reader-pages > div.reader-page > img`) and inject `Referer: https://jcomic.net/` for `*.jcomic.net` image requests to resolve HTTP 403.
+3. **`xnxx` (iOS parity)**: Normalize `/THUMBNUM/` -> `/0/` playback URLs and clean `THUMBNUM` cover placeholders to match Android.
+4. **`91porn` (`91视频`)**: Fix swapped `mf`/`tf` category mappings and promote guest-playable all-time `收藏最多 (category=mf)` and `上月最热 (category=top&m=-1)` as default/secondary categories.
+5. **JS Plugins (`plugins-sources` @ `d11d08c`, `plugins-metadata` @ `d6b4779`)**:
+   - `hanime1_me` `v1.1.0`: read `<source src || data-src>` to restore 2160p/1080p/720p/480p MP4.
+   - `iwara_tv` `v1.1.0`: add `iwara.tv` and `filesq.iwara.tv` to `domains` and map `preview` quality to `240` so real streams rank first.
+   - `kungal_res` `v1.2.0`: migrate from dead `/api/galgame` (404) to SSR HTML `/galgame?page=<n>` and `/galgame/<id>`; add `image.kungal.iloveren.link` to `domains`.
+   - `dlsite_rank` `v1.2.0`: narrow ranking selectors to `#ranking_table tr, .ranking_worklist tr, .n_worklist_item, tr.search_result_list_box` to stop parsing `カートに追加` buttons (returns 100 real items).
+6. **Resilient Web OTA binary staging**: Because long-lived local `scp` transfers of `Netgrey.ipa` (138M) dropped twice and the remote host lacks `rsync`, stage signed Release binaries on the server directly from the GitHub Release URL using single-stream `curl -fSL -C -` (benchmarked `91.6 KB/s` single-stream vs `38.6 KB/s` 4-stream parallel) inside a detached script, executing the single-transaction atomic swap and cleanup ONLY after both SHA-256 digests match 100%.
+
+Evidence:
+- Commit `bea8223`, tag `v2.22.5`, GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.5` (`Netgrey.apk` `157,012,730` B SHA-256 `5ba887cc33ec28a694d99fdf0016d69c98f8fc1ea2ec127f3329ba640491e94e`, `Netgrey.ipa` `144,927,459` B SHA-256 `bc7709de70f9c89d40fa9aa0ae91c4c7037baa06b9ccab9508581db02a34396e`).
+- TestFlight Build `292`: `Upload succeeded.` (`** EXPORT SUCCEEDED **`).
+- Web OTA `https://bananarey.us/app/`: remote `sha256sum` exact match for both packages, zero `.tmp`/`.old`/`.bak` leftovers, `netgrey-ota.service` `active`, `/` `7.5G` free (`49%`), HTTPS `200` with dual `v2.22.5 (Build 292)` badges, `manifest.plist` `2.22.5`, `/api/backup/cloud` `401`.
+
 
 
 

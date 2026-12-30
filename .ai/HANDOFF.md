@@ -1,4 +1,26 @@
-## 最新交接：2026-12-26 — 外接键盘全局操控、全源断点续播与画中画自愈、Visual QA 闭环与全渠道上线 · v2.22.4 (Build 291)
+## 最新交接：2026-12-30 — 全源连通性修复（8 源双端+插件）、每周五定时巡检配置与全渠道上线 · v2.22.5 (Build 292)
+
+### 本次完成
+1. **双端原生来源修复（4 源）**：
+   - `baozi`：迁主域 `https://www.twmanga.com` 与章回退 `www.twbzmg.com`（规避 `cn.czmanga.com` 丢参跳转）。
+   - `jcomic`：适配 Next.js App Router DOM 并补 `Referer: https://jcomic.net/` 解决 403。
+   - `xnxx`（iOS 对齐 Android）：补 `/THUMBNUM/` -> `/0/` 播放链接归一化与封面清理。
+   - `91porn`：修正 `mf`/`tf` 映射并前置免登可播「收藏最多」「上月最热」。
+2. **JS 插件修复与双活同步（4 插件，`52/52` 校验通过）**：
+   - `hanime1_me` `v1.1.0`、`iwara_tv` `v1.1.0`、`kungal_res` `v1.2.0`、`dlsite_rank` `v1.2.0`。
+   - 推送 `plugins-sources`（`d11d08c`）、`plugins-metadata`（`d6b4779`）与 `bananarey.us/plugins/`，三端 SHA-256 100% 一致（`sources/index.json`: `3b64b083aca5`、`metadata/index.json`: `08631f45c64f`）。
+3. **验证与全渠道发布（commit `bea8223`，tag `v2.22.5`）**：
+   - iOS/iPadOS：`27/27` 非门禁视频 `AVPLAYER_AUDIT PASS`、`20/20` 非门禁漫画、`7` 原生 + `4` 非门禁论坛、`3/3` 直播、iPad 旋屏 `9/9`。
+   - Android：`338` 单测通过、`lintDebug`/`lintVitalRelease`/`16 KB` `zipalign`/V2+V3 签名、`19/19` 视频 `[PASS]`+`[GROW]`、`10/10` 免登漫画、`2/2` 直播、R8 Release 冷启 `2117ms`/`ZERO_CRASHES`。
+   - GitHub Release：`https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.5`（港式繁体说明，`Netgrey.apk` `157,012,730` B / `Netgrey.ipa` `144,927,459` B）。
+   - TestFlight：Build `292`（`Upload succeeded.`）。
+   - Web OTA：`https://bananarey.us/app/`（服务器单流断点续传 GitHub Release + 双向 SHA-256 精确匹配原子切换，`HTTP 200`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G`、零残留 `.tmp`）。
+   - 磁盘与模拟器：`cleanup_dev_disk.sh` 完成，0 台模拟器在线，本机根分区剩 `32 GiB`。
+4. **定时任务与诚实门禁**：
+   - 已创建每周五 `21:00`（`Asia/Hong_Kong`）自动巡检任务 **`Netgrey · 每週五全源實網巡檢與自動修復發版`**（默认未启用，待用户在 Automations Dashboard 开启）。
+   - 不绕过 CAPTCHA/Cloudflare Turnstile、登录墙或年龄确认门禁；`ikmmh` 维持下架。
+
+## 历史交接：2026-12-26 — 外接键盘全局操控、全源断点续播与画中画自愈、Visual QA 闭环与全渠道上线 · v2.22.4 (Build 291)
 
 ### 本次完成
 1. **外接键盘全局操控（iOS / iPadOS & Android 双端齐平）**：

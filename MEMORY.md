@@ -12,7 +12,7 @@
   3. 内屏双联展开态：460pt 剧院高度与 420pt 居中操作组、280pt 待播卡片与 3 列大图自适应流展，顶栏自动切为 `NetgreyMarkView`；
   4. 自动化测试：新增 `DeviceLayoutTests` 5 项测试，全量 101 项单元测试 100% 全部通过（0 failures, 5 skipped，耗时 4.277 秒）。
 
-# Netgrey · Android & iOS 2.22.4 · 跨 Agent 记忆
+# Netgrey · Android & iOS 2.22.5 · 跨 Agent 记忆
 
 > 本文件是所有 AI Agent（DSH / Codex / Claude / Hermes / Antigravity）进入本项目的统一入口。
 > 开工先读本文件，再按「权威来源」读细节；收工前更新「当前状态」。
@@ -23,28 +23,30 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `6cd8445`（2026-12-26），未提交 4 个文件
+- Git：`main` @ `bea8223`（2026-12-30），未提交 4 个文件
 - 权威记忆文件：
-  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-26（今天）
-  - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-26（今天）
-  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（36 天前）
-  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-26（今天）
-  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（62 天前）
-  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-26（今天）
+  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-30（今天）
+  - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-30（今天）
+  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（40 天前）
+  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-30（今天）
+  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（66 天前）
+  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-30（今天）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-26 18:29 by `sync.py`
+- 最后同步：2026-12-30 23:36 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-26 · Build 291 / v2.22.4 · 全通道发布已完成）：全面解决外接键盘无法操控与画中画/弱网/合盖休眠断线无法续播两大核心问题（双端 iOS/iPadOS + Android 齐平，涵盖全部 19+ 在线视频源与直播源）。iOS 通过 `ImmersiveNavigationController` UIKit 响应链 + 菜单栏快捷键 + `latestKeyEvent` 全路由分发实现全键盘操控（`Escape` 实测退出 5/5 全屏路由）；`HLSLoopbackRelayServer` 支持唤醒重建、`VideoPreloadManager` 收紧 TTL（`900s`/签名 `300s`/`penny` `90s`）、`PictureInPictureManager` + `VideoDetailPlaybackScreen` 前向缓冲 `25.0s` + 脱离 PiP 自愈与就地 `replaceCurrentItem` 重连；Android 新增 `PlayerKeyboardAndResilience.kt`、`ConnectivityManager` 监听、12s 卡顿看门狗与 `ResilientLoadErrorHandlingPolicy.retryDelayMsFor`。完成 Visual QA R1→R2 定点修复（加载条留白、iPad 消除重复搜索图标、Android `t66y` 桌面解析、设置页中文统一与 `v2.22.4 (Build 291)` 排版），31 张三端截图复审 **`VERDICT: PASS`**（0 Blocker）。测试全绿：iOS `102/102`（1 跳过）、在线审计 `32/32`（26 视频 `AVPLAYER_AUDIT PASS`、20 漫画、7 论坛、3 直播）、iPad 旋转 `7/7`；Android `337/337`（11 跳过）、`lintDebug`/`lintVitalRelease`/16 KB 对齐/v2+v3 签名、`FullSystemSourceProbeTest` `3/3`、`ForumSourcesTest` `10` 测 `0` 失败 `2` 跳过、`ZERO_CRASHES`。已全渠道上线：Web OTA `https://bananarey.us/app/`（`HTTP 200`、远端 `/` 剩 `7.5G`）、TestFlight Build `291`（`Upload succeeded.`）、Git `6cd8445` / tag `v2.22.4` / GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.4`（港式繁体说明，`Netgrey.apk` 157,011,691 B / `Netgrey.ipa` 144,925,230 B）。
+- 当前阶段（2026-12-30 · Build 292 / v2.22.5 · 全源修复＋每周五定时巡检配置＋全通道发布已完成）：完成双端原生来源与 AuroraCore JS 插件全源实网巡检，共修复 8 个失效或降级源（`baozi` 迁移主域至 `www.twmanga.com` 与章回退 `www.twbzmg.com`、`jcomic` 适配 Next.js App Router DOM 及 `*.jcomic.net` `Referer`、`xnxx` iOS `/THUMBNUM/` 归一化对齐 Android、`91porn` 修正 `mf`/`tf` 并前置免登可播「收藏最多」「上月最热」、`hanime1_me` `v1.1.0` 读 `<source data-src>` 恢复 4K/1080p MP4、`iwara_tv` `v1.1.0` 补域名白名单与 `preview` 降权、`kungal_res` `v1.2.0` 迁 SSR HTML 分页/详情、`dlsite_rank` `v1.2.0` 收紧排行选择器），并完成每周五 21:00（`Asia/Hong_Kong`）定时巡检自动化任务配置（默认未启用，待用户在 Automations Dashboard 一键开启）。双活插件已同步：`plugins-sources`（`d11d08c`）、`plugins-metadata`（`d6b4779`）与 `bananarey.us/plugins/` 三端 SHA-256 100% 一致（`52/52` 校验通过）。实测全绿：iOS `27/27` 非门禁视频 `AVPLAYER_AUDIT PASS`、`20/20` 非门禁漫画、`7` 原生 + `4` 非门禁论坛插件、`3/3` 直播、iPad 旋屏 `9/9`；Android `338` 单测通过、`lintDebug`/`lintVitalRelease`/16 KB 对齐/V2+V3 签名、`19/19` 视频 `[PASS]`+`[GROW]`、`10/10` 免登漫画、`2/2` 直播、冷启 `2117ms`/`ZERO_CRASHES`。已全渠道上线：Git `bea8223` / tag `v2.22.5` / GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.5`（港式繁体说明，`Netgrey.apk` 157,012,730 B / `Netgrey.ipa` 144,927,459 B）；TestFlight Build `292`（`Upload succeeded.`）；Web OTA `https://bananarey.us/app/`（服务器经 GitHub Release 单流断点续传 + 双向 SHA-256 校验原子切换，`HTTP 200`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G`、零残留 `.tmp`）；本地 `cleanup_dev_disk.sh` 完成，0 台模拟器在线，根分区剩 `32 GiB`。
 - 进行中：无。
-- 下一步：可选处理 Visual QA R2 备注的低优先级细节（补拍点入后的游戏大厅、清理 `t66y` 顶栏残余 `手機版/回帖/發布主題` 标签、优化漫画页深色顶边与状态栏对比度、iPhone 播放页动作条右缘留白及 `TelemetryManager.swift:491` 弃用警告）；PocketBase SMTP 待 Randy 提供真实凭据。
-- 阻塞：无（如实披露：无头模拟器无法 100% 复现实体妙控键盘与物理合盖休眠，已通过单测+响应链/恢复策略+模拟器 HID 按键覆盖；上游 CF/403/登录/18+ 门禁照旧诚实提示不绕过）。
-- 最近一次更新：2026-12-26 by Antigravity
+- 下一步：待 Randy 在 Automations Dashboard 启用 **`Netgrey · 每週五全源實網巡檢與自動修復發版`**；其余存量非阻塞项同前（游戏大厅补拍、`t66y` 顶栏残余标签、`TelemetryManager.swift:491` 弃用警告、PocketBase SMTP）。
+- 阻塞：无（上游 CAPTCHA/Cloudflare Turnstile、登录墙与年龄确认门禁如实保留不绕过：`jable`/`supjav_com`/`literotica_novel`/`picacg`/`reddit_media`/`myfans_creator`/`fanbox_creator`/`metadata-fanza`/`metadata-javbus`；`ikmmh` 维持下架）。
+- 最近一次更新：2026-12-30 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2026-12-30（Antigravity）：发布 `v2.22.5 (Build 292)`，修复 8 个实网失效/降级源并建立每周五定时巡检机制。(1) **原生双端**：`baozi` 主域由超时 `cn.webmota.com` 迁移至 `www.twmanga.com`（规避 `cn.czmanga.com` 重定向丢参数陷阱）、章节 404 回退至 `www.twbzmg.com`；`jcomic` 适配 Next.js App Router DOM 并注入 `Referer: https://jcomic.net/` 消除 403；`xnxx` iOS 补齐 `/THUMBNUM/` 归一化；`91porn` 修正 `mf`/`tf` 颠倒并将游客可播 `category=mf` / `category=top&m=-1` 前置；(2) **JS 插件双活同步**：`hanime1_me` `v1.1.0` 支持 `<source data-src>`，`iwara_tv` `v1.1.0` 补 `iwara.tv`/`filesq.iwara.tv` 并降权 `preview` 至 `240`，`kungal_res` `v1.2.0` 迁 SSR HTML `/galgame?page=<n>` 与 `/galgame/<id>`，`dlsite_rank` `v1.2.0` 收紧排行选择器；同步 `plugins-sources`（`d11d08c`）、`plugins-metadata`（`d6b4779`）与 `bananarey.us/plugins/`（三端 SHA-256 100% 一致）；(3) **OTA 大包可靠分发**：因本机长连接 `scp` 传 138M 连续断流且远端无 `rsync`，改由远端服务器经 GitHub Release 单流 `curl -C -` 断点续传（`~105 KB/s`，显著快于 4 路并发 `38.6 KB/s`）并在双包 SHA-256 精确匹配后执行单次事务原子切换与清理；(4) **定时巡检**：已创建每周五 21:00（`Asia/Hong_Kong`）自动巡检任务 `Netgrey · 每週五全源實網巡檢與自動修復發版`（默认未启用，待用户在 Automations Dashboard 开启）。
 
 - 2026-12-26（Antigravity）：发布 `v2.22.4 (Build 291)`，双端落地外接键盘全局操控与全源断点续播/画中画自愈。(1) **UIKit 响应链替代脆弱 SwiftUI focus**：iOS/iPadOS 通过 `ImmersiveNavigationController.keyCommands`（`wantsPriorityOverSystemBehavior`）与 `pressesBegan`/`pressesEnded` 实现全套播放/直播/漫画/论坛/游戏键盘控制（修复 `seekFwd5` 与 `rightArrowHoldTimer` 双触发、`WKContentView` 误拦 `Escape` 及 `.forumPost`/`.game` `Escape` 退出）；Android 新增 `PlayerKeyboardAndResilience.kt` 与 `MainActivity.dispatchKeyEvent`；(2) **全源断线恢复与 PiP 自愈**：`HLSLoopbackRelayServer` 容量 `128→256`、`NWPathMonitor` + 前台唤醒重建与 `didRebindPortNotification`，`VideoPreloadManager` 收紧一般 TTL `900s` / 签名 `300s` / `penny` `90s`，`PictureInPictureManager` + `VideoDetailPlaybackScreen` 前向缓冲 `25.0s`、分离 `pipItemNotificationTokens`、用 `shouldClearRecoveringFlag` 保护重试链并就地 `replaceCurrentItem` 保留 PiP 窗口；Android 补齐 `PlaybackRecoveryController`、12s 卡顿看门狗与 `ResilientLoadErrorHandlingPolicy.retryDelayMsFor`；(3) **Visual QA R1→R2 闭环**：修复加载条遮挡、iPad 三页重复搜索图标、Android `t66y` 桌面 HTML 解析与设置页版本行排版/图标/中文统一。31 张截图复审 `VERDICT: PASS`，同步发布 Web OTA、TestFlight Build `291`、Git `6cd8445` / tag `v2.22.4` 与 GitHub Release。
 

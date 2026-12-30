@@ -1,6 +1,24 @@
 # Project State
 
-## 最新工作状态（2026年12月26日 · 外接键盘全局操控＋全源断点续播与画中画自愈＋Visual QA 闭环＋全渠道上线 · v2.22.4 Build 291）
+## 最新工作状态（2026年12月30日 · 全源连通性修复（8 源双端+插件）＋每周五定时巡检配置＋全渠道上线 · v2.22.5 Build 292）
+
+- **版本号全链路同步至 `v2.22.5 (Build 292)`**：`./scripts/publish_ota.sh --check-versions` PASS（commit `bea8223`）。
+- **原生来源双端修复（4 源）**：
+  - **包子漫画（`baozi`）**：主域由超时 `cn.webmota.com` 迁移至实测可用 `https://www.twmanga.com`，章节 404 回退迁移至 `www.twbzmg.com`（保留旧域作后备），封面经 `s1.bzcdn.net` / `static-tw.baozimh.com` 正常解码。
+  - **JComic（`jcomic`）**：适配全新 Next.js App Router DOM（`article.comic-card`、`a.chip[href*=/page/]`、`div.reader-pages > div.reader-page > img`），为 `*.jcomic.net` 补齐 `Referer: https://jcomic.net/` 解决 HTTP 403。
+  - **XNXX（`xnxx`，iOS 对齐 Android）**：补齐 `/THUMBNUM/` -> `/0/` 播放直链归一化与 `THUMBNUM` 封面清理。
+  - **91视频（`91porn`）**：修正 `mf`/`tf` 分类映射颠倒，前置游客免登可播的「收藏最多（`category=mf`）」与「上月最热（`category=top&m=-1`）」。
+- **JS 插件修复与双活通道同步（4 插件，`52/52` 校验通过）**：
+  - `hanime1_me` `v1.1.0`（支持 `<source data-src>` 恢复 4K/1080p/720p/480p MP4）、`iwara_tv` `v1.1.0`（补 `iwara.tv`/`filesq.iwara.tv` 白名单与 `preview` 清晰度降权至 `240`）、`kungal_res` `v1.2.0`（迁移至 SSR HTML `/galgame?page=<n>` 与 `/galgame/<id>`）、`dlsite_rank` `v1.2.0`（收紧排行选择器消除误抓按钮，返回 100 项有效作品）。
+  - 双活同步：`plugins-sources`（`d11d08c`）、`plugins-metadata`（`d6b4779`）与 `bananarey.us/plugins/` 原子更新，三端 SHA-256 100% 一致（`sources/index.json`: `3b64b083aca5`、`metadata/index.json`: `08631f45c64f`）。
+- **验证与全通道发布**：
+  - **iOS / iPadOS**：`LiveVideoSourceAuditTests` `27/27` 非门禁视频 `AVPLAYER_AUDIT PASS`（含 `91porn` `600x336`、`xnxx` `853x480`、`spankbang` `1920x1080`、`hanime1_me` `3840x2160`、`iwara_tv` `640x360`）；`ComicRepositoryTests` `20/20` 非门禁漫画解码（10 原生 + 10 插件）；`ForumRepositoryTests` `7` 原生 + `4` 非门禁插件通过；`LiveSourceAdapterTests` `3/3` 通过；iPad `SwipeBackTests` 旋屏 `9/9` 通过；iPhone 与临时 iPad Release 截图核验通过（临时 iPad 已删除）。
+  - **Android**：`testDebugUnitTest` `338` 测 `0` 失败、`lintDebug`/`lintVitalRelease`/`16 KB` `zipalign`/V2+V3 签名通过；`FullSystemSourceProbeTest` `19/19` 视频 `[PASS]`+`[GROW]`、`10/10` 免登漫画（`baozi` 36/198/100 in 451ms、`jcomic` 30/8/8 in 428ms）、`2/2` 直播通过；R8 Release APK（`150M`）在 `netgrey_phone` 冷启动 `2117ms`、`ZERO_CRASHES`。
+  - **全渠道上线**：Git `bea8223` / tag `v2.22.5` / GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.5`（港式繁体说明，`Netgrey.apk` `157,012,730` B、`Netgrey.ipa` `144,927,459` B）；TestFlight Build `292`（`Upload succeeded.`）；Web OTA `https://bananarey.us/app/`（远端经 GitHub Release 单流 `curl -C -` 断点续传 + 双向 SHA-256 精确校验后原子切换，`HTTP 200`、双端徽章 `v2.22.5 (Build 292)`、`manifest.plist` `2.22.5`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G` / `49%`、零 `.tmp` 残留）。
+  - **清理与定时任务**：`cleanup_dev_disk.sh` 完成（0 台模拟器在线、本机根分区剩 `32 GiB`）；已创建每周五 `21:00`（`Asia/Hong_Kong`）定时巡检任务 **`Netgrey · 每週五全源實網巡檢與自動修復發版`**（默认未启用，待用户在 Automations Dashboard 开启）。
+  - **诚实门禁边界**：不绕过 CAPTCHA / Cloudflare Turnstile（`jable`/`supjav_com`/`literotica_novel`）、登录墙（`picacg`/`reddit_media`/`myfans_creator`/`fanbox_creator`）与年龄确认（`metadata-fanza`/`metadata-javbus`）；`ikmmh` 维持下架。
+
+## 历史工作状态（2026年12月26日 · 外接键盘全局操控＋全源断点续播与画中画自愈＋Visual QA 闭环＋全渠道上线 · v2.22.4 Build 291）
 
 - **版本号全链路同步至 `v2.22.4 (Build 291)`**：`./scripts/publish_ota.sh --check-versions` PASS（commit `6cd8445`）。
 - **外接键盘全局操控（iOS / iPadOS & Android 双端齐平）**：
