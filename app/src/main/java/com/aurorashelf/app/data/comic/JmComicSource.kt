@@ -170,10 +170,11 @@ internal class JmComicSource : ComicSource {
                     val timestamp = (System.currentTimeMillis() / 1_000L).toString()
                     headers(timestamp, BuildConfig.JM_TOKEN_SECRET_2)
                 },
-                timeoutMs = 7_000L,
+                timeoutMs = 6_000L,
+                hedgeDelayMs = 900L,
             )
-        } catch (err: Throwable) {
-            error("禁漫图片参数获取失败：${err.message.orEmpty()}")
+        } catch (_: Throwable) {
+            return DEFAULT_SCRAMBLE_ID
         }
         return SCRAMBLE_PATTERN.find(result.body)?.groupValues?.get(1)?.toInt()
             ?: DEFAULT_SCRAMBLE_ID
@@ -206,7 +207,13 @@ internal class JmComicSource : ComicSource {
             }
     }
 
-    private fun coverUrl(id: String) = "https://${IMAGE_DOMAINS.first()}/media/albums/${id}_3x4.jpg"
+    private fun coverUrl(id: String): String {
+        val cdnOrigin = SourceHealthRegistry.resolveOrigins("jm-cdn", IMAGE_DOMAINS.map { "https://$it" })
+            .firstOrNull()
+            ?.trimEnd('/')
+            ?: "https://${IMAGE_DOMAINS.first()}"
+        return "$cdnOrigin/media/albums/${id}_3x4.jpg"
+    }
 
     private fun jsonStrings(array: JSONArray?): List<String> = array?.let {
         List(it.length()) { index -> it.optString(index) }.filter(String::isNotBlank)
@@ -228,13 +235,13 @@ internal class JmComicSource : ComicSource {
         const val APP_VERSION = "2.1.2"
         const val DEFAULT_SCRAMBLE_ID = 220980
         val SCRAMBLE_PATTERN = Regex("var\\s+scramble_id\\s*=\\s*(\\d+)")
-        val API_DOMAINS = listOf("www.cdnhjk.net", "www.cdngwc.cc", "www.cdngwc.net", "www.cdngwc.club")
+        val API_DOMAINS = listOf("www.cdngwc.net", "www.cdngwc.club", "www.cdngwc.cc", "www.cdnbea.net", "www.cdnhjk.net")
         val IMAGE_DOMAINS = listOf(
-            "cdn-msp.jmapiproxy1.cc",
+            "cdn-msp.jmapinodeudzn.net",
             "cdn-msp.jmapiproxy2.cc",
             "cdn-msp2.jmapiproxy2.cc",
             "cdn-msp3.jmapiproxy2.cc",
-            "cdn-msp.jmapinodeudzn.net",
+            "cdn-msp.jmapiproxy1.cc",
         )
     }
 }

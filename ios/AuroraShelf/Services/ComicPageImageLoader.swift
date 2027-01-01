@@ -152,7 +152,7 @@ actor ComicPageImageLoader {
                var fallbackComponents = URLComponents(url: imageURL, resolvingAgainstBaseURL: true) {
                 let defaults = cdnPoolKey == "baozi-cdn"
                     ? ["s1.baozicdn.com", "s2.baozicdn.com", "static-tw.baozimh.com", "s1.bzcdn.net", "s2.bzcdn.net"]
-                    : ["cdn-msp.jmapiproxy2.cc", "cdn-msp2.jmapiproxy2.cc", "cdn-msp3.jmapiproxy2.cc", "cdn-msp.jmapinodeudzn.net", "cdn-msp.jmapiproxy1.cc"]
+                    : ["cdn-msp.jmapinodeudzn.net", "cdn-msp.jmapiproxy2.cc", "cdn-msp2.jmapiproxy2.cc", "cdn-msp3.jmapiproxy2.cc", "cdn-msp.jmapiproxy1.cc"]
                 let rankedHosts = SourceHealthRegistry.shared.rankCandidates(sourceKey: cdnPoolKey, candidates: defaults)
                     .filter { $0 != targetHost && $0 != host }
                 var fallbackData: Data?

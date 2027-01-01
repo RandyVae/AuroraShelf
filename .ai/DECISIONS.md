@@ -1,5 +1,15 @@
 # Existing Architectural Decisions
 
+## JMComic Mirror Prioritization, Continuous Hedge Scheduling & Graceful Scramble Fallback (v2.22.7 Build 294)
+
+Date: 2027-01-02
+
+Status: Implemented and shipped directly per user instruction skipping simulator verification (Android JVM unit tests + R8 Release APK + 16 KB/V2/V3 verification; iOS Release signed IPA).
+
+Decisions:
+1. **Remote Manifest Overrides Hardcoded Defaults (`SourceHealthRegistry`)**: Merge origin candidates in order `learned -> manifest -> defaults -> builtInMirrors` on both Android and iOS so hot-updated `source-manifest.json` can immediately demote degraded hardcoded primaries (`www.cdnhjk.net`).
+2. **Continuous Hedging & Non-Fatal Scramble ID Lookup**: Schedule the next `hedgeTimerFired` after every timer-triggered launch in `AuroraNetworkEngine.fetchHedged` so candidate #3+ are hedged when both #1 and #2 stall; route iOS `requestJMScrambleID` through `fetchHedged` (`900ms` hedge / `6s` timeout) and fall back to `220_980` (`DEFAULT_SCRAMBLE_ID`) on failure on both platforms instead of aborting chapter opening.
+
 ## Huangguo Short Drama Direct API, WAF 202 Detection & Loopback Relay Extension/Range Fix (v2.22.6 Build 293)
 
 Date: 2027-01-01

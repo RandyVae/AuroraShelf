@@ -28,7 +28,7 @@ enum ComicSourceAdapter {
         case "baozi":
             return URL(string: "https://www.twmanga.com/api/bzmhq/amp_comic_list?type=\(id)&region=all&state=all&filter=%2A&page=\(page)&limit=36&language=cn")
         case "jm":
-            return URL(string: "https://www.cdnhjk.net/categories/filter?o=mr&c=\(encoded)&page=\(page)")
+            return URL(string: "https://www.cdngwc.net/categories/filter?o=mr&c=\(encoded)&page=\(page)")
         case "komiic":
             return URL(string: "https://komiic.com/api/query")
         case "copy":
@@ -80,7 +80,7 @@ enum ComicSourceAdapter {
         let q = queryValue(query)
         switch source.id {
         case "baozi": return URL(string: "https://www.twmanga.com/search?q=\(q)")
-        case "jm": return URL(string: "https://www.cdnhjk.net/search?search_query=\(q)&o=mr&page=\(max(page, 1))")
+        case "jm": return URL(string: "https://www.cdngwc.net/search?search_query=\(q)&o=mr&page=\(max(page, 1))")
         case "komiic": return URL(string: "https://komiic.com/api/query")
         case "copy": return URL(string: "https://api.2024manga.com/api/v3/search/comic?limit=24&offset=\((page - 1) * 24)&q=\(q)&q_type=&platform=3")
         case "dongman91": return URL(string: "https://91dongman.net/search-result/?q=\(q)\(page > 1 ? "&page=\(page)" : "")")

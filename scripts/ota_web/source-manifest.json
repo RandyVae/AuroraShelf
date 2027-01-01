@@ -1,6 +1,6 @@
 {
-  "version": "2.22.6",
-  "updatedAt": "2027-01-01T22:30:00+08:00",
+  "version": "2.22.7",
+  "updatedAt": "2027-01-02T00:05:00+08:00",
   "mirrors": {
     "copy": [
       "https://api.mangacopy.com",
@@ -22,9 +22,10 @@
       "https://missav.ai"
     ],
     "jm": [
-      "https://www.cdngwc.cc",
       "https://www.cdngwc.net",
       "https://www.cdngwc.club",
+      "https://www.cdngwc.cc",
+      "https://www.cdnbea.net",
       "https://www.cdnhjk.net"
     ],
     "t906": [
@@ -45,10 +46,10 @@
       "https://s2.bzcdn.net"
     ],
     "jm-cdn": [
+      "https://cdn-msp.jmapinodeudzn.net",
       "https://cdn-msp.jmapiproxy2.cc",
       "https://cdn-msp2.jmapiproxy2.cc",
       "https://cdn-msp3.jmapiproxy2.cc",
-      "https://cdn-msp.jmapinodeudzn.net",
       "https://cdn-msp.jmapiproxy1.cc"
     ],
     "huavod": [

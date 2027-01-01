@@ -1,4 +1,14 @@
-## 最新交接：2027-01-01 — 黃果短劇緊急修復、iOS HLS 本地中繼根治、`x_creator v1.2.2` 與全渠道上線 · v2.22.6 (Build 293)
+## 最新交接：2027-01-02 — 禁漫天堂（JM）API/CDN/對沖競速緊急修復與直接發佈 · v2.22.7 (Build 294)
+
+### 本次完成
+1. **根因定位（實網探測確認）**：`www.cdnhjk.net` 首頁清單劣化至 `7.64s`、`album` 與 `chapter_view_template` 讀逾時；而 `www.cdngwc.net`（`0.52–0.74s`）、`.club`、`.cc`、`www.cdnbea.net`（`0.88s`）及全部 5 個 `jm-cdn` 節點均正常秒開。
+2. **雙端與清單修復**：
+   - Android & iOS `SourceHealthRegistry`：`manifestMirrors` 優先於寫死 `defaults`，將 `cdngwc.net/.club/.cc`/`cdnbea.net` 與 `cdn-msp.jmapinodeudzn.net` 置頂，並補 `cdnbea` 域名歸類。
+   - iOS：`requestJMScrambleID` 改走 `AuroraNetworkEngine.fetchHedged`（`900ms` 對沖、`6s` 逾時、失敗回退 `220980`），並修復 `fetchHedged` 後續輪次未續排對沖計時器。
+   - Android：`JmComicSource.requestScrambleId` 失敗改回退 `DEFAULT_SCRAMBLE_ID = 220980` 不中斷開章，`coverUrl` 改讀 `SourceHealthRegistry.resolveOrigins("jm-cdn")`。
+   - 依用戶要求「直接修復 不要模擬器驗證」，以雙端 Release 編譯與 Android JVM 單測確認後直接全渠道發佈 `v2.22.7 (Build 294)`。
+
+## 历史交接：2027-01-01 — 黃果短劇緊急修復、iOS HLS 本地中繼根治、`x_creator v1.2.2` 與全渠道上線 · v2.22.6 (Build 293)
 
 ### 本次完成
 1. **黃果短劇（`huangguoai.com`）雙端修復**：

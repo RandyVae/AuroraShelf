@@ -1,6 +1,15 @@
 # Project State
 
-## 最新工作状态（2027年1月1日 · 黃果短劇 API/封面/播放緊急修復＋iOS HLS 本地中繼根治＋`x_creator v1.2.2`＋全渠道上線 · v2.22.6 Build 293）
+## 最新工作狀態（2027年1月2日 · 禁漫天堂 API/CDN/對沖競速緊急修復 · v2.22.7 Build 294）
+
+- **版本號全鏈路同步至 `v2.22.7 (Build 294)`**：`./scripts/publish_ota.sh --check-versions` PASS（涵蓋 v2.22.6 黃果短劇與 iOS HLS 中繼修復）。
+- **禁漫天堂（JM）雙端緊急修復（依用戶指示跳過模擬器驗證直接發佈）**：
+  - 實網探測確認 `www.cdnhjk.net` 已劣化逾時（清單 7.64s、`album`/`chapter_view_template` 讀逾時），`www.cdngwc.net`（0.52–0.74s）、`www.cdngwc.club`（0.62–1.00s）、`www.cdngwc.cc`（0.86–1.02s）、`www.cdnbea.net`（0.88s）均健康秒開。
+  - **Android**：`JmComicSource.kt` 與 `SourceHealthRegistry.kt` 優先切換至 `cdngwc.net/.club/.cc` + `cdnbea.net`、`cdn-msp.jmapinodeudzn.net` 置首、`resolveOrigins` 將 `manifest` 置於 `defaults` 前方、`requestScrambleId` 超時降級至 `DEFAULT_SCRAMBLE_ID = 220980`（不再拋錯阻斷開章）、封面動態選用健康 `jm-cdn`。
+  - **iOS / iPadOS**：`SourceHealthRegistry.swift`、`ComicRepository.swift`、`ComicPageImageLoader.swift`、`CoverImageLoader.swift`、`ComicSourceCatalog.swift`、`ComicSourceAdapter.swift` 同步對齊健康域名與 `manifest` 優先序；`requestJMScrambleID` 由串行改為 `AuroraNetworkEngine.fetchHedged` 對沖競速並於失敗時回退 `220980`；修復 `AuroraNetworkEngine.fetchHedged` 第 2 輪以後未續排對沖計時器的缺陷。
+  - **遠端清單**：`scripts/ota_web/source-manifest.json` 升級至 `2.22.7` 並置頂健康 `jm`/`jm-cdn` 節點。
+
+## 历史工作状态（2027年1月1日 · 黃果短劇 API/封面/播放緊急修復＋iOS HLS 本地中繼根治＋`x_creator v1.2.2`＋全渠道上線 · v2.22.6 Build 293）
 
 - **版本號全鏈路同步至 `v2.22.6 (Build 293)`**：`./scripts/publish_ota.sh --check-versions` PASS。
 - **黃果短劇（`huangguoai.com`）全鏈路修復（Android + iPhone + iPad）**：

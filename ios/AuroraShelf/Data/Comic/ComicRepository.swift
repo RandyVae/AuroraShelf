@@ -340,7 +340,7 @@ public final class ComicRepository: ObservableObject {
                     author = ""
                 }
                 let tags = raw["tags"] as? [String] ?? []
-                let cdnOrigin = SourceHealthRegistry.shared.resolveOrigins(sourceKey: "jm-cdn").first ?? "https://cdn-msp.jmapiproxy2.cc"
+                let cdnOrigin = SourceHealthRegistry.shared.resolveOrigins(sourceKey: "jm-cdn").first ?? "https://cdn-msp.jmapinodeudzn.net"
                 let cover = "\(cdnOrigin)/media/albums/\(idString)_3x4.jpg"
                 return ComicItem(id: idString, sourceId: "jm", title: title, author: author, coverUrl: cover, tags: tags)
             }
@@ -459,7 +459,7 @@ public final class ComicRepository: ObservableObject {
                 author = ""
             }
             let tags = raw["tags"] as? [String] ?? []
-            let cdnOrigin = SourceHealthRegistry.shared.resolveOrigins(sourceKey: "jm-cdn").first ?? "https://cdn-msp.jmapiproxy2.cc"
+            let cdnOrigin = SourceHealthRegistry.shared.resolveOrigins(sourceKey: "jm-cdn").first ?? "https://cdn-msp.jmapinodeudzn.net"
             let cover = "\(cdnOrigin)/media/albums/\(idString)_3x4.jpg"
             return ComicItem(id: idString, sourceId: "jm", title: title, author: author, coverUrl: cover, tags: tags)
         }
@@ -584,7 +584,7 @@ public final class ComicRepository: ObservableObject {
         } else {
             author = comic.author
         }
-        let cdnOrigin = SourceHealthRegistry.shared.resolveOrigins(sourceKey: "jm-cdn").first ?? "https://cdn-msp.jmapiproxy2.cc"
+        let cdnOrigin = SourceHealthRegistry.shared.resolveOrigins(sourceKey: "jm-cdn").first ?? "https://cdn-msp.jmapinodeudzn.net"
         let updated = ComicItem(id: comic.id, sourceId: comic.sourceId, title: item["name"] as? String ?? comic.title, author: author.isEmpty ? comic.author : author, coverUrl: "\(cdnOrigin)/media/albums/\(comic.id)_3x4.jpg", category: comic.category, tags: item["tags"] as? [String] ?? comic.tags, chapters: chapters.isEmpty ? [ComicChapter(id: comic.id, title: "完整内容")] : chapters, latestChapterTitle: chapters.last?.title ?? "完整内容")
         return updated
     }
@@ -668,14 +668,14 @@ public final class ComicRepository: ObservableObject {
         }
         let files = item["images"] as? [String] ?? []
         let scrambleID = await requestJMScrambleID(photoID: photoID)
-        let defaultHosts = ["cdn-msp.jmapiproxy2.cc", "cdn-msp2.jmapiproxy2.cc", "cdn-msp3.jmapiproxy2.cc", "cdn-msp.jmapinodeudzn.net", "cdn-msp.jmapiproxy1.cc"]
+        let defaultHosts = ["cdn-msp.jmapinodeudzn.net", "cdn-msp.jmapiproxy2.cc", "cdn-msp2.jmapiproxy2.cc", "cdn-msp3.jmapiproxy2.cc", "cdn-msp.jmapiproxy1.cc"]
         let hosts = SourceHealthRegistry.shared.rankCandidates(sourceKey: "jm-cdn", candidates: defaultHosts)
         return files.enumerated().map { index, filename in
             let imageName = filename.split(separator: "?").first.map(String.init) ?? filename
             let isGif = imageName.lowercased().hasSuffix(".gif")
             let basename = (imageName as NSString).deletingPathExtension
             let segments = isGif ? 0 : ComicSourceAdapter.jmSegmentCount(scrambleID: scrambleID, photoID: photoID, imageName: basename)
-            let referer = "https://www.cdnhjk.net/"
+            let referer = "https://www.cdngwc.net/"
             return ComicPage(imageUrl: "https://\(hosts[index % hosts.count])/media/photos/\(photoID)/\(filename)", referer: referer, headers: ComicSourceAdapter.requestHeaders(sourceID: "jm", referer: referer), verticalSegments: segments)
         }
     }
@@ -735,20 +735,40 @@ public final class ComicRepository: ObservableObject {
     }
 
     private func requestJMScrambleID(photoID: String) async -> Int {
-        let timestamp = String(Int(Date().timeIntervalSince1970))
-        let token = ComicProtocolSecrets.md5Hex(timestamp + ComicProtocolSecrets.value("JM_TOKEN_SECRET_2"))
+        let baseDomains = ["www.cdngwc.net", "www.cdngwc.club", "www.cdngwc.cc", "www.cdnbea.net", "www.cdnhjk.net"]
+        let origins = SourceHealthRegistry.shared.resolveOrigins(sourceKey: "jm", defaults: baseDomains.map { "https://\($0)" })
         let path = "chapter_view_template?id=\(photoID)&mode=vertical&page=0&app_img_shunt=1&express=off"
-        let domains = ["www.cdnhjk.net", "www.cdngwc.cc", "www.cdngwc.net", "www.cdngwc.club"]
-        for domain in domains {
-            guard let url = URL(string: "https://\(domain)/\(path)") else { continue }
-            do {
-                let response = try await request(url, headers: ["token": token, "tokenparam": "\(timestamp),2.1.2", "Cookie": "AVS=1"])
-                if let scrambleID = ComicSourceAdapter.parseJMScrambleID(response.body) {
-                    return scrambleID
+        let candidateURLs = origins.compactMap { URL(string: "\($0)/\(path)") }
+        guard !candidateURLs.isEmpty else { return 220_980 }
+        do {
+            let response = try await AuroraNetworkEngine.shared.fetchHedged(
+                sourceKey: "jm",
+                candidateURLs: candidateURLs,
+                hedgeDelayMs: 900,
+                timeout: 6,
+                executor: { targetURL, _ in
+                    let timestamp = String(Int(Date().timeIntervalSince1970))
+                    let token = ComicProtocolSecrets.md5Hex(timestamp + ComicProtocolSecrets.value("JM_TOKEN_SECRET_2"))
+                    let headers = [
+                        "token": token,
+                        "tokenparam": "\(timestamp),2.1.2",
+                        "Cookie": "AVS=1",
+                        "X-Requested-With": "com.JMComic3.app"
+                    ]
+                    let resp = try await AuroraNetworkEngine.shared.fetch(url: targetURL, sourceKey: "jm", headers: headers, timeout: 6)
+                    guard let body = String(data: resp.data, encoding: .utf8),
+                          ComicSourceAdapter.parseJMScrambleID(body) != nil else {
+                        throw ComicFetchError.malformedResponse
+                    }
+                    return resp
                 }
-            } catch {
-                continue
+            )
+            if let body = String(data: response.data, encoding: .utf8),
+               let scrambleID = ComicSourceAdapter.parseJMScrambleID(body) {
+                return scrambleID
             }
+        } catch {
+            return 220_980
         }
         return 220_980
     }
@@ -951,7 +971,7 @@ public final class ComicRepository: ObservableObject {
     }
 
     private func jmRequest(path: String, secretKey: String) async throws -> [String: Any] {
-        let baseDomains = ["www.cdnhjk.net", "www.cdngwc.net", "www.cdngwc.club", "www.cdngwc.cc"]
+        let baseDomains = ["www.cdngwc.net", "www.cdngwc.club", "www.cdngwc.cc", "www.cdnbea.net", "www.cdnhjk.net"]
         var defaults = baseDomains.map { "https://\($0)" }
         if let preferred = preferredJMDomain {
             defaults = ["https://\(preferred)"] + defaults.filter { $0 != "https://\(preferred)" }

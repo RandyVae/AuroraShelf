@@ -256,6 +256,12 @@ public final class AuroraNetworkEngine: @unchecked Sendable {
                                 return .candidateFinished(idx, .failure(error))
                             }
                         }
+                        if nextToLaunch < ranked.count {
+                            group.addTask {
+                                try? await Task.sleep(nanoseconds: hedgeDelayMs * 1_000_000)
+                                return .hedgeTimerFired
+                            }
+                        }
                     }
                 }
             }

@@ -156,6 +156,7 @@ internal class SourceHealthRegistryStore(
         learnedMirrorsBySource[sourceKey]?.let { set ->
             synchronized(set) { set.forEach(merged::add) }
         }
+        manifestMirrorsBySource[sourceKey].orEmpty().mapNotNull(::normalizeOrigin).forEach(merged::add)
         defaults.mapNotNull(::normalizeOrigin).forEach(merged::add)
         BUILT_IN_MIRRORS[sourceKey].orEmpty().mapNotNull(::normalizeOrigin).forEach(merged::add)
         manifestMirrorsBySource[sourceKey].orEmpty().mapNotNull(::normalizeOrigin).forEach(merged::add)
@@ -360,11 +361,11 @@ internal class SourceHealthRegistryStore(
             "91porn" to listOf("https://h1014.sol148.com", "https://91porn.com"),
             "pornhub" to listOf("https://cn.pornhub.com", "https://jp.pornhub.com", "https://www.pornhub.com"),
             "missav" to listOf("https://missav.media", "https://missav123.com", "https://missav.ws", "https://missav.ai"),
-            "jm" to listOf("https://www.cdnhjk.net", "https://www.cdngwc.net", "https://www.cdngwc.club", "https://www.cdngwc.cc"),
+            "jm" to listOf("https://www.cdngwc.net", "https://www.cdngwc.club", "https://www.cdngwc.cc", "https://www.cdnbea.net", "https://www.cdnhjk.net"),
             "t906" to listOf("https://t924.sol140.com", "https://t925.sol140.com", "https://t906.abc2507.cc"),
             "baozi" to listOf("https://www.twmanga.com", "https://www.twbzmg.com", "https://cn.twbzmg.com", "https://cn.webmota.com"),
             "baozi-cdn" to listOf("https://s1.baozicdn.com", "https://s2.baozicdn.com", "https://static-tw.baozimh.com", "https://s1.bzcdn.net", "https://s2.bzcdn.net"),
-            "jm-cdn" to listOf("https://cdn-msp.jmapiproxy2.cc", "https://cdn-msp2.jmapiproxy2.cc", "https://cdn-msp3.jmapiproxy2.cc", "https://cdn-msp.jmapinodeudzn.net", "https://cdn-msp.jmapiproxy1.cc"),
+            "jm-cdn" to listOf("https://cdn-msp.jmapinodeudzn.net", "https://cdn-msp.jmapiproxy2.cc", "https://cdn-msp2.jmapiproxy2.cc", "https://cdn-msp3.jmapiproxy2.cc", "https://cdn-msp.jmapiproxy1.cc"),
         )
 
         internal fun normalizeOrigin(raw: String): String? {
@@ -462,7 +463,7 @@ internal object SourceHealthRegistry {
             host.endsWith("pornhub.com") -> "pornhub"
             host.contains("missav") -> "missav"
             host.contains("2024manga") || host.contains("mangacopy") -> "copy"
-            host.contains("cdnhjk") || host.contains("cdngwc") -> "jm"
+            host.contains("cdnhjk") || host.contains("cdngwc") || host.contains("cdnbea") -> "jm"
             host.contains("sol140.com") || host.contains("abc2507") -> "t906"
             host.contains("twmanga") || host.contains("czmanga") || host.contains("webmota") || host.contains("twbzmg") || host.contains("baozimh") -> "baozi"
             else -> null

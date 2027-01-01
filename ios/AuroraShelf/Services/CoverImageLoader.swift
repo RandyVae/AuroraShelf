@@ -551,7 +551,7 @@ public actor CoverImageLoader {
         } else if host == "t66y.com" || host.hasSuffix(".t66y.com") {
             defaultReferer = "https://t66y.com/"
         } else if host.contains("jmapiproxy") || host.contains("jmapinode") {
-            defaultReferer = "https://www.cdnhjk.net/"
+            defaultReferer = "https://www.cdngwc.net/"
         } else if host.contains("xvideos") {
             defaultReferer = "https://www.xvideos.com/"
         } else if host == "jcomic.net" || host.hasSuffix(".jcomic.net") {

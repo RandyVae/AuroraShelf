@@ -43,11 +43,11 @@ public final class SourceHealthRegistry: @unchecked Sendable {
         "91porn": ["https://h1014.sol148.com", "https://91porn.com"],
         "pornhub": ["https://cn.pornhub.com", "https://jp.pornhub.com", "https://www.pornhub.com"],
         "missav": ["https://missav.media", "https://missav123.com", "https://missav.ws", "https://missav.ai"],
-        "jm": ["https://www.cdnhjk.net", "https://www.cdngwc.net", "https://www.cdngwc.club", "https://www.cdngwc.cc"],
+        "jm": ["https://www.cdngwc.net", "https://www.cdngwc.club", "https://www.cdngwc.cc", "https://www.cdnbea.net", "https://www.cdnhjk.net"],
         "t906": ["https://t924.sol140.com", "https://t925.sol140.com", "https://t906.abc2507.cc"],
         "baozi": ["https://www.twmanga.com", "https://www.twbzmg.com", "https://cn.twbzmg.com", "https://cn.webmota.com"],
         "baozi-cdn": ["https://s1.baozicdn.com", "https://s2.baozicdn.com", "https://static-tw.baozimh.com", "https://s1.bzcdn.net", "https://s2.bzcdn.net"],
-        "jm-cdn": ["https://cdn-msp.jmapiproxy2.cc", "https://cdn-msp2.jmapiproxy2.cc", "https://cdn-msp3.jmapiproxy2.cc", "https://cdn-msp.jmapinodeudzn.net", "https://cdn-msp.jmapiproxy1.cc"],
+        "jm-cdn": ["https://cdn-msp.jmapinodeudzn.net", "https://cdn-msp.jmapiproxy2.cc", "https://cdn-msp2.jmapiproxy2.cc", "https://cdn-msp3.jmapiproxy2.cc", "https://cdn-msp.jmapiproxy1.cc"],
     ]
 
     public init(defaults: UserDefaults? = .standard, clock: @escaping @Sendable () -> Date = Date.init) {
@@ -131,7 +131,7 @@ public final class SourceHealthRegistry: @unchecked Sendable {
 
         var merged: [String] = []
         var seen = Set<String>()
-        for candidate in (learned + defaultOrigins + (Self.builtInMirrors[sourceKey] ?? []) + manifest) {
+        for candidate in (learned + manifest + defaultOrigins + (Self.builtInMirrors[sourceKey] ?? [])) {
             if let norm = Self.normalizeOrigin(candidate), seen.insert(norm).inserted {
                 merged.append(norm)
             }
@@ -336,7 +336,7 @@ public final class SourceHealthRegistry: @unchecked Sendable {
         if host.hasSuffix("pornhub.com") { return "pornhub" }
         if host.contains("missav") { return "missav" }
         if host.contains("2024manga") || host.contains("mangacopy") { return "copy" }
-        if host.contains("cdnhjk") || host.contains("cdngwc") { return "jm" }
+        if host.contains("cdnhjk") || host.contains("cdngwc") || host.contains("cdnbea") { return "jm" }
         if host.contains("sol140.com") || host.contains("abc2507") { return "t906" }
         if host.contains("twmanga") || host.contains("czmanga") || host.contains("webmota") || host.contains("twbzmg") || host.contains("baozimh") { return "baozi" }
         return nil
