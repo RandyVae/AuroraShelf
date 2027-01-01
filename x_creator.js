@@ -3,6 +3,10 @@
   const BASE = "https://x.com";
   const FX_API = "https://api.fxtwitter.com";
 
+  function safeSlice(s, n) {
+    return Array.from(String(s || "")).slice(0, n).join("");
+  }
+
   function normalizeHandle(raw) {
     return String(raw || "").trim()
       .replace(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\//i, "")
@@ -22,7 +26,7 @@
     const id = (screenName || fallbackHandle || "i") + "/" + String(t.id);
     return {
       id: id,
-      title: cleanText.slice(0, 120) || ("@" + (screenName || fallbackHandle) + " · " + t.id),
+      title: safeSlice(cleanText, 120) || ("@" + (screenName || fallbackHandle) + " · " + t.id),
       author: "@" + (screenName || fallbackHandle),
       subtitle: authorName,
       cover: cover,
@@ -68,7 +72,7 @@
   const def = {
     key: "x_creator",
     name: "X 创作者订阅",
-    version: "1.2.1",
+    version: "1.2.2",
     minAppVersion: "2.20.0",
     type: "article",
     category: "feed",
@@ -157,7 +161,7 @@
       const screenName = String((t.author && t.author.screen_name) || handle);
       const author = "@" + screenName;
       const fullText = textParts.join("\n\n");
-      const title = String(t.text || "").replace(/\s+/g, " ").trim().slice(0, 100) || (author + " · " + tweetId);
+      const title = safeSlice(String(t.text || "").replace(/\s+/g, " ").trim(), 100) || (author + " · " + tweetId);
       return {
         id: raw,
         title: title,
