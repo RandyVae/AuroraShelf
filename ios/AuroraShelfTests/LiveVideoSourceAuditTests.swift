@@ -496,4 +496,72 @@ final class LiveVideoSourceAuditTests: XCTestCase {
         }
         return (false, Int(Date().timeIntervalSince(start) * 1000), item.tracks.count, item.presentationSize, "timeout_after_\(Int(timeoutSeconds))s")
     }
+
+    @MainActor
+    func testHuangguoPlaysViaHLSLoopbackRelayInAVPlayer() async throws {
+        guard ProcessInfo.processInfo.environment["RUN_IOS_LIVE_SOURCE_AUDIT"] == "1" else {
+            throw XCTSkip("Set RUN_IOS_LIVE_SOURCE_AUDIT=1 to run live Huangguo relay playback test.")
+        }
+
+        let feed = try await VideoRepository.shared.fetchVideosForSource(VideoSourceCatalog.huangguo)
+        XCTAssertFalse(feed.isEmpty, "Huangguo feed returned empty list")
+        let first = feed[0]
+        let playback = try await VideoRepository.shared.resolvePlayback(video: first)
+        print("HUANGGUO_RELAY_TEST item=\(first.id) title=\(first.title) upstream=\(playback.url.host ?? "")")
+
+        guard let relayURL = await HLSLoopbackRelayServer.shared.relayURL(
+            for: playback.url,
+            referer: playback.referer,
+            headers: playback.headers,
+            isHLS: true
+        ) else {
+            XCTFail("Failed to allocate HLSLoopbackRelayServer URL for Huangguo")
+            return
+        }
+
+        let item = PlaybackRecoveryPolicy.buildPlayerItem(
+            url: relayURL,
+            referer: nil,
+            headers: [:],
+            forwardBufferSeconds: 25.0
+        )
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        player.play()
+        defer {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+        }
+
+        let deadline = Date().addingTimeInterval(15.0)
+        var reachedReady = false
+        var progressed = false
+        while Date() < deadline {
+            if item.status == .failed {
+                break
+            }
+            let dur = CMTimeGetSeconds(item.duration)
+            let cur = CMTimeGetSeconds(player.currentTime())
+            if item.status == .readyToPlay, dur.isFinite, dur > 5.0, item.presentationSize.width > 1 {
+                reachedReady = true
+                if cur.isFinite, cur > 0.3 {
+                    progressed = true
+                    break
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+
+        let dur = CMTimeGetSeconds(item.duration)
+        let cur = CMTimeGetSeconds(player.currentTime())
+        let errEvents = item.errorLog()?.events.map { "\($0.errorStatusCode): \($0.errorComment ?? $0.errorDomain)" } ?? []
+        let accessEvents = item.accessLog()?.events.map { "uri=\($0.uri ?? "") reqs=\($0.numberOfMediaRequests) bytes=\($0.numberOfBytesTransferred)" } ?? []
+        print("HUANGGUO_RELAY_RESULT status=\(item.status.rawValue) dur=\(dur) cur=\(cur) size=\(Int(item.presentationSize.width))x\(Int(item.presentationSize.height)) err=\(item.error?.localizedDescription ?? "none") errLog=\(errEvents) accessLog=\(accessEvents)")
+
+        XCTAssertEqual(item.status, .readyToPlay, "Huangguo relay item failed to reach readyToPlay: \(item.error?.localizedDescription ?? "unknown") errLog=\(errEvents)")
+        XCTAssertTrue(reachedReady, "Huangguo relay item did not report valid duration > 5s and presentationSize > 1")
+        XCTAssertGreaterThan(dur, 5.0, "Huangguo relay duration should exceed 5s")
+        XCTAssertGreaterThan(item.presentationSize.width, 1, "Huangguo relay presentationSize.width should be > 1")
+        XCTAssertTrue(progressed, "Huangguo relay playback currentTime did not advance past 0.3s (cur=\(cur))")
+    }
 }

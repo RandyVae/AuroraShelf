@@ -75,6 +75,7 @@ internal object AuroraHttpClient {
             .connectTimeout(7, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .writeTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(16, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
@@ -83,6 +84,7 @@ internal object AuroraHttpClient {
     internal val http1Client: OkHttpClient by lazy {
         standardClient.newBuilder()
             .protocols(listOf(Protocol.HTTP_1_1))
+            .callTimeout(16, TimeUnit.SECONDS)
             .build()
     }
 
@@ -97,6 +99,7 @@ internal object AuroraHttpClient {
         }
         standardClient.newBuilder()
             .protocols(listOf(Protocol.HTTP_1_1))
+            .callTimeout(16, TimeUnit.SECONDS)
             .sslSocketFactory(sslContext.socketFactory, trustAllManager)
             .hostnameVerifier(HostnameVerifier { _, _ -> true })
             .build()
@@ -106,10 +109,12 @@ internal object AuroraHttpClient {
         request: Request,
         timeoutMs: Long = 12_000L,
     ): Response {
+        val callTimeoutMs = (timeoutMs + 4_000L).coerceIn(8_000L, 22_000L)
         val clientForTimeout = if (timeoutMs != 12_000L) {
             standardClient.newBuilder()
                 .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .connectTimeout(timeoutMs.coerceAtMost(8_000L), TimeUnit.MILLISECONDS)
+                .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
                 .build()
         } else {
             standardClient
@@ -118,8 +123,16 @@ internal object AuroraHttpClient {
             clientForTimeout.newCall(request).execute()
         } catch (err: IOException) {
             when {
-                isSslError(err) -> permissiveTlsClient.newCall(request).execute()
-                isHttp2StreamError(err) || err.isTransientTransportFailure() -> http1Client.newCall(request).execute()
+                isSslError(err) -> permissiveTlsClient.newBuilder()
+                    .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
+                    .build()
+                    .newCall(request)
+                    .execute()
+                isHttp2StreamError(err) || err.isTransientTransportFailure() -> http1Client.newBuilder()
+                    .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
+                    .build()
+                    .newCall(request)
+                    .execute()
                 else -> throw err
             }
         }
@@ -161,6 +174,11 @@ internal object AuroraHttpClient {
             val charset = resolveHtmlOrHttpCharset(resp, rawBytes)
             val text = String(rawBytes, charset)
 
+            val isWafChallenge = status == 202 || !resp.header("x-amzn-waf-action").isNullOrBlank()
+            if (!acceptErrorStatus && isWafChallenge) {
+                SourceHealthRegistry.recordFailure(sourceKey, url, statusCode = status, isHardBlock = true)
+                throw HttpStatusException("AWS WAF challenge", if (status == 202) 403 else status, finalUrl)
+            }
             if (!acceptErrorStatus && status !in 200..299) {
                 val hardBlock = status in listOf(403, 502, 503, 504)
                 SourceHealthRegistry.recordFailure(sourceKey, url, statusCode = status, isHardBlock = hardBlock)
@@ -363,7 +381,7 @@ internal object AuroraHttpClient {
         return StandardCharsets.UTF_8
     }
 
-    private fun isHttp2StreamError(error: Throwable): Boolean =
+    internal fun isHttp2StreamError(error: Throwable): Boolean =
         generateSequence(error) { it.cause }.any { cause ->
             val name = cause.javaClass.simpleName
             val msg = cause.message.orEmpty()

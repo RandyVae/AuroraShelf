@@ -264,19 +264,19 @@ final class VideoPreloadManagerTests: XCTestCase {
             return String(data: data, encoding: .utf8)
         }
 
-        XCTAssertTrue(lines[1].contains("URI=\"http://127.0.0.1:45678/segment?"))
+        XCTAssertTrue(lines[1].contains("URI=\"http://127.0.0.1:45678/segment.key?"))
         let keyRangeStart = lines[1].range(of: "URI=\"")!.upperBound
         let keyRangeEnd = lines[1][keyRangeStart...].firstIndex(of: "\"")!
         XCTAssertEqual(
             decodeRelayTarget(String(lines[1][keyRangeStart..<keyRangeEnd])),
             "https://cdn11.okhuaren.com/204173/enc.key"
         )
-        XCTAssertTrue(lines[3].hasPrefix("http://127.0.0.1:45678/segment?"))
+        XCTAssertTrue(lines[3].hasPrefix("http://127.0.0.1:45678/segment.ts?"))
         XCTAssertEqual(
             decodeRelayTarget(lines[3]),
             "https://cdn11.okhuaren.com/204173/seg000.ts?token=abc"
         )
-        XCTAssertTrue(lines[5].hasPrefix("http://127.0.0.1:45678/playlist?"))
+        XCTAssertTrue(lines[5].hasPrefix("http://127.0.0.1:45678/playlist.m3u8?"))
         XCTAssertEqual(
             decodeRelayTarget(lines[5]),
             "https://cdn11.okhuaren.com/204173/720p/index.m3u8"
@@ -486,7 +486,7 @@ final class VideoPreloadManagerTests: XCTestCase {
             XCTFail("relayURL returned nil")
             return
         }
-        XCTAssertEqual(proxied.path, "/media")
+        XCTAssertEqual(proxied.path, "/media.mp4")
         var req = URLRequest(url: proxied)
         req.setValue("bytes=1-4", forHTTPHeaderField: "Range")
         let (data, resp) = try await URLSession.shared.data(for: req)
@@ -530,6 +530,40 @@ final class VideoPreloadManagerTests: XCTestCase {
                 now: Date(timeIntervalSince1970: 1_010)
             ),
             0
+        )
+    }
+
+    @MainActor
+    func testHuangguoAuthKeyUrlUsesShortSignedTTL() {
+        let signed = PlaybackSourceResult(
+            url: URL(string: "https://yd-lphu-hls.bustvg.cn/videos5/demo/demo.m3u8?auth_key=1798813695-0-0-abc&v=3")!,
+            headers: [:],
+            referer: "https://huangguoai.com/",
+            title: "黄果短剧"
+        )
+        XCTAssertTrue(VideoPreloadManager.isSignedEphemeralURL(signed.url))
+        XCTAssertEqual(VideoPreloadManager.shared.effectiveTTL(for: signed, requestedTTL: nil), 300)
+    }
+
+    func testNormalizedSegmentContentTypeFixesBinaryOctetStream() {
+        let tsURL = URL(string: "https://tp3.efzstic.cn/videos5/demo/seg0.ts?auth_key=abc")!
+        let keyURL = URL(string: "https://tp3.efzstic.cn/videos5/demo/crypt.key?auth_key=abc")!
+        let m4sURL = URL(string: "https://cdn.example.com/stream/init.m4s")!
+        XCTAssertEqual(
+            HLSLoopbackRelayServer.normalizedSegmentContentType(upstream: "binary/octet-stream", url: tsURL),
+            "video/mp2t"
+        )
+        XCTAssertEqual(
+            HLSLoopbackRelayServer.normalizedSegmentContentType(upstream: "binary/octet-stream", url: keyURL),
+            "application/octet-stream"
+        )
+        XCTAssertEqual(
+            HLSLoopbackRelayServer.normalizedSegmentContentType(upstream: "application/octet-stream", url: m4sURL),
+            "video/mp4"
+        )
+        XCTAssertEqual(
+            HLSLoopbackRelayServer.normalizedSegmentContentType(upstream: "video/mp2t", url: tsURL),
+            "video/mp2t"
         )
     }
 }

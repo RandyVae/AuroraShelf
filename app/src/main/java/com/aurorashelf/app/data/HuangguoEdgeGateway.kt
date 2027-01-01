@@ -1,24 +1,34 @@
 package com.aurorashelf.app.data
 
 import android.util.Log
+import com.aurorashelf.app.data.resilience.AuroraHttpClient
 import com.aurorashelf.app.model.FeedCategory
 import com.aurorashelf.app.model.VideoDetailMetadata
 import com.aurorashelf.app.model.VideoItem
+import java.io.IOException
+import java.net.URI
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
-import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
+
+data class HuangguoPlaybackStream(
+    val url: String,
+    val extraHeaders: Map<String, String> = emptyMap(),
+)
 
 /**
- * 黄果短剧 Edge 统一信封网关客户端。
+ * 黄果短剧直连 REST API 网关客户端（已跳过停用的 /api/edge/request）。
  *
- * 站点将所有业务接口收敛于 `POST /api/edge/request`，
- * 通过 JSON 信封直接交互，避免下载臃肿的 HTML 网页，响应耗时通常在 300~450ms 内完成，
- * 大幅削减传输体积（从 215 KB HTML 降至 12 KB 纯净 JSON）。
+ * 复用全局 [AuroraHttpClient] 连接池与 [ResilientDns]（IPv4 优先 + Fake-IP 透传 + DoH），
+ * 并强制施加 12s 硬性 `callTimeout` 与 AWS WAF `202` / `x-amzn-waf-action` 拦截，
+ * 避免双栈 IPv6 黑洞或挑战响应导致页面长时间卡在加载中。
  */
 object HuangguoEdgeGateway {
     private const val TAG = "HuangguoEdgeGateway"
@@ -127,10 +137,45 @@ object HuangguoEdgeGateway {
         }
     }
 
-    internal var client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
+    private val defaultClient: OkHttpClient by lazy {
+        AuroraHttpClient.standardClient.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
+
+    internal var client: OkHttpClient = defaultClient
+
+    private fun isWafChallenge(response: Response): Boolean =
+        response.code == 202 || !response.header("x-amzn-waf-action").isNullOrBlank()
+
+    private fun executeCall(request: Request): Response {
+        val activeClient = client
+        return try {
+            activeClient.newCall(request).execute()
+        } catch (err: IOException) {
+            if (activeClient !== defaultClient) throw err
+            when {
+                err is SSLException || err.cause is SSLException -> AuroraHttpClient.permissiveTlsClient.newBuilder()
+                    .connectTimeout(6, TimeUnit.SECONDS)
+                    .readTimeout(8, TimeUnit.SECONDS)
+                    .callTimeout(12, TimeUnit.SECONDS)
+                    .build()
+                    .newCall(request)
+                    .execute()
+                AuroraHttpClient.isHttp2StreamError(err) || err.isTransientTransportFailure() -> AuroraHttpClient.http1Client.newBuilder()
+                    .connectTimeout(6, TimeUnit.SECONDS)
+                    .readTimeout(8, TimeUnit.SECONDS)
+                    .callTimeout(12, TimeUnit.SECONDS)
+                    .build()
+                    .newCall(request)
+                    .execute()
+                else -> throw err
+            }
+        }
+    }
 
     /**
      * 执行黄果短剧直连 REST API 请求并返回响应 body 字符串（跳过已停用的 /api/edge/request）。
@@ -161,9 +206,9 @@ object HuangguoEdgeGateway {
         val request = builder.build()
 
         return runCatching {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "direct request failed status=${response.code} path=$normalizedPath")
+            executeCall(request).use { response ->
+                if (!response.isSuccessful || isWafChallenge(response)) {
+                    Log.w(TAG, "direct request blocked/failed status=${response.code} waf=${response.header("x-amzn-waf-action")} path=$normalizedPath")
                     null
                 } else {
                     val responseBody = response.body?.string()?.takeIf { it.isNotBlank() } ?: return@use null
@@ -241,13 +286,13 @@ object HuangguoEdgeGateway {
     }
 
     /**
-     * 获取指定分集的真实 M3U8 播放直链。
+     * 获取指定分集的真实 M3U8 播放直链及 CDN 鉴权请求头（x-cdn-auth / x-cdn-app）。
      */
-    fun fetchEpisodePlayUrl(
+    fun fetchEpisodePlayback(
         origin: String = DEFAULT_ORIGIN,
         dramaId: String,
         episodeNum: Int,
-    ): String? {
+    ): HuangguoPlaybackStream? {
         val normalizedOrigin = origin.trimEnd('/')
         val ep = episodeNum.coerceAtLeast(1)
         // 1. 核心优先：直接请求 POST /api/videos/{id}/episodes/{ep}/playback（150ms 极速直签直出）
@@ -261,26 +306,41 @@ object HuangguoEdgeGateway {
                 .header("Origin", normalizedOrigin)
                 .header("User-Agent", USER_AGENT)
                 .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
+            executeCall(req).use { resp ->
+                if (resp.isSuccessful && !isWafChallenge(resp)) {
                     val body = resp.body?.string()
                     if (!body.isNullOrBlank()) {
                         val root = JSONObject(body)
                         val data = root.optJSONObject("data")
                         val streams = data?.optJSONObject("streams")
-                        streams?.optString("main")?.takeIf { it.isNotBlank() }
+                        val streamUrl = streams?.optString("main")?.takeIf { it.isNotBlank() }
                             ?: streams?.optString("hevc")?.takeIf { it.isNotBlank() }
                             ?: streams?.optString("preview")?.takeIf { it.isNotBlank() }
+                        if (!streamUrl.isNullOrBlank()) {
+                            val headers = LinkedHashMap<String, String>()
+                            data?.optJSONObject("cdn")?.let { cdn ->
+                                val authKey = cdn.optString("authKey").trim()
+                                val authValue = cdn.optString("authValue").trim()
+                                if (authKey.isNotEmpty() && authValue.isNotEmpty()) {
+                                    headers[authKey] = authValue
+                                }
+                                val app = cdn.optString("app").trim()
+                                if (app.isNotEmpty()) {
+                                    headers["x-cdn-app"] = app
+                                }
+                            }
+                            HuangguoPlaybackStream(url = streamUrl, extraHeaders = headers)
+                        } else null
                     } else null
                 } else null
             }
         }.getOrNull()
 
-        if (!directStream.isNullOrBlank()) {
+        if (directStream != null) {
             return directStream
         }
 
-        // 2. 备用降级：Edge 网关
+        // 2. 备用降级：直连 /play 接口
         val jsonStr = executeEdgeRequest(
             origin = normalizedOrigin,
             method = "GET",
@@ -294,11 +354,20 @@ object HuangguoEdgeGateway {
             if (url.isNullOrBlank()) {
                 url = data.optString("video_url_hevc").takeIf { it.isNotBlank() }
             }
-            url
+            url?.let { HuangguoPlaybackStream(url = it) }
         }.onFailure {
             Log.w(TAG, "failed parsing play url dramaId=$dramaId ep=$episodeNum", it)
         }.getOrNull()
     }
+
+    /**
+     * 获取指定分集的真实 M3U8 播放直链（向下兼容封装）。
+     */
+    fun fetchEpisodePlayUrl(
+        origin: String = DEFAULT_ORIGIN,
+        dramaId: String,
+        episodeNum: Int,
+    ): String? = fetchEpisodePlayback(origin, dramaId, episodeNum)?.url
 
     /**
      * 获取黄果短剧分类流或推荐流。

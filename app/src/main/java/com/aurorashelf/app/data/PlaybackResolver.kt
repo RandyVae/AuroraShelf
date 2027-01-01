@@ -353,12 +353,16 @@ class PlaybackResolver {
             ?: 1
 
         if (dramaId != null) {
-            // Delegate to HuangguoEdgeGateway (pooled OkHttp POST /playback -> Edge envelope fallback, zero double POST)
-            val edgePlayUrl = HuangguoEdgeGateway.fetchEpisodePlayUrl(origin, dramaId, episodeNum)
-            if (!edgePlayUrl.isNullOrBlank()) {
-                val cleanUrl = cleanHlsUrl(edgePlayUrl)
-                val source = PlaybackSource(url = cleanUrl, referer = "$origin/")
-                Log.i(TAG, "resolve huangguo edge host=${runCatching { URI(source.url).host }.getOrNull()} type=${mediaType(source.url)}")
+            // Delegate to HuangguoEdgeGateway (pooled OkHttp POST /playback -> /play fallback, preserving CDN auth headers)
+            val edgePlayback = HuangguoEdgeGateway.fetchEpisodePlayback(origin, dramaId, episodeNum)
+            if (edgePlayback != null && edgePlayback.url.isNotBlank()) {
+                val cleanUrl = cleanHlsUrl(edgePlayback.url)
+                val source = PlaybackSource(
+                    url = cleanUrl,
+                    referer = "$origin/",
+                    extraHeaders = edgePlayback.extraHeaders,
+                )
+                Log.i(TAG, "resolve huangguo edge host=${runCatching { URI(source.url).host }.getOrNull()} type=${mediaType(source.url)} headers=${source.extraHeaders.keys}")
                 return source.rememberFor(pageUrl, startedAtMs)
             }
         }

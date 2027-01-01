@@ -9,6 +9,8 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.junit.Assert.*
@@ -649,5 +651,59 @@ class PlaybackResolverTest {
         """.trimIndent()
         val byteRangeRes = StreamPreloadCache.parseInitialHlsResources(byteRangeMedia, "https://cdn.example.com/v/index.m3u8")
         assertTrue(byteRangeRes.segmentUrls.isEmpty())
+    }
+
+    @Test fun huangguoPlaybackPreservesCdnAuthHeadersAndRejectsWaf202() {
+        val originalClient = HuangguoEdgeGateway.client
+        try {
+            val okJson = """
+                {
+                  "data": {
+                    "cdn": {
+                      "authKey": "x-cdn-auth",
+                      "authValue": "abc123token",
+                      "app": "150"
+                    },
+                    "streams": {
+                      "main": "https://yd-lphu-hls.bustvg.cn/videos5/demo/demo.m3u8?auth_key=123-0-0-xyz"
+                    }
+                  }
+                }
+            """.trimIndent()
+            HuangguoEdgeGateway.client = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    okhttp3.Response.Builder()
+                        .request(chain.request())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(okJson.toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+                .build()
+            val ok = HuangguoEdgeGateway.fetchEpisodePlayback("https://huangguoai.com", "22158", 1)
+            assertNotNull(ok)
+            assertEquals("https://yd-lphu-hls.bustvg.cn/videos5/demo/demo.m3u8?auth_key=123-0-0-xyz", ok!!.url)
+            assertEquals("abc123token", ok.extraHeaders["x-cdn-auth"])
+            assertEquals("150", ok.extraHeaders["x-cdn-app"])
+
+            // HTTP 202 AWS WAF challenge must be rejected instead of treated as 2xx success
+            HuangguoEdgeGateway.client = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    okhttp3.Response.Builder()
+                        .request(chain.request())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(202)
+                        .message("Accepted")
+                        .header("x-amzn-waf-action", "challenge")
+                        .body("".toResponseBody("text/html".toMediaType()))
+                        .build()
+                }
+                .build()
+            assertNull(HuangguoEdgeGateway.fetchEpisodePlayback("https://huangguoai.com", "22158", 1))
+            assertNull(HuangguoEdgeGateway.executeEdgeRequest("https://huangguoai.com", "GET", "/api/videos?page=1"))
+        } finally {
+            HuangguoEdgeGateway.client = originalClient
+        }
     }
 }

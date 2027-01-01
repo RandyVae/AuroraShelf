@@ -29,7 +29,7 @@ struct SourceProbe {
 let probes: [SourceProbe] = [
     // 视频源
     SourceProbe(type: "视频", name: "华视影院", id: "huavod", url: "https://huavod.com/"),
-    SourceProbe(type: "视频", name: "黄果短剧", id: "huangguo", url: "https://huangguoai.com/api/edge/request", method: "POST", body: "{\"method\":\"GET\",\"path\":\"/api/videos?page=1&size=20\",\"body\":\"\",\"content_type\":\"\"}".data(using: .utf8), headers: ["Content-Type": "application/json", "Origin": "https://huangguoai.com", "Referer": "https://huangguoai.com/"]),
+    SourceProbe(type: "视频", name: "黄果短剧", id: "huangguo", url: "https://huangguoai.com/api/videos?page=1&size=20&sort=new", headers: ["Accept": "application/json", "Origin": "https://huangguoai.com", "Referer": "https://huangguoai.com/"]),
     SourceProbe(type: "视频", name: "91视频", id: "91porn", url: "https://h1014.sol148.com/index.php", headers: ["Referer": "https://h1014.sol148.com/"]),
     SourceProbe(type: "视频", name: "91动漫", id: "91dongman", url: "https://91dongman.net/"),
     SourceProbe(type: "视频", name: "Beeg", id: "beeg", url: "https://beeg.com/api/v6/index/main/0/pc"),

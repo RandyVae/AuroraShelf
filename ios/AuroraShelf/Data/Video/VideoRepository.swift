@@ -999,38 +999,42 @@ public final class VideoRepository: ObservableObject {
         path: String,
         body: String = "",
         contentType: String = ""
-    ) async throws -> (Data, HTTPURLResponse) {
+    ) async throws -> Data {
         let cleanOrigin = origin.hasSuffix("/") ? String(origin.dropLast()) : origin
         let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
         guard let url = URL(string: "\(cleanOrigin)\(normalizedPath)") else {
             throw NSError(domain: "VideoRepository", code: 400, userInfo: [NSLocalizedDescriptionKey: "无效黄果请求地址"])
         }
-        var request = URLRequest(url: url)
         let upperMethod = method.uppercased()
-        request.httpMethod = upperMethod
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("\(cleanOrigin)/", forHTTPHeaderField: "Referer")
-        request.setValue(cleanOrigin, forHTTPHeaderField: "Origin")
-        request.setValue(Self.USER_AGENT, forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 8
-
+        var headers: [String: String] = [
+            "Accept": "application/json",
+            "Referer": "\(cleanOrigin)/",
+            "Origin": cleanOrigin,
+            "User-Agent": Self.USER_AGENT
+        ]
+        var bodyData: Data? = nil
         if upperMethod != "GET" && !body.isEmpty {
-            request.httpBody = body.data(using: .utf8)
-            request.setValue(contentType.isEmpty ? "application/json" : contentType, forHTTPHeaderField: "Content-Type")
+            bodyData = body.data(using: .utf8)
+            headers["Content-Type"] = contentType.isEmpty ? "application/json" : contentType
         }
 
-        let (data, response) = try await session.data(for: request)
-        guard let httpResp = response as? HTTPURLResponse, (200...299).contains(httpResp.statusCode) else {
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 500
-            throw NSError(domain: "VideoRepository", code: code, userInfo: [NSLocalizedDescriptionKey: "黄果直连请求失败 HTTP \(code)"])
-        }
+        let response = try await AuroraNetworkEngine.shared.fetch(
+            url: url,
+            sourceKey: "huangguo",
+            method: upperMethod,
+            body: bodyData,
+            headers: headers,
+            timeout: 8,
+            learnRedirectMirror: false
+        )
+        let data = response.data
         if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let status = root["status"] as? Int, status == 0,
            !(root["data"] is [String: Any]) {
             let msg = (root["msg"] as? String) ?? "接口异常"
             throw NSError(domain: "VideoRepository", code: 422, userInfo: [NSLocalizedDescriptionKey: msg])
         }
-        return (data, httpResp)
+        return data
     }
 
     private func fetchHuangguoFeed(category: String = "全部", page: Int = 1) async throws -> [VideoItem] {
@@ -1059,46 +1063,56 @@ public final class VideoRepository: ObservableObject {
             edgePath = "/api/videos?page=\(p)&size=24&sort=new"
         }
 
-        if let edgePath,
-           let (data, _) = try? await executeHuangguoEdgeRequest(origin: "https://huangguoai.com", method: "GET", path: edgePath),
-           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let dataDict = root["data"] as? [String: Any],
-           let itemsArray = dataDict["items"] as? [[String: Any]], !itemsArray.isEmpty {
-            var videos: [VideoItem] = []
-            var seenIDs = Set<String>()
-            for item in itemsArray {
-                let idNum = (item["video_id"] as? Int) ?? (item["id"] as? Int) ?? 0
-                guard idNum > 0 else { continue }
-                let dramaId = String(idNum)
-                let itemID = "hg-\(dramaId)"
-                guard seenIDs.insert(itemID).inserted else { continue }
-                let title = (item["title"] as? String) ?? "黄果短剧"
-                var cover = (item["cover"] as? String) ?? ""
-                if !cover.isEmpty && !cover.hasPrefix("http") {
-                    cover = "https://pic.qnlycc.cn" + (cover.hasPrefix("/") ? cover : "/\(cover)")
+        var wafTriggered = false
+        if let edgePath {
+            do {
+                let data = try await executeHuangguoEdgeRequest(origin: "https://huangguoai.com", method: "GET", path: edgePath)
+                if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let dataDict = root["data"] as? [String: Any],
+                   let itemsArray = dataDict["items"] as? [[String: Any]], !itemsArray.isEmpty {
+                    var videos: [VideoItem] = []
+                    var seenIDs = Set<String>()
+                    for item in itemsArray {
+                        let idNum = (item["video_id"] as? Int) ?? (item["id"] as? Int) ?? 0
+                        guard idNum > 0 else { continue }
+                        let dramaId = String(idNum)
+                        let itemID = "hg-\(dramaId)"
+                        guard seenIDs.insert(itemID).inserted else { continue }
+                        let title = (item["title"] as? String) ?? "黄果短剧"
+                        var cover = (item["cover"] as? String) ?? ""
+                        if !cover.isEmpty && !cover.hasPrefix("http") {
+                            cover = "https://pic.efzstic.cn" + (cover.hasPrefix("/") ? cover : "/\(cover)")
+                        }
+                        let desc = (item["desc"] as? String) ?? (item["description"] as? String) ?? ""
+                        let totalEp = (item["episode_count"] as? Int) ?? (item["total_episodes"] as? Int) ?? 0
+                        let epText = totalEp > 0 ? "全 \(totalEp) 集" : "短剧"
+                        let duration = (item["duration"] as? String) ?? ""
+                        videos.append(VideoItem(
+                            id: itemID,
+                            title: title,
+                            subtitle: desc.isEmpty ? "黄果短剧 · \(epText)" : desc,
+                            coverUrl: cover,
+                            playbackUrl: "https://huangguoai.com/video/\(dramaId)/",
+                            duration: duration,
+                            rating: String(format: "%.1f", (item["score"] as? Double) ?? 9.5),
+                            tags: (item["tags"] as? [String]) ?? ["短剧", category],
+                            category: category,
+                            isTop10: false,
+                            rankNumber: item["rank"] as? Int,
+                            sourceName: "黄果短剧"
+                        ))
+                    }
+                    if !videos.isEmpty {
+                        huangguoFeedCache[cacheKey] = (Date(), videos)
+                        return videos
+                    }
                 }
-                let desc = (item["desc"] as? String) ?? (item["description"] as? String) ?? ""
-                let totalEp = (item["episode_count"] as? Int) ?? (item["total_episodes"] as? Int) ?? 0
-                let epText = totalEp > 0 ? "全 \(totalEp) 集" : "短剧"
-                let duration = (item["duration"] as? String) ?? ""
-                videos.append(VideoItem(
-                    id: itemID,
-                    title: title,
-                    subtitle: desc.isEmpty ? "黄果短剧 · \(epText)" : desc,
-                    coverUrl: cover,
-                    playbackUrl: "https://huangguoai.com/video/\(dramaId)/",
-                    duration: duration,
-                    rating: String(format: "%.1f", (item["score"] as? Double) ?? 9.5),
-                    tags: (item["tags"] as? [String]) ?? ["短剧", category],
-                    category: category,
-                    isTop10: false,
-                    rankNumber: item["rank"] as? Int,
-                    sourceName: "黄果短剧"
-                ))
-            }
-            if !videos.isEmpty {
-                huangguoFeedCache[cacheKey] = (Date(), videos)
-                return videos
+            } catch let error as AuroraNetworkError {
+                if case .cloudflareChallenge = error {
+                    wafTriggered = true
+                }
+            } catch {
+                // Fallback to HTML route below
             }
         }
 
@@ -1141,6 +1155,10 @@ public final class VideoRepository: ObservableObject {
         let videos = parseHuangguoHtml(html, category: category)
         if !videos.isEmpty {
             huangguoFeedCache[cacheKey] = (Date(), videos)
+        } else if p == 1 {
+            throw wafTriggered
+                ? VideoFeedError.cloudflareChallenge(source: "黄果短剧")
+                : VideoFeedError.malformedResponse(source: "黄果短剧")
         }
         return videos
     }
@@ -1309,18 +1327,22 @@ public final class VideoRepository: ObservableObject {
             let apiPath = "\(origin)/api/videos/\(id)/episodes/\(ep)/playback"
 
             if let apiUrl = URL(string: apiPath) {
-                var apiReq = URLRequest(url: apiUrl)
-                apiReq.httpMethod = "POST"
-                apiReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                apiReq.setValue(pageUrl, forHTTPHeaderField: "Referer")
-                apiReq.setValue(origin, forHTTPHeaderField: "Origin")
-                apiReq.setValue(Self.USER_AGENT, forHTTPHeaderField: "User-Agent")
-                apiReq.httpBody = "{}".data(using: .utf8)
-                apiReq.timeoutInterval = 6
-
-                if let (data, response) = try? await session.data(for: apiReq),
-                   let httpResp = response as? HTTPURLResponse, (200...299).contains(httpResp.statusCode),
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                let apiHeaders: [String: String] = [
+                    "Content-Type": "application/json",
+                    "Referer": pageUrl,
+                    "Origin": origin,
+                    "User-Agent": Self.USER_AGENT
+                ]
+                if let apiResp = try? await AuroraNetworkEngine.shared.fetch(
+                    url: apiUrl,
+                    sourceKey: "huangguo",
+                    method: "POST",
+                    body: Data("{}".utf8),
+                    headers: apiHeaders,
+                    timeout: 8,
+                    learnRedirectMirror: false
+                ),
+                   let json = try? JSONSerialization.jsonObject(with: apiResp.data) as? [String: Any],
                    let dataDict = json["data"] as? [String: Any] {
 
                     var streamUrlStr: String? = nil
@@ -1352,16 +1374,16 @@ public final class VideoRepository: ObservableObject {
                                 }
                             }
                             let result = PlaybackSourceResult(url: streamUrl, headers: headers, referer: "\(origin)/", title: title)
-                            VideoPreloadManager.shared.cache(result: result, for: pageUrl, ttl: 1800)
+                            VideoPreloadManager.shared.cache(result: result, for: pageUrl)
                             return result
                         }
                     }
                 }
             }
 
-            // 备用降级：Edge 网关
+            // 备用降级：直连 /play 接口
             let edgePath = "/api/videos/\(id)/play?ep=\(episodeNum)&page_texts=0"
-            if let (data, _) = try? await executeHuangguoEdgeRequest(origin: origin, method: "GET", path: edgePath),
+            if let data = try? await executeHuangguoEdgeRequest(origin: origin, method: "GET", path: edgePath),
                let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let dataDict = root["data"] as? [String: Any] {
 
@@ -1375,7 +1397,7 @@ public final class VideoRepository: ObservableObject {
                         "User-Agent": Self.USER_AGENT
                     ]
                     let result = PlaybackSourceResult(url: streamUrl, headers: headers, referer: "\(origin)/", title: title)
-                    VideoPreloadManager.shared.cache(result: result, for: pageUrl, ttl: 1800)
+                    VideoPreloadManager.shared.cache(result: result, for: pageUrl)
                     return result
                 }
             }
@@ -3622,8 +3644,8 @@ public final class VideoRepository: ObservableObject {
         let originInfo = huangguoOrigin(for: URL(string: pageUrl) ?? URL(string: "https://huangguoai.com")!)
         let origin = originInfo.origin
 
-        // 1. 优先调用黄果 Edge 网关 GET /api/videos/{id}（秒级返回结构化全集目录 + 首集流）
-        if let (data, _) = try? await executeHuangguoEdgeRequest(origin: origin, method: "GET", path: "/api/videos/\(id)"),
+        // 1. 优先调用黄果直连 REST API GET /api/videos/{id}（秒级返回结构化全集目录 + 首集流）
+        if let data = try? await executeHuangguoEdgeRequest(origin: origin, method: "GET", path: "/api/videos/\(id)"),
            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let dataDict = root["data"] as? [String: Any] {
 

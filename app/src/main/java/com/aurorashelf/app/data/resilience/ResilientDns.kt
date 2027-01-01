@@ -158,7 +158,10 @@ internal object ResilientDns : Dns {
     }
 
     internal fun filterValidRoutableAddresses(addresses: List<InetAddress>): List<InetAddress> =
-        addresses.filterNot(::isPoisonedOrBogon).distinctBy { it.hostAddress }
+        addresses
+            .filterNot(::isPoisonedOrBogon)
+            .distinctBy { it.hostAddress }
+            .sortedBy { if (it is Inet4Address) 0 else 1 }
 
     private fun preferredAddressesForHost(cleanHost: String): List<InetAddress> =
         preferredStaticAddresses[cleanHost].orEmpty().mapNotNull { ip ->

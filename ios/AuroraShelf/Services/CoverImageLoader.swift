@@ -346,6 +346,7 @@ public actor CoverImageLoader {
             lowerRef.contains("huangguo")
                 || lowerHost == "qnlycc.cn" || lowerHost.hasSuffix(".qnlycc.cn")
                 || lowerHost == "aluxvl.cn" || lowerHost.hasSuffix(".aluxvl.cn")
+                || lowerHost == "efzstic.cn" || lowerHost.hasSuffix(".efzstic.cn")
                 || lowerHost.contains("cuinhri.cn")
                 || lowerHost.contains("zdmhyg.cn")
                 || lowerHost.contains("fisawck.cn")
@@ -510,6 +511,8 @@ public actor CoverImageLoader {
             defaultReferer = "https://91dongman.net/"
         } else if host == "qnlycc.cn" || host.hasSuffix(".qnlycc.cn") || host == "aluxvl.cn" || host.hasSuffix(".aluxvl.cn") {
             defaultReferer = url.path.lowercased().contains("/md-204/") ? "https://91dongman.net/" : "https://huangguoai.com/"
+        } else if host == "efzstic.cn" || host.hasSuffix(".efzstic.cn") {
+            defaultReferer = "https://huangguoai.com/"
         } else if ["bzcdn.net", "webmota.com", "baozimh.com", "twmanga.com", "twbzmg.com", "czmanga.com"].contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
             defaultReferer = "https://www.twmanga.com/"
         } else if host == "jcomic.net" || host.hasSuffix(".jcomic.net") {
@@ -601,6 +604,7 @@ public actor CoverImageLoader {
             host.hasSuffix(".drleao.cn") || host == "drleao.cn" ||
             host.hasSuffix(".qnlycc.cn") || host == "qnlycc.cn" ||
             host.hasSuffix(".aluxvl.cn") || host == "aluxvl.cn" ||
+            host.hasSuffix(".efzstic.cn") || host == "efzstic.cn" ||
             host.contains("huangguo") ||
             host.contains("cuinhri.cn") ||
             host.contains("zdmhyg.cn") ||

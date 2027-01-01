@@ -135,6 +135,15 @@ class SourceResilienceEngineTest {
     }
 
     @Test
+    fun resilientDnsPrioritizesIpv4BeforeIpv6() {
+        val ipv6a = InetAddress.getByName("2600:9000:2939:2400:3:fdd6:fcc0:93a1")
+        val ipv6b = InetAddress.getByName("2600:9000:2939:e00:3:fdd6:fcc0:93a1")
+        val ipv4 = InetAddress.getByName("3.175.214.126")
+        val ordered = ResilientDns.filterValidRoutableAddresses(listOf(ipv6a, ipv6b, ipv4))
+        assertEquals(listOf(ipv4, ipv6a, ipv6b), ordered)
+    }
+
+    @Test
     fun adaptiveHtmlParserRecoversCardsAfterCssClassMutation() {
         val mutatedHtml = """
             <html><body>

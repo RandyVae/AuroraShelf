@@ -87,6 +87,11 @@ public final class AuroraNetworkEngine: @unchecked Sendable {
                     throw AuroraNetworkError.invalidResponse
                 }
                 let finalURL = http.url ?? url
+                let wafAction = http.value(forHTTPHeaderField: "x-amzn-waf-action")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if http.statusCode == 202 || !wafAction.isEmpty {
+                    registry.recordFailure(sourceKey: resolvedKey, urlOrHost: url.absoluteString, statusCode: http.statusCode, isHardBlock: true)
+                    throw AuroraNetworkError.cloudflareChallenge(finalURL)
+                }
                 if (200...299).contains(http.statusCode) {
                     registry.recordSuccess(
                         sourceKey: resolvedKey,

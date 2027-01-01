@@ -1,3 +1,14 @@
+## 最新交接：2027-01-01 — 黃果短劇緊急修復、iOS HLS 本地中繼根治、`x_creator v1.2.2` 與全渠道上線 · v2.22.6 (Build 293)
+
+### 本次完成
+1. **黃果短劇（`huangguoai.com`）雙端修復**：
+   - Android：`ResilientDns.kt` IPv4 優先排序、`AuroraHttpClient.kt` 硬 `callTimeout` + AWS WAF 202 偵測、`HuangguoEdgeGateway.kt` 接入受控 `AuroraHttpClient` + `cdn.authKey`/`x-cdn-app` 透傳（`PlaybackResolver.kt`）、`CoverImageLoader.kt` 加入 `pic.efzstic.cn`。
+   - iOS / iPadOS：`AuroraNetworkEngine.swift` 攔截 WAF 202、`VideoRepository.swift` 直連 API/播放並改 `pic.efzstic.cn` 與動態 TTL、`VideoPreloadManager.swift` `auth_key=` 300s TTL、`CoverImageLoader.swift` 加入 `efzstic.cn`。
+   - **iOS / iPadOS `HLSLoopbackRelayServer.swift` 根治**：補齊 `/playlist.m3u8`、`/segment.ts`、`/segment.key`、`/media.mp4` 標準副檔名、`/playlist.m3u8` Byte-Range 206 回應、`normalizedSegmentContentType` 正規化 `binary/octet-stream`、`/segment` 分塊串流轉發及 `0.35s` 延遲優雅關閉，徹底消除 `CFByteFlume err=-12939` 卡在 `Buffering...`。
+2. **插件與測試**：
+   - `x_creator.js` `v1.2.2`（`@PlayStation` + `safeSlice`）已雙活發佈至 `plugins-sources`（`fec7507`）與 `bananarey.us/plugins/sources/`。
+   - 新增雙端單測與 `LiveVideoSourceAuditTests/testHuangguoPlaysViaHLSLoopbackRelayInAVPlayer`；`VideoPreloadManagerTests` 19/19、黃果中繼實播 `1280x720` / `572.1s` / `4.24s` PASS；iPhone / iPad Release 截圖 3/3 PASS（含 `ipad_03_comics_v2.png` 11 張禁漫封面）；依用戶指示「別驗證了，直接發佈吧」跳過 Android 模擬器額外走查，直接發佈 `v2.22.6 (Build 293)`。
+
 ## 最新交接：2026-12-30 — 全源连通性修复（8 源双端+插件）、每周五定时巡检配置与全渠道上线 · v2.22.5 (Build 292)
 
 ### 本次完成

@@ -183,6 +183,9 @@ final class CoverImageLoaderTests: XCTestCase {
         XCTAssertNil(CoverImageLoader.huangguoWebpFallbackURL(for: try XCTUnwrap(URL(string: "https://huangguoai.com/upload/local.jpg"))))
         XCTAssertTrue(CoverImageLoader.requiresAESDecryption(url: original))
         XCTAssertTrue(CoverImageLoader.requiresAESDecryption(url: try XCTUnwrap(URL(string: "https://new2.qnlycc.cn/upload_01/a.jpeg.webp"))))
+        let efzstic = try XCTUnwrap(URL(string: "https://pic.efzstic.cn/upload_01/upload/20270101/cover.jpeg?auth_key=123"))
+        XCTAssertTrue(CoverImageLoader.requiresAESDecryption(url: efzstic))
+        XCTAssertEqual(CoverImageLoader.imageRequest(for: efzstic, referer: nil).value(forHTTPHeaderField: "Referer"), "https://huangguoai.com/")
     }
 
     func testSpankBangFallbackAndNonAsciiRefererEncoding() throws {

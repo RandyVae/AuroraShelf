@@ -304,15 +304,25 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             private let lock = NSLock()
             private let connection: NWConnection
             private let headOnly: Bool
+            private let fallbackURL: URL
+            private let cleanupQueue: DispatchQueue
             private var httpResponse: HTTPURLResponse?
             private var sentHeader = false
             private var useChunked = false
             private var continuation: CheckedContinuation<Void, Error>?
             var task: URLSessionDataTask?
 
-            init(connection: NWConnection, headOnly: Bool, continuation: CheckedContinuation<Void, Error>) {
+            init(
+                connection: NWConnection,
+                headOnly: Bool,
+                fallbackURL: URL,
+                cleanupQueue: DispatchQueue,
+                continuation: CheckedContinuation<Void, Error>
+            ) {
                 self.connection = connection
                 self.headOnly = headOnly
+                self.fallbackURL = fallbackURL
+                self.cleanupQueue = cleanupQueue
                 self.continuation = continuation
             }
 
@@ -328,10 +338,11 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
                     return .cancel
                 }
 
-                let finalURL = http.url
-                let pathLower = finalURL?.path.lowercased() ?? ""
-                let fallbackCT = pathLower.hasSuffix(".mp4") ? "video/mp4" : "application/octet-stream"
-                let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? fallbackCT
+                let finalURL = http.url ?? fallbackURL
+                let contentType = HLSLoopbackRelayServer.normalizedSegmentContentType(
+                    upstream: http.value(forHTTPHeaderField: "Content-Type"),
+                    url: finalURL
+                )
                 let headerLength = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init)
                 let expected = (headerLength != nil && headerLength! >= 0) ? headerLength! : http.expectedContentLength
                 let chunked = !headOnly && expected < 0
@@ -361,8 +372,12 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
 
                 let headerData = Data(header.utf8)
                 if headOnly {
-                    connection.send(content: headerData, isComplete: true, completion: .contentProcessed { [weak self] _ in
-                        self?.connection.cancel()
+                    let conn = connection
+                    let q = cleanupQueue
+                    conn.send(content: headerData, isComplete: true, completion: .contentProcessed { _ in
+                        q.asyncAfter(deadline: .now() + 0.35) {
+                            conn.cancel()
+                        }
                     })
                     task?.cancel()
                     finish(with: .success(()))
@@ -406,8 +421,12 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
                             connection.cancel()
                         } else {
                             let tail = isChunked ? Data("0\r\n\r\n".utf8) : Data()
-                            connection.send(content: tail, isComplete: true, completion: .contentProcessed { [weak self] _ in
-                                self?.connection.cancel()
+                            let conn = connection
+                            let q = cleanupQueue
+                            conn.send(content: tail, isComplete: true, completion: .contentProcessed { _ in
+                                q.asyncAfter(deadline: .now() + 0.35) {
+                                    conn.cancel()
+                                }
                             })
                         }
                     }
@@ -468,11 +487,23 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             }
         }
 
-        func streamResponse(request: URLRequest, headOnly: Bool, to connection: NWConnection) async throws {
+        func streamResponse(
+            request: URLRequest,
+            headOnly: Bool,
+            to connection: NWConnection,
+            cleanupQueue: DispatchQueue
+        ) async throws {
             let holder = NSLockBox<URLSessionDataTask?>(nil)
+            let fallbackURL = request.url ?? URL(string: "https://localhost/")!
             try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { cont in
-                    let op = SocketStreamOperation(connection: connection, headOnly: headOnly, continuation: cont)
+                    let op = SocketStreamOperation(
+                        connection: connection,
+                        headOnly: headOnly,
+                        fallbackURL: fallbackURL,
+                        cleanupQueue: cleanupQueue,
+                        continuation: cont
+                    )
                     let task = session.dataTask(with: request)
                     op.task = task
                     holder.set(task)
@@ -830,7 +861,10 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
                     if let (segData, segResp) = try? await fetchBoundedResource(url: auxURL, context: ctx, byteLimit: min(1_048_576, remainingBudget)),
                        !segData.isEmpty,
                        segData.count < 1_048_576 {
-                        let segCT = segResp.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"
+                        let segCT = Self.normalizedSegmentContentType(
+                            upstream: segResp.value(forHTTPHeaderField: "Content-Type"),
+                            url: segResp.url ?? auxURL
+                        )
                         prebufferCache.insertSegment(url: auxURL, data: segData, finalURL: segResp.url ?? auxURL, contentType: segCT)
                         remainingBudget -= segData.count
                     }
@@ -846,8 +880,10 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
                     if segData.count > cap || segData.isEmpty {
                         continue
                     }
-                    let fallbackCT = segURL.path.lowercased().hasSuffix(".ts") ? "video/mp2t" : "application/octet-stream"
-                    let segCT = segResp.value(forHTTPHeaderField: "Content-Type") ?? fallbackCT
+                    let segCT = Self.normalizedSegmentContentType(
+                        upstream: segResp.value(forHTTPHeaderField: "Content-Type"),
+                        url: segResp.url ?? segURL
+                    )
                     prebufferCache.insertSegment(url: segURL, data: segData, finalURL: segResp.url ?? segURL, contentType: segCT)
                     remainingBudget -= segData.count
                 }
@@ -996,6 +1032,27 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             mutable.replaceSubrange(swiftRange, with: proxied.absoluteString)
         }
         return mutable
+    }
+
+    static func normalizedSegmentContentType(upstream: String?, url: URL) -> String {
+        let trimmed = upstream?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let mediaType = trimmed.split(separator: ";", maxSplits: 1).first?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        let isGeneric = mediaType.isEmpty
+            || mediaType == "binary/octet-stream"
+            || mediaType == "application/octet-stream"
+            || mediaType == "text/plain"
+        if !isGeneric {
+            return trimmed
+        }
+        let pathLower = url.path.lowercased()
+        if pathLower.hasSuffix(".ts") { return "video/mp2t" }
+        if pathLower.hasSuffix(".m4s") || pathLower.hasSuffix(".mp4") { return "video/mp4" }
+        if pathLower.hasSuffix(".aac") { return "audio/aac" }
+        if pathLower.hasSuffix(".mp3") { return "audio/mpeg" }
+        if pathLower.hasSuffix(".vtt") { return "text/vtt" }
+        return "application/octet-stream"
     }
 
     static func isPlaylistURL(_ url: URL) -> Bool {
@@ -1185,6 +1242,34 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
         return request
     }
 
+    static func endpointPath(for endpoint: String, targetURL: URL) -> String {
+        switch endpoint {
+        case "playlist":
+            return "/playlist.m3u8"
+        case "segment":
+            let ext = targetURL.pathExtension.lowercased()
+            if ["ts", "m4s", "mp4", "aac", "mp3", "vtt", "key"].contains(ext) {
+                return "/segment.\(ext)"
+            }
+            return "/segment"
+        case "media":
+            let ext = targetURL.pathExtension.lowercased()
+            if ["mp4", "m4v", "mov", "webm", "ts"].contains(ext) {
+                return "/media.\(ext)"
+            }
+            return "/media"
+        default:
+            return "/\(endpoint)"
+        }
+    }
+
+    static func canonicalEndpointName(for path: String) -> String {
+        if path == "/playlist" || path.hasPrefix("/playlist.") { return "playlist" }
+        if path == "/segment" || path.hasPrefix("/segment.") { return "segment" }
+        if path == "/media" || path.hasPrefix("/media.") { return "media" }
+        return ""
+    }
+
     static func buildEndpointURL(
         originPrefix: String,
         endpoint: String,
@@ -1194,7 +1279,7 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
         let targetString = targetURL.absoluteString
         let encodedURL = base64URLEncode(Data(targetString.utf8))
         let signature = computeSignature(endpoint: endpoint, targetURLString: targetString, token: token)
-        var components = URLComponents(string: "\(originPrefix)/\(endpoint)")
+        var components = URLComponents(string: "\(originPrefix)\(endpointPath(for: endpoint, targetURL: targetURL))")
         components?.queryItems = [
             URLQueryItem(name: "u", value: encodedURL),
             URLQueryItem(name: "t", value: token),
@@ -1570,13 +1655,7 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
         let token = components.queryItems?.first(where: { $0.name == "t" })?.value ?? ""
         let signature = components.queryItems?.first(where: { $0.name == "s" })?.value ?? ""
         let path = components.path
-        let endpointName: String
-        switch path {
-        case "/playlist": endpointName = "playlist"
-        case "/segment": endpointName = "segment"
-        case "/media": endpointName = "media"
-        default: endpointName = ""
-        }
+        let endpointName = Self.canonicalEndpointName(for: path)
 
         guard !endpointName.isEmpty,
               let ctx = context(for: token),
@@ -1601,10 +1680,10 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             return
         }
         let originPrefix = "http://127.0.0.1:\(activePort)"
-        let upstreamMethod = (path == "/playlist") ? "GET" : method
+        let upstreamMethod = (endpointName == "playlist") ? "GET" : method
 
         // Fast-path RAM hits from MediaPrebufferCache (<1ms loopback response)
-        if path == "/playlist", let cachedManifest = prebufferCache.manifest(for: upstreamURL),
+        if endpointName == "playlist", let cachedManifest = prebufferCache.manifest(for: upstreamURL),
            let playlistText = String(data: cachedManifest.data, encoding: .utf8) {
             let rewritten = Self.rewriteM3U8(
                 playlistText,
@@ -1613,18 +1692,11 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
                 token: token
             )
             let outData = Data(rewritten.utf8)
-            sendResponse(
-                statusCode: 200,
-                contentType: "application/vnd.apple.mpegurl",
-                body: method == "HEAD" ? Data() : outData,
-                contentLength: outData.count,
-                extraHeaders: ["Cache-Control": "no-store"],
-                on: connection
-            )
+            sendPlaylistResponse(outData: outData, method: method, rangeHeader: rangeHeader, on: connection)
             return
         }
 
-        if path == "/segment", let cachedSeg = prebufferCache.segment(for: upstreamURL) {
+        if endpointName == "segment", let cachedSeg = prebufferCache.segment(for: upstreamURL) {
             let total = Int64(cachedSeg.data.count)
             if let rangeHeader, !rangeHeader.isEmpty {
                 if let spec = Self.parseByteRange(rangeHeader, totalLength: total) {
@@ -1655,7 +1727,7 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             }
         }
 
-        if path == "/media", let cachedMedia = prebufferCache.mediaPrefix(for: upstreamURL) {
+        if endpointName == "media", let cachedMedia = prebufferCache.mediaPrefix(for: upstreamURL) {
             if method == "HEAD", let total = cachedMedia.totalLength {
                 sendResponse(
                     statusCode: 200,
@@ -1699,7 +1771,7 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             }
         }
 
-        if path == "/media" {
+        if endpointName == "media" || endpointName == "segment" {
             await streamMediaUpstream(
                 url: upstreamURL,
                 method: method,
@@ -1715,14 +1787,14 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
             let (data, httpResp) = try await fetchWithRetries(
                 url: upstreamURL,
                 method: upstreamMethod,
-                rangeHeader: rangeHeader,
+                rangeHeader: nil,
                 context: ctx
             )
             try Task.checkCancellation()
             let status = httpResp.statusCode
             let finalURL = httpResp.url ?? upstreamURL
 
-            if path == "/playlist" {
+            if endpointName == "playlist" {
                 guard let playlistText = String(data: data, encoding: .utf8) else {
                     sendSimpleError(statusCode: 502, reason: "Bad Gateway", on: connection)
                     return
@@ -1736,20 +1808,15 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
                     token: token
                 )
                 let outData = Data(rewritten.utf8)
-                sendResponse(
-                    statusCode: 200,
-                    contentType: "application/vnd.apple.mpegurl",
-                    body: method == "HEAD" ? Data() : outData,
-                    contentLength: outData.count,
-                    extraHeaders: ["Cache-Control": "no-store"],
-                    on: connection
-                )
+                sendPlaylistResponse(outData: outData, method: method, rangeHeader: rangeHeader, on: connection)
                 return
             }
 
             // /segment response (preserving 200 / 206 partial content & upstream Content-Length on HEAD)
-            let contentType = httpResp.value(forHTTPHeaderField: "Content-Type")
-                ?? (finalURL.path.lowercased().hasSuffix(".ts") ? "video/mp2t" : "application/octet-stream")
+            let contentType = Self.normalizedSegmentContentType(
+                upstream: httpResp.value(forHTTPHeaderField: "Content-Type"),
+                url: finalURL
+            )
             var extra: [String: String] = ["Accept-Ranges": "bytes"]
             if let cr = httpResp.value(forHTTPHeaderField: "Content-Range") {
                 extra["Content-Range"] = cr
@@ -1808,7 +1875,8 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
                 try await streamingCoordinator.streamResponse(
                     request: request,
                     headOnly: method == "HEAD",
-                    to: connection
+                    to: connection,
+                    cleanupQueue: queue
                 )
                 return
             } catch is CancellationError {
@@ -1912,6 +1980,42 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
         }
     }
 
+    private func sendPlaylistResponse(
+        outData: Data,
+        method: String,
+        rangeHeader: String?,
+        on connection: NWConnection
+    ) {
+        if let rangeHeader, !rangeHeader.isEmpty,
+           let spec = Self.parseByteRange(rangeHeader, totalLength: Int64(outData.count)) {
+            let slice = outData.subdata(in: Int(spec.lowerBound)..<Int(spec.upperBound + 1))
+            sendResponse(
+                statusCode: 206,
+                contentType: "application/vnd.apple.mpegurl",
+                body: method == "HEAD" ? Data() : slice,
+                contentLength: slice.count,
+                extraHeaders: [
+                    "Accept-Ranges": "bytes",
+                    "Content-Range": "bytes \(spec.lowerBound)-\(spec.upperBound)/\(outData.count)",
+                    "Cache-Control": "no-store"
+                ],
+                on: connection
+            )
+            return
+        }
+        sendResponse(
+            statusCode: 200,
+            contentType: "application/vnd.apple.mpegurl",
+            body: method == "HEAD" ? Data() : outData,
+            contentLength: outData.count,
+            extraHeaders: [
+                "Accept-Ranges": "bytes",
+                "Cache-Control": "no-store"
+            ],
+            on: connection
+        )
+    }
+
     private func sendSimpleError(statusCode: Int, reason: String, on connection: NWConnection) {
         let body = Data(reason.utf8)
         sendResponse(
@@ -1943,15 +2047,20 @@ public final class HLSLoopbackRelayServer: @unchecked Sendable {
         header += "\r\n"
 
         let headerData = Data(header.utf8)
+        let cleanupQueue = self.queue
         if body.isEmpty {
             connection.send(content: headerData, isComplete: true, completion: .contentProcessed { _ in
-                connection.cancel()
+                cleanupQueue.asyncAfter(deadline: .now() + 0.35) {
+                    connection.cancel()
+                }
             })
         } else {
             // Stream header and body in separate frames to avoid reallocating/copying large segment Data
             connection.send(content: headerData, isComplete: false, completion: .idempotent)
             connection.send(content: body, isComplete: true, completion: .contentProcessed { _ in
-                connection.cancel()
+                cleanupQueue.asyncAfter(deadline: .now() + 0.35) {
+                    connection.cancel()
+                }
             })
         }
     }

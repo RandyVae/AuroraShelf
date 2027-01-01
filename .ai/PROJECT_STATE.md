@@ -1,6 +1,20 @@
 # Project State
 
-## 最新工作状态（2026年12月30日 · 全源连通性修复（8 源双端+插件）＋每周五定时巡检配置＋全渠道上线 · v2.22.5 Build 292）
+## 最新工作状态（2027年1月1日 · 黃果短劇 API/封面/播放緊急修復＋iOS HLS 本地中繼根治＋`x_creator v1.2.2`＋全渠道上線 · v2.22.6 Build 293）
+
+- **版本號全鏈路同步至 `v2.22.6 (Build 293)`**：`./scripts/publish_ota.sh --check-versions` PASS。
+- **黃果短劇（`huangguoai.com`）全鏈路修復（Android + iPhone + iPad）**：
+  - 上游已停用舊版 `POST /api/edge/request`（HTTP 503），且站點位於 CloudFront（8 條 IPv6 AAAA + 4 條 IPv4 A）與 AWS WAF（HTTP 202 + `x-amzn-waf-action`）之後，圖片 CDN 輪換至 `pic.efzstic.cn`，播放直鏈需攜帶 `cdn.authKey`（`x-cdn-auth`）/ `cdn.authValue` 與 `x-cdn-app` 並含短效 `auth_key=` 簽名。
+  - **Android**：`ResilientDns.kt` 將 IPv4 排在 IPv6 前方（避免 8×8s 撥號卡死）；`AuroraHttpClient.kt` 加入硬 `callTimeout` 與 WAF 202 偵測；`HuangguoEdgeGateway.kt` 改用受控 `AuroraHttpClient`、支援 WAF 202 與 HTTP/1.1/TLS 回退，並解析 `cdn` 鑑權頭交由 `PlaybackResolver.kt` 透傳；`CoverImageLoader.kt` 加入 `pic.efzstic.cn` AES 解密白名單。
+  - **iOS / iPadOS**：`AuroraNetworkEngine.swift` 於 200..299 前攔截 AWS WAF 202；`VideoRepository.swift` 將黃果直連 REST 與 `/playback` 統一走 `AuroraNetworkEngine`、修復空 HTML fallback 誤吞 WAF 錯誤、圖片 fallback 改 `pic.efzstic.cn`、移除寫死 `ttl: 1800`；`VideoPreloadManager.swift` 將 `auth_key=` 納入短效簽名 TTL（300s）；`CoverImageLoader.swift` 加入 `efzstic.cn` 預設 Referer 與 AES 解密。
+  - **iOS / iPadOS HLS 本地中繼根治（`HLSLoopbackRelayServer.swift`）**：修復 iOS 26/27 Release 播放黃果短劇卡在 `Buffering...`（`CFByteFlume err=-12939`）——為本地中繼 URL 補齊標準媒體副檔名（`/playlist.m3u8`、`/segment.ts`、`/segment.key`、`/media.mp4`）、為 `/playlist.m3u8` 補齊 HTTP `Range` 206 回應、`normalizedSegmentContentType` 將 `binary/octet-stream` 正規化為 `video/mp2t`、`/segment` 改走分塊串流轉發避免阻塞 5.9 MB 全量緩衝、關閉連線延遲 `0.35s` 避免 loopback 提前 RST。
+- **插件修復（`x_creator v1.2.2`，雙活已同步）**：替換失效的 `@MangaMoguraRE`（HTTP 404）為 `@PlayStation`，並新增 `safeSlice` 防止 emoji 代理對截斷觸發 `serde_json` 錯誤（`plugins-sources` @ `fec7507` 與 `bananarey.us/plugins/sources/` 三端 SHA-256 一致）。
+- **已通過驗證**：
+  - iOS：`VideoPreloadManagerTests` 19/19 PASS、`LiveVideoSourceAuditTests/testHuangguoPlaysViaHLSLoopbackRelayInAVPlayer` PASS（`1280x720`、`dur=572.1s`、`cur=0.399s`、`4.24s`）、全源 `26/26` 非門禁視頻 `AVPLAYER_AUDIT PASS`、`ForumRepositoryTests` 20/20、`ComicRepositoryTests` 20/20、`LiveSourceAdapterTests` 3/3、iPad `SwipeBackTests` 9/9。
+  - iOS / iPadOS Release 模擬器視覺審查（3 張）：`iphone_02_huangguo_play_v3.png` PASS、`ipad_02_huangguo_play_v2.png` PASS（`00:00 / -07:55`、零 Buffering）、`ipad_03_comics_v2.png` PASS（禁漫天堂 11 張封面全數高清載入）。
+  - Android：此前 `:app:testDebugUnitTest` 340/0/11 PASS、`lintDebug`/`lintVitalRelease` 與 `FullSystemSourceProbeTest` 全源（19/19 視頻、10/10 免登漫畫、2/2 直播、論壇）全綠；用戶指示跳過後續 Android 模擬器走查直接發佈 `v2.22.6 (Build 293)`。
+
+## 历史工作状态（2026年12月30日 · 全源连通性修复（8 源双端+插件）＋每周五定时巡检配置＋全渠道上线 · v2.22.5 Build 292）
 
 - **版本号全链路同步至 `v2.22.5 (Build 292)`**：`./scripts/publish_ota.sh --check-versions` PASS（commit `bea8223`）。
 - **原生来源双端修复（4 源）**：

@@ -1,5 +1,16 @@
 # Existing Architectural Decisions
 
+## Huangguo Short Drama Direct API, WAF 202 Detection & Loopback Relay Extension/Range Fix (v2.22.6 Build 293)
+
+Date: 2027-01-01
+
+Status: Implemented, verified on iOS/iPadOS (`VideoPreloadManagerTests` 19/19, live `testHuangguoPlaysViaHLSLoopbackRelayInAVPlayer` `1280x720` `572.1s`, iPhone & iPad Release visual QA 3/3 PASS), and Android unit/lint/live probes (`340/0/11`, `19/19` video, `10/10` non-auth comic, `2/2` live). Shipped directly per user instruction skipping extra Android emulator walk-through.
+
+Decisions:
+1. **Standard Extensions & Range 206 on `HLSLoopbackRelayServer`**: iOS 26/27 `AVURLAsset` routes extensionless `/playlist?...` URLs through `CFByteFlume` instead of `FigHLS`, sending `Range: bytes=0-1` and failing with `err=-12939` when ignored. Append canonical extensions (`/playlist.m3u8`, `/segment.<ext>`, `/media.<ext>`) outside the HMAC-signed canonical endpoint name, support `206 Partial Content` on playlists, normalize generic `binary/octet-stream` segment MIME types (`.ts` -> `video/mp2t`), stream `/segment` cache misses directly via `SocketStreamOperation` instead of buffering multi-MB segments in RAM, and defer `NWConnection.cancel()` by `0.35s` after `.contentProcessed` for clean TCP FIN teardown.
+2. **IPv4-First DNS, Hard `callTimeout`, AWS WAF 202 & `cdn.authKey` Forwarding**: Sort `Inet4Address` ahead of IPv6 in Android `ResilientDns` to avoid CloudFront IPv6 dial stalls; enforce hard `callTimeout` in `AuroraHttpClient`; treat HTTP `202` / `x-amzn-waf-action` as challenge failures before the `200..299` branch on both platforms; forward `cdn.authKey` (`x-cdn-auth`) / `x-cdn-app` into playback headers; add `pic.efzstic.cn` to AES cover decryption lists on both platforms; include `auth_key=` in `VideoPreloadManager.isSignedEphemeralURL` (`300s` TTL).
+3. **`x_creator v1.2.2` Surrogate-Safe Truncation**: Replace 404 `@MangaMoguraRE` with `@PlayStation` and slice strings by Unicode code points (`Array.from`) so lone UTF-16 surrogates never break Rust `serde_json`.
+
 ## Hardware Keyboard Responder Chain, Detached PiP Self-Healing & All-Source Resume (v2.22.4 Build 291)
 
 Date: 2026-12-26

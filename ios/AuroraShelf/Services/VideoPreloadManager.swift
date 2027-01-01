@@ -46,7 +46,7 @@ public final class VideoPreloadManager: ObservableObject {
         let lower = url.absoluteString.lowercased()
         if lower.contains("/link/penny-") { return true }
         guard let query = url.query?.lowercased(), !query.isEmpty else { return false }
-        let markers = ["token=", "sig=", "sign=", "expires=", "validto=", "hash=", "key=", "st=", "e=", "pkey=", "md5="]
+        let markers = ["auth_key=", "token=", "sig=", "sign=", "expires=", "validto=", "hash=", "key=", "st=", "e=", "pkey=", "md5="]
         return markers.contains { query.contains($0) || query.contains("&\($0)") }
     }
 

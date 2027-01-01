@@ -32,6 +32,7 @@ internal object CoverImageLoader {
         "new.qnlycc.cn",
         "image.qnlycc.cn",
         "pic.aluxvl.cn",
+        "pic.efzstic.cn",
     )
     private val HUANGGUO_WEBP_HOSTS = setOf(
         "pic.qnlycc.cn",
@@ -52,6 +53,7 @@ internal object CoverImageLoader {
         "pic.aluxvl.cn",
         "pic.ksfwni.cn",
         "pic.biacea.cn",
+        "pic.efzstic.cn",
         "mwappimgs.cc",
     )
     private val KNOWN_ENCRYPTED_SITE_HOSTS = setOf("huangguoai.com", "91dongman.net", "91dongman.com", "manwa.me", "51cg1.com", "heiliao.com")
@@ -357,6 +359,8 @@ internal object CoverImageLoader {
             host == "qnlycc.cn" ||
             host.endsWith(".aluxvl.cn") ||
             host == "aluxvl.cn" ||
+            host.endsWith(".efzstic.cn") ||
+            host == "efzstic.cn" ||
             (refererHost == HUANGGUO_HOST && host != HUANGGUO_HOST)
     }.getOrDefault(false)
 
@@ -379,6 +383,8 @@ internal object CoverImageLoader {
             host == "qnlycc.cn" ||
             host.endsWith(".aluxvl.cn") ||
             host == "aluxvl.cn" ||
+            host.endsWith(".efzstic.cn") ||
+            host == "efzstic.cn" ||
             isManwaCover(address, referer) ||
             isHuangguoCover(address, referer)
     }.getOrDefault(false)

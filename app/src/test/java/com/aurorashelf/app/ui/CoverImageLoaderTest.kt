@@ -277,6 +277,8 @@ class CoverImageLoaderTest {
         assertNull(CoverImageLoader.huangguoWebpUrl("https://new2.qnlycc.cn/upload_01/a.jpeg.webp"))
         assertTrue(CoverImageLoader.isHuangguoCover("https://pic.qnlycc.cn/upload_01/a.jpeg"))
         assertTrue(CoverImageLoader.isEncryptedCover("https://pic.qnlycc.cn/md-204/a.jpg"))
+        assertTrue(CoverImageLoader.isHuangguoCover("https://pic.efzstic.cn/upload_01/upload/20270101/cover.jpeg"))
+        assertTrue(CoverImageLoader.isEncryptedCover("https://pic.efzstic.cn/upload_01/upload/20270101/cover.jpeg"))
 
         val protocolJs = """
             window.CryptoImageProtocol = Object.freeze({"decryptEnabled": true, "decryptKey": "f5d965df75336270", "decryptIV": "97b60394abc2fbe1"})
