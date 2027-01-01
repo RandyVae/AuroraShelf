@@ -35,7 +35,7 @@
   async function fetchFxProfileMedia(http, rawHandle, cursor) {
     const handle = normalizeHandle(rawHandle);
     if (!/^[A-Za-z0-9_]{1,30}$/.test(handle)) {
-      throw Aurora.error("CONFIG", "请输入有效的 X 用户名，例如 @MangaMoguraRE");
+      throw Aurora.error("CONFIG", "请输入有效的 X 用户名，例如 @PlayStation");
     }
     const res = await http.get(FX_API + "/2/profile/" + encodeURIComponent(handle) + "/media", {
       params: cursor ? { cursor: String(cursor) } : undefined,
@@ -68,7 +68,7 @@
   const def = {
     key: "x_creator",
     name: "X 创作者订阅",
-    version: "1.2.0",
+    version: "1.2.1",
     minAppVersion: "2.20.0",
     type: "article",
     category: "feed",
@@ -88,14 +88,13 @@
       loginDomains: ["x.com", "twitter.com"],
     },
     network: { mode: "auto", vpnHint: true },
-    defaultFeed: "MangaMoguraRE",
+    defaultFeed: "PlayStation",
     feeds: [
-      { key: "MangaMoguraRE", label: "动漫漫画速报" },
       { key: "PlayStation", label: "PlayStation" },
       { key: "NASA", label: "NASA" },
     ],
     async feed(key, opts) {
-      const handle = normalizeHandle(key) || "MangaMoguraRE";
+      const handle = normalizeHandle(key) || "PlayStation";
       return await fetchFxProfileMedia(this.http, handle, opts && opts.cursor);
     },
     async search(opts) {
@@ -190,7 +189,7 @@
     },
   };
   Aurora.enableUpdateSubscriptions(def, {
-    dimensions: [{ key: "posts", label: "博主用户名", hint: "例如 @MangaMoguraRE" }],
+    dimensions: [{ key: "posts", label: "博主用户名", hint: "例如 @PlayStation" }],
   });
   Aurora.register(def);
 })();
