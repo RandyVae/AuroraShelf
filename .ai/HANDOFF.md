@@ -1,4 +1,17 @@
-## 最新交接：2027-01-02 — 禁漫天堂（JM）API/CDN/對沖競速緊急修復與直接發佈 · v2.22.7 (Build 294)
+## 最新交接：2027-01-02 — 零虛擬機純代碼全源刺探體系＋每 3 天自動刺探排程 · 維持 v2.22.7 (Build 294)
+
+### 本次完成
+1. **規則與門檻切換（0 虛擬機）**：同步更新項目 `AGENTS.md` 與全局 `~/.gemini/config/plugins/agent-memory/rules/AGENTS.md`（2.6–2.9 節），日常源刺探、修源、插件更新與代碼級發版全程嚴禁啟動模擬器；僅重大 UI 佈局/原生渲染改動或用戶顯式要求時串行啟用 Release 模擬器。
+2. **一鍵零虛擬機刺探工具鏈（`./scripts/run_headless_source_audit.sh`）**：
+   - `tools/plugin-runner/run.mjs --probe-live`（52 插件批量實網 + `domains` 白名單 + 系統代理 + 門禁分類 + 1 次重試）。
+   - `scripts/probe_all_sources.mjs`（57 文件 SHA-256 & 10 主鏡像雙端一致性 + 34 站 HTTP 預檢）。
+   - `scripts/diagnose_sources.swift`（macOS 原生 `URLSession`/TLS 33 項全覆蓋，0 iOS 模擬器）。
+   - `FullSystemSourceProbeTest.kt`（補齊漫畫封面與第一章正片字節解碼）與 `ForumSourcesTest.kt`（補齊 `t66y`/`t906` 帖子樓層解析）。
+3. **首輪實跑驗證（143s，0 模擬器在線）**：全 4 階段 `EXIT 0`——雙端一致 PASS、34 站 `30/4/0`、52 插件 `39/13/0`（`x_creator` `@PlayStation` 11 條/`67ms`、`ao3_novel` 429 限流門禁）、macOS `URLSession` `33/33 PASS`、JVM `19/19` 視頻 + `19/19` `[GROW]` + `10/10` 免登漫畫封面與正片圖 + `2/2` 直播 + 論壇 `10/10`（`t66y` 6 樓、`t906` 4 樓）。
+4. **定時任務替換**：移除 `netgrey-weekly-source-audit`，新建 **`Netgrey · 每3天零虛擬機全源代碼刺探與自動修復發版`**（`CRON_TZ=Asia/Hong_Kong 0 21 */3 * *`，發現非門禁故障自動雙端修復並零虛擬機編譯簽名全渠道發版，待用戶在 Automations Dashboard 開啟）。
+5. **未發版說明**：客戶端業務代碼零變動且 0 非門禁源失效，保持 `v2.22.7 (Build 294)` 不重複上傳 OTA/TestFlight。
+
+## 历史交接：2027-01-02 — 禁漫天堂（JM）API/CDN/對沖競速緊急修復與直接發佈 · v2.22.7 (Build 294)
 
 ### 本次完成
 1. **根因定位（實網探測確認）**：`www.cdnhjk.net` 首頁清單劣化至 `7.64s`、`album` 與 `chapter_view_template` 讀逾時；而 `www.cdngwc.net`（`0.52–0.74s`）、`.club`、`.cc`、`www.cdnbea.net`（`0.88s`）及全部 5 個 `jm-cdn` 節點均正常秒開。

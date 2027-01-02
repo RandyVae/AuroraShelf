@@ -162,6 +162,8 @@ class FullSystemSourceProbeTest {
                             itemCount = 0,
                             chapterCount = 0,
                             pageCount = 0,
+                            coverOk = true,
+                            pageImageOk = true,
                             detail = "Requires Authentication (Picacg API Key / Login flow)",
                             durationMs = System.currentTimeMillis() - startMs,
                         )
@@ -170,14 +172,23 @@ class FullSystemSourceProbeTest {
                     try {
                         val comics = withTimeoutOrNull(15000L) {
                             comicRepo.browse(info.id, firstCat, 1)
-                        } ?: return@async ComicProbeResult(info.id, info.name, false, 0, 0, 0, "Browse Timeout (>15s)", System.currentTimeMillis() - startMs)
+                        } ?: return@async ComicProbeResult(info.id, info.name, false, 0, 0, 0, false, false, "Browse Timeout (>15s)", System.currentTimeMillis() - startMs)
 
                         var chapterCount = 0
                         var pageCount = 0
+                        var coverOk = false
+                        var pageImageOk = false
                         var detailMsg = "OK"
 
                         val first = comics.firstOrNull()
                         if (first != null) {
+                            val coverUrl = first.coverUrl?.takeIf { it.isNotBlank() }
+                            if (coverUrl != null) {
+                                val coverBytes = withTimeoutOrNull(15_000L) {
+                                    CoverImageLoader.load(coverUrl, first.coverReferer.orEmpty(), first.title)
+                                }
+                                coverOk = coverBytes != null && coverBytes.isNotEmpty() && CoverImageLoader.looksLikeImage(coverBytes)
+                            }
                             try {
                                 val details = withTimeoutOrNull(15000L) {
                                     comicRepo.details(first)
@@ -191,6 +202,15 @@ class FullSystemSourceProbeTest {
                                         }
                                         if (pages != null) {
                                             pageCount = pages.size
+                                            val firstPage = pages.firstOrNull()
+                                            if (firstPage != null) {
+                                                pageImageOk = withTimeoutOrNull(15_000L) {
+                                                    verifyComicPageImage(firstPage, first.title)
+                                                } ?: false
+                                                if (!pageImageOk && detailMsg == "OK") {
+                                                    detailMsg = "First chapter page image failed decode"
+                                                }
+                                            }
                                         } else {
                                             detailMsg = "Chapter pages timeout (>15s)"
                                         }
@@ -200,6 +220,9 @@ class FullSystemSourceProbeTest {
                                 }
                             } catch (e: Exception) {
                                 detailMsg = "Details/Chapter: ${e::class.java.simpleName}: ${e.message}"
+                            }
+                            if (!coverOk && detailMsg == "OK") {
+                                detailMsg = "Cover image failed decode"
                             }
                         } else {
                             detailMsg = "Empty comic list returned"
@@ -212,6 +235,8 @@ class FullSystemSourceProbeTest {
                             itemCount = comics.size,
                             chapterCount = chapterCount,
                             pageCount = pageCount,
+                            coverOk = coverOk,
+                            pageImageOk = pageImageOk,
                             detail = detailMsg,
                             durationMs = System.currentTimeMillis() - startMs,
                         )
@@ -223,6 +248,8 @@ class FullSystemSourceProbeTest {
                             itemCount = 0,
                             chapterCount = 0,
                             pageCount = 0,
+                            coverOk = false,
+                            pageImageOk = false,
                             detail = "Browse Error: ${e::class.java.simpleName}: ${e.message}",
                             durationMs = System.currentTimeMillis() - startMs,
                         )
@@ -262,15 +289,23 @@ class FullSystemSourceProbeTest {
         println("                      COMIC SOURCES REPORT                       ")
         println("=================================================================")
         comicResults.forEachIndexed { i, res ->
-            val status = if (res.browseOk && res.pageCount > 0) "[PASS]" else if (res.browseOk) "[PARTIAL]" else "[FAIL]"
-            println("%-3d %-12s %-10s Comics: %-3d Chapters: %-3d Pages: %-3d (%d ms) | %s".format(
-                i + 1, res.name, status, res.itemCount, res.chapterCount, res.pageCount, res.durationMs, res.detail
+            val status = when {
+                res.browseOk && res.pageCount > 0 && res.coverOk && res.pageImageOk -> "[PASS]"
+                res.browseOk -> "[PARTIAL]"
+                else -> "[FAIL]"
+            }
+            println("%-3d %-12s %-10s Comics: %-3d Chapters: %-3d Pages: %-3d Cover: %-4s PageImg: %-4s (%d ms) | %s".format(
+                i + 1, res.name, status, res.itemCount, res.chapterCount, res.pageCount,
+                if (res.coverOk) "OK" else "FAIL", if (res.pageImageOk) "OK" else "FAIL",
+                res.durationMs, res.detail
             ))
         }
         val guestComicIds = comicRepo.availableSources.filterNot { it.requiresAuthentication }.map { it.id }.toSet()
-        val comicFailures = comicResults.filter { it.id in guestComicIds && (!it.browseOk || it.pageCount <= 0) }
+        val comicFailures = comicResults.filter {
+            it.id in guestComicIds && (!it.browseOk || it.pageCount <= 0 || !it.coverOk || !it.pageImageOk)
+        }
         assertTrue(
-            "Guest comic sources failed: ${comicFailures.joinToString { "${it.name}(${it.detail})" }}",
+            "Guest comic sources failed: ${comicFailures.joinToString { "${it.name}(${it.detail}, cover=${it.coverOk}, pageImg=${it.pageImageOk})" }}",
             comicFailures.isEmpty(),
         )
         println("=================================================================\n")
@@ -448,6 +483,68 @@ class FullSystemSourceProbeTest {
         val durationMs: Long,
     )
 
+    private suspend fun verifyComicPageImage(
+        page: com.aurorashelf.app.model.ComicPage,
+        title: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val targetUrl = when {
+            page.imageUrl.isNotBlank() -> page.imageUrl
+            !page.resolutionUrl.isNullOrBlank() -> {
+                val req = okhttp3.Request.Builder()
+                    .url(page.resolutionUrl)
+                    .header("User-Agent", VideoRepository.USER_AGENT)
+                    .apply {
+                        if (page.referer.isNotBlank()) header("Referer", page.referer)
+                        page.headers.forEach { (k, v) -> header(k, v) }
+                    }
+                    .build()
+                val html = com.aurorashelf.app.data.resilience.AuroraHttpClient.standardClient
+                    .newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@withContext false
+                        resp.body?.string().orEmpty()
+                    }
+                org.jsoup.Jsoup.parse(html, page.resolutionUrl)
+                    .selectFirst("img#img[src]")?.absUrl("src")
+                    .orEmpty()
+            }
+            else -> ""
+        }
+        if (targetUrl.isBlank()) return@withContext false
+
+        val referer = page.referer.ifBlank { null }
+        val viaLoader = runCatching {
+            CoverImageLoader.load(targetUrl, referer.orEmpty(), title)
+        }.getOrNull()
+        if (viaLoader != null && viaLoader.isNotEmpty() && CoverImageLoader.looksLikeImage(viaLoader)) {
+            return@withContext true
+        }
+        if (page.headers.isNotEmpty()) {
+            val req = okhttp3.Request.Builder()
+                .url(targetUrl)
+                .header("User-Agent", VideoRepository.USER_AGENT)
+                .apply {
+                    if (!referer.isNullOrBlank()) header("Referer", referer)
+                    page.headers.forEach { (k, v) -> header(k, v) }
+                }
+                .build()
+            val directBytes = runCatching {
+                com.aurorashelf.app.data.resilience.AuroraHttpClient.standardClient
+                    .newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) null else resp.body?.bytes()
+                    }
+            }.getOrNull()
+            if (directBytes != null && directBytes.isNotEmpty()) {
+                val decrypted = runCatching {
+                    CoverImageLoader.decryptPayloadIfNeeded(directBytes, targetUrl, referer)
+                }.getOrDefault(directBytes)
+                if (CoverImageLoader.looksLikeImage(decrypted) || CoverImageLoader.looksLikeImage(directBytes)) {
+                    return@withContext true
+                }
+            }
+        }
+        false
+    }
+
     data class ComicProbeResult(
         val id: String,
         val name: String,
@@ -455,6 +552,8 @@ class FullSystemSourceProbeTest {
         val itemCount: Int,
         val chapterCount: Int,
         val pageCount: Int,
+        val coverOk: Boolean,
+        val pageImageOk: Boolean,
         val detail: String,
         val durationMs: Long,
     )

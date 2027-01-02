@@ -69,43 +69,40 @@ Check `git status` before editing. Update `.ai` after each meaningful stage. Rec
 
 ## 缺陷修复后全源连通性与 UI 防错位全量核验规范（核心强制）
 
-- **全源连通性全量核验（核心强制）**：
-  任何缺陷修复（Bug Fix）、数据源网络策略调整或数据模型重构后，**严禁仅测试当前改动的单个源即草率交付**。必须对工程内支持的全部源进行一次全量连通性与解析可用性检查（涵盖 18 个视频流媒体源、黄果短剧源、漫画源、直播源、社区论坛源、图床 CDN 等）：
-  1. 验证 Feed 列表数据解析返回有效项目；
-  2. 验证封面与切片图片通过防盗链/代理加载正常解码；
-  3. 验证播放直链或切片解析成功且协议有效（无 SSL/TLS 证书握手阻断、无 403 跨域拦截、无协程/Task 自身死锁）；
-  4. 可直接执行全源探针自动化测试：`TEST_RUNNER_RUN_IOS_LIVE_SOURCE_AUDIT=1 xcodebuild test -project ios/AuroraShelf.xcodeproj -scheme AuroraShelf -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:AuroraShelfTests/LiveVideoSourceAuditTests`。
-- **UI 多形态防错位与防截断核验（核心强制）**：
-  任何缺陷修复或界面调整后，**必须对全链路 UI 进行系统性防错位与防溢出核验**：
-  1. 严禁出现布局错位、元素腰斩、文字省略截断（如“...”）、图文重叠、边距塌陷或超出视口等视觉回归问题；
-  2. 必须覆盖多端与不同设备视口断点（iPhone 标准窄屏 393pt、Duo 外屏折叠态 466×678pt、内屏展开态 669×951pt、iPad Pro 宽屏与横竖屏翻转）；
-  3. 必须核验核心控制组（如 Slots 下注辅助条、播放器悬浮按键、TabBar 胶囊、设置页列表）的光学居中与自适应排布，确保原生质感与零错位呈现。
+- **全源连通性全量核验（默认纯代码零虚拟机，核心强制）**：
+  任何缺陷修复（Bug Fix）、数据源网络策略调整或数据模型重构后，**严禁仅测试当前改动的单个源即草率交付**。默认**全程 0 虚拟机 / 0 模拟器**，在宿主机纯代码层执行一键全源实网刺探，覆盖全部原生视频源、黄果短剧、漫画源（含封面与正片图片字节解码）、直播源、社区论坛版块与帖子详情解析、52 个 JS 插件及双端镜像/插件一致性：
+  ```sh
+  ./scripts/run_headless_source_audit.sh
+  ```
+  1. 验证 Feed / 列表数据解析返回有效项目；
+  2. 验证封面与漫画正片图片通过防盗链 / AES 解密正常解码（校验真实图片魔数）；
+  3. 验证播放直链或 HLS 清单与首片正常返回且协议有效（无 SSL/TLS 阻断、无 403 跨域拦截、无超时卡死）；
+  4. **严禁**为了日常测源或修源启动 iOS Simulator（`xcrun simctl`）或 Android Emulator（`emulator`）。
+- **UI 多形态防错位与防截断核验（仅在涉及 UI 布局/渲染改动时执行）**：
+  当任务实质修改界面布局、组件样式或原生渲染控件时，须对受影响链路进行系统性防错位与防溢出核验，覆盖多端视口断点（iPhone 标准窄屏 393pt、Duo 外屏 466×678pt、内屏 669×951pt、iPad Pro 宽屏与横竖屏翻转）。
 
-## 模拟器核验必须与交付包一致规范（核心强制）
+## 模拟器核验必须与交付包一致规范（仅在 UI 重大改动或用户要求时适用）
 
-- **构建一致性（核心强制）**：
-  在模拟器中进行全源连通性检查、UI 走查或功能验收时，**严禁使用独立无混淆的 Debug 内部工程或未签名的临时缓存进行检验**。必须采用**与最终推送给用户、发布到 OTA 服务器与 GitHub Releases 相同构建级别、相同混淆配置（Release 模式、开启 R8/ProGuard/代码优化与签名规则）的正式交付包产物**（或直接将打包生成的 Release APK / 签名 App 安装至模拟器中进行实测走查）。
-- **杜绝环境脱节**：
-  严禁出现「模拟器跑 Debug 模式显示正常，但推送给用户的 Release 包因 R8 混淆/裁剪、资源优化或配置差异导致源打不开、UI 崩溃或白屏」的脱节状态。模拟器检验结论必须 100% 代表交付给用户的真实运行体验。
+- **适用边界**：日常源刺探、网站改版/域名迁移/防盗链/WAF/AES 解析修复、JS 插件更新与代码级发版**均不启动任何模拟器**。
+- **构建一致性（启用模拟器时强制）**：
+  仅当进行重大 UI 布局重构、系统原生播放器渲染控件改动，或用户明确要求模拟器视觉走查时，才启用模拟器；且**严禁使用独立无混淆的 Debug 内部工程或未签名的临时缓存进行检验**，必须采用与最终推送给用户、OTA 服务器与 GitHub Releases 相同构建级别与混淆配置的正式交付包产物（Release 模式、开启 R8/ProGuard 与正式签名规则）。
 
-## 发布前双端模拟器全规模检查硬门槛规范（核心强制）
+## 发布前验证硬门槛规范（默认零虚拟机，核心强制）
 
-- **生效前提**：任何新版本发布动作（包括但不限于 `./scripts/publish_ota.sh Release`、`./scripts/publish_testflight.sh`、创建发布 Tag 或 GitHub Release）前，**必须先执行一次完整的双端模拟器全规模检查**。
-- **检查内容（全量覆盖，缺一不可）**：
-  1. **全部视频源**：检查全部视频源、短剧源与直播源，确认列表、解析与真实播放出画均正常；
-  2. **全部论坛源**：检查所有论坛版块加载、翻页、帖子详情打开与图文内容展示均正常；
-  3. **全部图片/漫画源**：检查所有漫画源与图片 CDN，确认封面与正文高清图片均能正常加载、解码展示；
-  4. **游戏功能**：实测进入内置游戏，确认大厅与核心玩法交互、音频、存档均正常使用、无 Bug 或报错。
-- **测试环境（双端必测）**：
-  必须在 **iOS 模拟器**（iPhone + iPad 与交付一致的 Release 级构建）与 **Android 模拟器**（与交付一致的 R8 Release APK）中分别真实执行检查，严禁仅靠单端测试或离线单测替代模拟器全量实测。
-- **发布硬条件**：
-  **测试全部通过以后才可以发布，绝对不可以随意发布**；若检查中发现任何失败项，必须阻断发布直至问题修复并重测全绿。
+- **路径 1 · 数据源 / 网络协议 / 解析器 / 插件巡检与修复发版（默认路径，全程 0 虚拟机）**：
+  执行任何新版本发布（`./scripts/publish_ota.sh Release`、`./scripts/publish_testflight.sh`、Git Tag / GitHub Release）前，必须在宿主机纯代码层完成以下全部检查并通过（**严禁启动 iOS Simulator 或 Android Emulator**）：
+  1. `./scripts/run_headless_source_audit.sh` 全绿（双端镜像与插件 SHA-256 一致、52 个 JS 插件离线校验 + 实网探针、macOS `URLSession` 原生 TLS/HTTP2 检查、Android JVM `FullSystemSourceProbeTest` + `ForumSourcesTest` 涵盖全部 19 视频、10 免登漫画封面与正片图、2 直播、论坛列表与帖子楼层解析）；
+  2. 双端宿主机离线单元测试（`./gradlew testDebugUnitTest`）通过；
+  3. 双端正式签名混淆 Release 编译校验通过（Android `./gradlew lintVitalRelease assembleRelease` + `zipalign -c -P 16 4` + `apksigner verify`，iOS `./scripts/build_ios_signed.sh Release`）。
+- **路径 2 · 重大 UI 布局重构 / 原生渲染控件改动 / 用户显式要求模拟器走查**：
+  在完成路径 1 的基础上，按单台串行、与交付包一致的正式 Release 产物执行模拟器视觉验收，测完立即关闭并销毁临时设备。
+- **诚实门禁边界**：严禁绕过任何验证码、Cloudflare Turnstile、登录墙、18+ 确认或用户自定义服务端配置门禁；仅阻断非门禁源的真实故障。
 
 ## 本地模拟器最小化与防爆盘规范（核心强制）
 
-- **单台串行、用完即关（核心强制）**：
-  1. **平时 0 台常驻**：日常改代码、静态分析、纯编译或离线单测时，严禁挂着任何空闲 iOS / Android 模拟器；
-  2. **任意时刻最多 1 台在线**：执行发布前全规模检查时，必须严格**串行**——先启 `iPhone 18 Pro` 验完立即 `xcrun simctl shutdown all` → 再临时创建/启动 `iPad Pro 13-inch (M5)` 验完立即关闭并删除（`xcrun simctl delete <udid>`）→ 再启 `netgrey_phone` 验完立即 `adb emu kill`。严禁同时开机多台模拟器挤爆 18 GB 内存引发 20+ GB Swap 与后台下载 `MobileAsset` / 壁纸数据；
+- **默认 0 台、按需单台串行、用完即关（核心强制）**：
+  1. **日常全程 0 台常驻**：源刺探、修源、改代码、静态分析、纯编译、离线单测及代码级发版期间，严禁开机任何 iOS / Android 模拟器；
+  2. **仅在 UI 走查或用户要求时串行启用（任意时刻最多 1 台在线）**：先启 `iPhone 18 Pro` 验完立即 `xcrun simctl shutdown all` → 再按需临时创建/启动 `iPad Pro 13-inch (M5)` 验完立即关闭并删除（`xcrun simctl delete <udid>`）→ 再启 `netgrey_phone` 验完立即 `adb emu kill`。严禁同时开机多台模拟器挤爆内存引发 Swap 与后台下载 `MobileAsset` / 壁纸数据；
   3. **设备数量最小化**：本机长期仅保留 **1 份 iOS Runtime** + **1 台 `iPhone 18 Pro`**（定期 `erase` 保持 `< 2 GB`）+ **1 台 `netgrey_phone` AVD**（`disk.dataPartition.size=4G`、关闭本地快照、`~/Library/Android/sdk` 软链指向 `/opt/homebrew/share/android-commandlinetools`）。
 - **构建缓存单一复用（核心强制）**：
   1. **严禁新建带版本号/任务名的临时 `-derivedDataPath`**（如 `ios-v243-tests-iphone`、`sim_release_v273`）；

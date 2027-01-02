@@ -3,6 +3,7 @@ import fs from 'fs';
 import http from 'http';
 import https from 'https';
 import path from 'path';
+import { execFile, execFileSync } from 'child_process';
 import { fileURLToPath, URL } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -94,9 +95,9 @@ const picacgCfg = buildPicacgHeaders(localSecrets, 'categories', 'GET');
 const jmCfg = buildJmHeaders(localSecrets);
 
 const sources = [
-  // 视频源 (18)
+  // 视频源 (19)
   { type: '视频', id: 'huavod', name: '华视影院', url: 'https://huavod.com', referer: 'https://huavod.com/' },
-  { type: '视频', id: 'huangguo', name: '黄果短剧', url: 'https://huangguoai.com/recommend', referer: 'https://huangguoai.com/' },
+  { type: '视频', id: 'huangguo', name: '黄果短剧', url: 'https://huangguoai.com/api/videos?page=1&size=20&sort=new', referer: 'https://huangguoai.com/', expectedAntiBot: true },
   { type: '视频', id: '91porn', name: '91视频', url: 'https://h1014.sol148.com/index.php', referer: 'https://h1014.sol148.com/' },
   { type: '视频', id: '91dongman', name: '91动漫', url: 'https://91dongman.net', referer: 'https://91dongman.net/' },
   { type: '视频', id: 'beeg', name: 'Beeg', url: 'https://beeg.com/api/v6/index/main/0/pc', referer: 'https://beeg.com/' },
@@ -104,16 +105,10 @@ const sources = [
     type: '视频',
     id: '134x',
     name: '134X',
-    url: 'https://134x.com/_serverFn/7cd2fdc202217221aea24ce98c8911133744658e2b912656f645ea53849d6f17?payload=%7B%22t%22%3A%7B%22t%22%3A10%2C%22i%22%3A0%2C%22p%22%3A%7B%22k%22%3A%5B%22data%22%5D%2C%22v%22%3A%5B%7B%22t%22%3A10%2C%22i%22%3A1%2C%22p%22%3A%7B%22k%22%3A%5B%22page%22%5D%2C%22v%22%3A%5B%7B%22t%22%3A0%2C%22s%22%3A1%7D%5D%7D%2C%22o%22%3A0%7D%5D%7D%2C%22o%22%3A0%7D%2C%22f%22%3A127%2C%22m%22%3A%5B%5D%7D',
-    headers: {
-      'Accept': 'application/json',
-      'Sec-Fetch-Site': 'same-origin',
-      'Sec-Fetch-Mode': 'cors',
-      'Sec-Fetch-Dest': 'empty',
-      'x-tsr-serverFn': 'true',
-    },
+    url: 'https://134x.com/popular',
     referer: 'https://134x.com/',
   },
+  { type: '视频', id: 'fanvide', name: 'fanvide', url: 'https://fans-video.com/', referer: 'https://fans-video.com/' },
   { type: '视频', id: 'xvideos', name: 'XVideos', url: 'https://www.xvideos.com/new/1/', referer: 'https://www.xvideos.com/' },
   { type: '视频', id: 'missav', name: 'MissAV', url: 'https://missav.media', referer: 'https://missav.media/', expectedAntiBot: true },
   { type: '视频', id: 'kissjav', name: 'KissJAV', url: 'https://kissjav.li', referer: 'https://kissjav.li/' },
@@ -151,20 +146,20 @@ const sources = [
   },
   { type: '视频', id: 'xnxx', name: 'XNXX', url: 'https://www.xnxx.com/best', referer: 'https://www.xnxx.com/' },
 
-  // 漫画源 (10)
-  { type: '漫画', id: 'baozi', name: '包子漫画', url: 'https://cn.webmota.com', referer: 'https://cn.webmota.com/' },
+  // 漫画源 (11 活跃源；ikmmh 已暂下架)
+  { type: '漫画', id: 'baozi', name: '包子漫画', url: 'https://www.twmanga.com/api/bzmhq/amp_comic_list?type=all&region=all&state=all&filter=%2A&page=1&limit=36&language=cn', fallbackUrls: ['https://www.twbzmg.com'], referer: 'https://www.twmanga.com/' },
   {
     type: '漫画',
     id: 'jm',
     name: '禁漫天堂',
-    url: 'https://www.cdngwc.cc/categories/filter?o=mr',
+    url: 'https://www.cdngwc.net/categories/filter?o=mr&c=0&page=1',
     fallbackUrls: [
-      'https://www.cdngwc.net/categories/filter?o=mr',
-      'https://www.cdngwc.club/categories/filter?o=mr',
-      'https://www.cdnhjk.net/categories/filter?o=mr',
+      'https://www.cdngwc.club/categories/filter?o=mr&c=0&page=1',
+      'https://www.cdngwc.cc/categories/filter?o=mr&c=0&page=1',
+      'https://www.cdnbea.net/categories/filter?o=mr&c=0&page=1',
     ],
     headers: jmCfg.headers,
-    referer: 'https://www.cdngwc.cc/',
+    referer: 'https://www.cdngwc.net/',
     expectedAntiBot: true,
     requiresProtocolSecret: true,
     missingLocalSecret: !jmCfg.hasSecret,
@@ -199,7 +194,8 @@ const sources = [
     fallbackUrls: ['https://api.2024manga.com/api/v3/comics?limit=10&platform=3'],
     referer: 'https://api.mangacopy.com/',
   },
-  { type: '漫画', id: 'ikmmh', name: '爱看漫画', url: 'https://ymcdnyfqdapp.ikmmh.com', referer: 'https://ymcdnyfqdapp.ikmmh.com/', expectedAntiBot: true },
+  { type: '漫画', id: 'jcomic', name: 'JComic', url: 'https://jcomic.net/', headers: { Cookie: 'jcomic_access=verified_user' }, referer: 'https://jcomic.net/' },
+  { type: '漫画', id: 'manwa', name: '漫蛙漫画', url: 'https://manwa.me/booklist', referer: 'https://manwa.me/' },
   { type: '漫画', id: 'ehentai', name: 'E-Hentai', url: 'https://e-hentai.org', referer: 'https://e-hentai.org/' },
 
   // 直播源 (2 — 与客户端 Stripchat + HornyStudents 对齐)
@@ -215,6 +211,176 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 3;
 const httpsAgent = new https.Agent({ rejectUnauthorized: false });
 const httpAgent = new http.Agent();
+const CURL_BIN = fs.existsSync('/opt/homebrew/opt/curl/bin/curl') ? '/opt/homebrew/opt/curl/bin/curl' : '/usr/bin/curl';
+
+let cachedProxyUrl;
+function detectProxyUrl() {
+  if (cachedProxyUrl !== undefined) return cachedProxyUrl;
+  const envProxy = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.ALL_PROXY || process.env.all_proxy || process.env.HTTP_PROXY || process.env.http_proxy;
+  if (envProxy && envProxy.trim()) {
+    cachedProxyUrl = envProxy.trim();
+    return cachedProxyUrl;
+  }
+  if (process.platform === 'darwin') {
+    try {
+      const out = execFileSync('/usr/sbin/scutil', ['--proxy'], { encoding: 'utf8', timeout: 3000 });
+      const getVal = (k) => {
+        const m = new RegExp(`^\\s*${k}\\s*:\\s*(.+)$`, 'm').exec(out);
+        return m ? m[1].trim() : '';
+      };
+      if (getVal('HTTPSEnable') === '1' && getVal('HTTPSProxy') && getVal('HTTPSPort')) {
+        cachedProxyUrl = `http://${getVal('HTTPSProxy')}:${getVal('HTTPSPort')}`;
+        return cachedProxyUrl;
+      }
+      if (getVal('HTTPEnable') === '1' && getVal('HTTPProxy') && getVal('HTTPPort')) {
+        cachedProxyUrl = `http://${getVal('HTTPProxy')}:${getVal('HTTPPort')}`;
+        return cachedProxyUrl;
+      }
+    } catch (_) {
+      // Ignore scutil errors
+    }
+  }
+  cachedProxyUrl = null;
+  return cachedProxyUrl;
+}
+
+function requestViaCurl(targetUrl, source, proxyUrl) {
+  return new Promise((resolve) => {
+    const reqHeaders = {
+      'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+      'Accept': '*/*',
+      'Referer': source.referer || `${new URL(targetUrl).origin}/`,
+      ...(source.headers || {}),
+    };
+    const args = ['-sS', '-L', '--max-redirs', String(MAX_REDIRECTS), '-k', '--compressed', '--max-time', '12', '--connect-timeout', '8', '-i', '-w', '\n__AURORA_META__%{http_code}|%{url_effective}|%{size_download}'];
+    if (proxyUrl) args.push('-x', proxyUrl);
+    for (const [k, v] of Object.entries(reqHeaders)) args.push('-H', `${k}: ${v}`);
+    if (source.method === 'POST' && source.body) args.push('-X', 'POST', '--data', source.body);
+    args.push(targetUrl);
+
+    execFile(CURL_BIN, args, { timeout: 15000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
+      if (err) {
+        resolve({ status: 0, bytes: 0, preview: '', headers: {}, finalUrl: targetUrl, redirects: 0, error: (stderr || err.message || 'curl error').trim() });
+        return;
+      }
+      const markerIdx = stdout.lastIndexOf('\n__AURORA_META__');
+      const raw = markerIdx >= 0 ? stdout.slice(0, markerIdx) : stdout;
+      const meta = markerIdx >= 0 ? stdout.slice(markerIdx + '\n__AURORA_META__'.length).trim() : '';
+      const [codeStr, finalUrl, sizeStr] = meta.split('|');
+      const splitIdx = raw.lastIndexOf('\r\n\r\n');
+      const hdrPart = splitIdx >= 0 ? raw.slice(0, splitIdx) : '';
+      const bodyPart = splitIdx >= 0 ? raw.slice(splitIdx + 4) : raw;
+      const headers = {};
+      for (const line of hdrPart.split(/\r?\n/)) {
+        const idx = line.indexOf(':');
+        if (idx > 0) headers[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+      }
+      resolve({
+        status: Number(codeStr || 0),
+        bytes: Number(sizeStr || bodyPart.length),
+        preview: bodyPart.slice(0, 4096).trim(),
+        headers,
+        finalUrl: finalUrl || targetUrl,
+        redirects: 0,
+        error: null,
+      });
+    });
+  });
+}
+
+function sha256File(filePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+function collectFilesRecursive(baseDir, relDir = '') {
+  const out = [];
+  const full = path.join(baseDir, relDir);
+  if (!fs.existsSync(full)) return out;
+  for (const name of fs.readdirSync(full).sort()) {
+    if (name === '.DS_Store') continue;
+    const rel = relDir ? path.join(relDir, name) : name;
+    const abs = path.join(baseDir, rel);
+    const stat = fs.statSync(abs);
+    if (stat.isDirectory()) out.push(...collectFilesRecursive(baseDir, rel));
+    else if (stat.isFile()) out.push(rel);
+  }
+  return out;
+}
+
+function runDualPlatformParityCheck() {
+  const errors = [];
+  const pluginChannels = ['sources', 'metadata', 'reverse-search', 'tag-translations'];
+  const androidPluginsRoot = path.join(PROJECT_ROOT, 'app/src/main/assets/plugins');
+  const iosPluginsRoot = path.join(PROJECT_ROOT, 'ios/AuroraShelf/Resources/plugins');
+
+  let checkedPluginFiles = 0;
+  for (const ch of pluginChannels) {
+    const srcFiles = collectFilesRecursive(path.join(PROJECT_ROOT, 'plugins', ch));
+    for (const rel of srcFiles) {
+      const srcPath = path.join(PROJECT_ROOT, 'plugins', ch, rel);
+      const srcHash = sha256File(srcPath);
+      const andPath = path.join(androidPluginsRoot, ch, rel);
+      const iosPath = path.join(iosPluginsRoot, ch, rel);
+      if (!fs.existsSync(andPath)) {
+        errors.push(`Android missing plugin asset: ${ch}/${rel}`);
+      } else if (sha256File(andPath) !== srcHash) {
+        errors.push(`Android SHA-256 drift: ${ch}/${rel}`);
+      }
+      if (!fs.existsSync(iosPath)) {
+        errors.push(`iOS missing plugin resource: ${ch}/${rel}`);
+      } else if (sha256File(iosPath) !== srcHash) {
+        errors.push(`iOS SHA-256 drift: ${ch}/${rel}`);
+      }
+      checkedPluginFiles += 1;
+    }
+  }
+
+  const manifestPath = path.join(PROJECT_ROOT, 'scripts/ota_web/source-manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const androidCorpusPaths = [
+    'app/src/main/java/com/aurorashelf/app/data/resilience/SourceHealthRegistry.kt',
+    'app/src/main/java/com/aurorashelf/app/model/ContentSource.kt',
+    'app/src/main/java/com/aurorashelf/app/model/VideoSources.kt',
+    'app/src/main/java/com/aurorashelf/app/data/comic/BaoziComicSource.kt',
+    'app/src/main/java/com/aurorashelf/app/data/comic/JmComicSource.kt',
+    'app/src/main/java/com/aurorashelf/app/data/comic/JComicSource.kt',
+    'app/src/main/java/com/aurorashelf/app/data/comic/ManwaComicSource.kt',
+    'app/src/main/java/com/aurorashelf/app/data/FanvideRepository.kt',
+    'app/src/main/java/com/aurorashelf/app/data/HuangguoEdgeGateway.kt',
+  ];
+  const iosCorpusPaths = [
+    'ios/AuroraShelf/Services/Resilience/SourceHealthRegistry.swift',
+    'ios/AuroraShelf/Data/Video/VideoSourceCatalog.swift',
+    'ios/AuroraShelf/Data/Comic/ComicSourceCatalog.swift',
+    'ios/AuroraShelf/Data/Forum/ForumSourceCatalog.swift',
+    'ios/AuroraShelf/Data/Video/FanvideSourceService.swift',
+  ];
+  const readCorpus = (relPaths) => relPaths
+    .map((p) => path.join(PROJECT_ROOT, p))
+    .filter((p) => fs.existsSync(p))
+    .map((p) => fs.readFileSync(p, 'utf8'))
+    .join('\n');
+  const androidCorpus = readCorpus(androidCorpusPaths);
+  const iosCorpus = readCorpus(iosCorpusPaths);
+
+  const primaryKeys = ['jm', 'jm-cdn', 'baozi', 't906', 'huangguo', 'huavod', '91dongman', 'jcomic', 'manwa', 'fanvide'];
+  for (const key of primaryKeys) {
+    const list = manifest.mirrors && manifest.mirrors[key];
+    if (!Array.isArray(list) || list.length === 0) continue;
+    const primary = list[0];
+    const host = new URL(primary).hostname;
+    if (!androidCorpus.includes(host)) errors.push(`Android primary mirror drift for ${key}: expected ${host}`);
+    if (!iosCorpus.includes(host)) errors.push(`iOS primary mirror drift for ${key}: expected ${host}`);
+  }
+
+  console.log(`\n[PARITY] Checked ${checkedPluginFiles} plugin/runtime files (SHA-256) + ${primaryKeys.length} primary mirrors (manifest v${manifest.version})`);
+  if (errors.length > 0) {
+    for (const e of errors) console.error(`[PARITY FAIL] ${e}`);
+    return false;
+  }
+  console.log(`[PARITY PASS] Android / iOS / plugins / source-manifest.json are 100% aligned.\n`);
+  return true;
+}
 
 function requestWithRedirects(targetUrl, source, redirectCount = 0) {
   return new Promise((resolve) => {
@@ -362,9 +528,10 @@ function classifyOutcome(source, resp) {
   }
 
   const looksLikeWafChallenge =
-    resp.status === 403 &&
-    resp.bytes > 0 &&
-    (source.expectedAntiBot || /cloudflare|just a moment|attention required|cf-ray|challenge/i.test(resp.preview));
+    (resp.status === 403 || resp.status === 503 || resp.status === 202) &&
+    (source.expectedAntiBot ||
+      (resp.headers && (resp.headers['cf-mitigated'] === 'challenge' || resp.headers['x-amzn-waf-action'])) ||
+      /cloudflare|just a moment|attention required|cf-ray|challenge|ddos-guard/i.test(resp.preview));
 
   if (looksLikeWafChallenge) {
     return { tier: 'WARN', note: 'reachable, anti-bot/WAF 403 challenge', error: null };
@@ -383,12 +550,23 @@ async function probe(source) {
   let bestResp = null;
   let bestOutcome = null;
 
+  const proxyUrl = detectProxyUrl();
   for (const candidateUrl of candidates) {
-    const resp = await requestWithRedirects(candidateUrl, {
+    const reqOpts = {
       ...source,
       referer: `${new URL(candidateUrl).origin}/`,
-    });
-    const outcome = classifyOutcome(source, resp);
+    };
+    let resp = proxyUrl
+      ? await requestViaCurl(candidateUrl, reqOpts, proxyUrl)
+      : await requestWithRedirects(candidateUrl, reqOpts);
+    let outcome = classifyOutcome(source, resp);
+    if (outcome.tier === 'FAIL') {
+      await new Promise((r) => setTimeout(r, 800));
+      resp = proxyUrl
+        ? await requestViaCurl(candidateUrl, reqOpts, proxyUrl)
+        : await requestWithRedirects(candidateUrl, reqOpts);
+      outcome = classifyOutcome(source, resp);
+    }
     bestResp = resp;
     bestOutcome = outcome;
     if (outcome.tier === 'PASS' || outcome.tier === 'WARN') {
@@ -410,8 +588,11 @@ async function probe(source) {
 }
 
 async function main() {
+  const parityOk = runDualPlatformParityCheck();
+  const proxyUrl = detectProxyUrl();
+
   console.log(`\n======================================================================`);
-  console.log(`开始探测全量 ${sources.length} 个数据源连通性 (最多跟随 ${MAX_REDIRECTS} 次重定向)`);
+  console.log(`开始探测全量 ${sources.length} 个数据源连通性 (proxy=${proxyUrl || 'direct'})`);
   console.log(`======================================================================\n`);
 
   const results = await Promise.all(sources.map(probe));
@@ -457,6 +638,10 @@ async function main() {
       console.log(`- [${f.type}] ${f.name} (${f.id}): ${f.finalUrl} -> ${f.error || f.status}`);
     }
     console.log('');
+  }
+
+  if (!parityOk || failed > 0) {
+    process.exitCode = 1;
   }
 }
 

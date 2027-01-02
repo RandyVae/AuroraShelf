@@ -1,5 +1,16 @@
 # Existing Architectural Decisions
 
+## Zero-VM Code-Level Full-Source Probing & 3-Day Scheduled Automation
+
+Date: 2027-01-02
+
+Status: Implemented, live-verified (`./scripts/run_headless_source_audit.sh` PASSED in 143s with 0 simulators booted), old weekly simulator sidecar replaced with 3-day zero-VM sidecar (`CRON_TZ=Asia/Hong_Kong 0 21 */3 * *`). Client version unchanged at `v2.22.7 (Build 294)`.
+
+Decisions:
+1. **Host-Only 0-VM Default for Source Auditing & Repairs (`AGENTS.md` + global rules 2.6–2.9)**: Routine source connectivity audits, domain/DOM/API/WAF/AES fixes, JS plugin updates, and code-level releases run strictly with 0 booted simulators via `./scripts/run_headless_source_audit.sh` + JVM unit tests + signed Release builds (`assembleRelease` / `build_ios_signed.sh Release`). Serial Release simulators are reserved solely for major UI layout/native rendering changes or explicit user requests.
+2. **Comprehensive 4-Stage Headless Probe (`scripts/run_headless_source_audit.sh`)**: Asserts 0 booted iOS/Android VMs at start and finish, then runs (1) `probe_all_sources.mjs` (57 plugin file SHA-256 + 10 primary mirror parity + 34-endpoint preflight), (2) `tools/plugin-runner/run.mjs --probe-live` (all 52 plugins with `domains` whitelist check, macOS `scutil --proxy` routing via `curl`, honest CF/WAF/auth/429 gate classification, and 1 transient retry), (3) `swift scripts/diagnose_sources.swift` (33 endpoints on Apple native `URLSession`/TLS without iOS Simulator), and (4) Android JVM `FullSystemSourceProbeTest` (19 videos with 12/12 covers, HLS/MP4 bytes & 3-page growth; 10 guest comics with cover + first chapter page image decode; 2 live sources) + `ForumSourcesTest` (lists + live `t66y`/`t906` thread floor parsing).
+3. **Every-3-Days Zero-VM Automation**: Replaced un-enabled `netgrey-weekly-source-audit` with `netgrey-3day-source-probe` (`CRON_TZ=Asia/Hong_Kong 0 21 */3 * *`), auto-fixing broken non-gated sources across Android/iOS/plugins and publishing via 0-VM signed Release pipelines.
+
 ## JMComic Mirror Prioritization, Continuous Hedge Scheduling & Graceful Scramble Fallback (v2.22.7 Build 294)
 
 Date: 2027-01-02

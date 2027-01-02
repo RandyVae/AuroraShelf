@@ -17,9 +17,18 @@ class ForumSourcesTest {
 
         val result = ForumRepository().load(1)
 
-        assertTrue(result.posts.any { it.sourceId == "t66y" })
-        assertTrue(result.posts.any { it.sourceId == "t906" })
+        val t66yPost = result.posts.firstOrNull { it.sourceId == "t66y" }
+        val t906Post = result.posts.firstOrNull { it.sourceId == "t906" }
+        assertTrue("Expected non-empty t66y posts", t66yPost != null)
+        assertTrue("Expected non-empty t906 posts", t906Post != null)
         assertTrue(result.posts.all { it.title.isNotBlank() && it.url.startsWith("https://") })
+
+        listOfNotNull(t66yPost, t906Post).forEach { sample ->
+            val doc = ForumHttp.fetchDocument(sample.url, mobileLayout = false)
+            val detail = ForumThreadParser.parse(doc.outerHtml(), sample.url, sample)
+            println("FORUM_DETAIL_AUDIT source=${sample.sourceId} floors=${detail.floors.size} url=${sample.url}")
+            assertTrue("Expected parsed floors for ${sample.sourceId} thread ${sample.url}", detail.floors.isNotEmpty())
+        }
     }
 
     @Test

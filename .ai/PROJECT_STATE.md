@@ -1,6 +1,17 @@
 # Project State
 
-## 最新工作狀態（2027年1月2日 · 禁漫天堂 API/CDN/對沖競速緊急修復 · v2.22.7 Build 294）
+## 最新工作狀態（2027年1月2日 · 零虛擬機純代碼全源刺探體系＋每 3 天自動刺探排程 · 客戶端維持 v2.22.7 Build 294）
+
+- **規則全面升級（預設 0 虛擬機）**：修訂項目 `AGENTS.md` 與全局準則 2.6–2.9 節，廢除日常測源/修源/發版必須串行開啟 3 台模擬器的舊規，改為宿主机純代碼層全源實網刺探與發版（僅重大 UI 佈局/原生播放器渲染改動或用戶明確要求時才啟用模擬器）。
+- **統一零虛擬機全源刺探腳本 [run_headless_source_audit.sh](file:///Users/itou/Documents/ChatGPT/91pron/scripts/run_headless_source_audit.sh)**（自動斷言 0 模擬器在線）：
+  - `scripts/probe_all_sources.mjs`：新增雙端 57 插件文件 SHA-256 + 10 主鏡像（`manifest v2.22.7`）一致性檢查、同步 19 視頻/11 漫畫/2 直播/2 論壇清單、支持 `scutil --proxy` 系統代理與瞬時重試。
+  - `tools/plugin-runner/run.mjs --probe-live`：補齊 `domains` 白名單檢查、`scutil --proxy` 自動走 `curl`、CF/WAF/429 門禁分類及 1 次瞬時重試，一次實網探測全部 52 個 JS 插件。
+  - `scripts/diagnose_sources.swift`：同步 33 項原生端點（補 `fanvide`/`jcomic`/`manwa`，遷 `baozi`/`jm`，移除 `ikmmh`），直跑 macOS `URLSession`/TLS（0 iOS 模擬器）。
+  - `FullSystemSourceProbeTest.kt` / `ForumSourcesTest.kt`：深化補齊漫畫封面與首章正片字節解碼校驗、`t66y`/`t906` 真實帖子詳情樓層解析（0 Android 模擬器）。
+- **首輪零虛擬機實網全綠（143s，0 模擬器）**：雙端一致性 PASS、Node 預檢 `30 PASS / 4 門禁 / 0 FAIL`、52 插件 `39 PASS / 13 門禁 / 0 FAIL`、macOS `URLSession` `33/33 PASS`、Android JVM `19/19` 視頻（含 `12/12` 封面與 HLS/MP4 首片 `206`）+ `19/19` `[GROW]` + `10/10` 免登漫畫封面與正片圖 + `2/2` 直播 + 論壇 `10/10`（`t66y` 6 樓、`t906` 4 樓）。
+- **定時自動化升級**：移除舊 `netgrey-weekly-source-audit`，新建 **`Netgrey · 每3天零虛擬機全源代碼刺探與自動修復發版`**（`CRON_TZ=Asia/Hong_Kong 0 21 */3 * *`，預設未啟用，待用戶在 Automations Dashboard 開啟）。客戶端源碼無改動，維持 `v2.22.7 (Build 294)` 未重複發布 OTA/TestFlight。
+
+## 历史工作状态（2027年1月2日 · 禁漫天堂 API/CDN/對沖競速緊急修復 · v2.22.7 Build 294）
 
 - **版本號全鏈路同步至 `v2.22.7 (Build 294)`**：`./scripts/publish_ota.sh --check-versions` PASS（涵蓋 v2.22.6 黃果短劇與 iOS HLS 中繼修復）。
 - **禁漫天堂（JM）雙端緊急修復（依用戶指示跳過模擬器驗證直接發佈）**：

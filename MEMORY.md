@@ -23,28 +23,30 @@
 <!-- AUTO:START -->
 - 项目路径：`/Users/itou/Documents/ChatGPT/91pron`
 - 技术栈：build.gradle.kts, Kotlin/Android
-- Git：`main` @ `bea8223`（2026-12-30），未提交 4 个文件
+- Git：`main` @ `4013491`（2027-01-02），未提交 11 个文件
 - 权威记忆文件：
-  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2026-12-30（今天）
-  - `.ai/HANDOFF.md` — 最新交接，最后更新 2026-12-30（今天）
-  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（40 天前）
-  - `.ai/DECISIONS.md` — 关键决策，最后更新 2026-12-30（今天）
-  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（66 天前）
-  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2026-12-30（今天）
+  - `.ai/PROJECT_STATE.md` — 项目状态（当前阶段/目标/进行中），最后更新 2027-01-02（今天）
+  - `.ai/HANDOFF.md` — 最新交接，最后更新 2027-01-02（今天）
+  - `.ai/TASKS.md` — 任务清单，最后更新 2026-11-20（43 天前）
+  - `.ai/DECISIONS.md` — 关键决策，最后更新 2027-01-02（今天）
+  - `.ai/ENVIRONMENT.md` — 环境与构建基线，最后更新 2026-10-25（68 天前）
+  - `AGENTS.md` — Agent 协作规则（自动读取），最后更新 2027-01-02（今天）
 - Codex 全局记忆：该项目 cwd 暂无条目（`~/.codex/memories/` 仅覆盖少数目录）
-- 最后同步：2026-12-30 23:36 by `sync.py`
+- 最后同步：2027-01-02 10:45 by `sync.py`
 <!-- AUTO:END -->
 
 ## 当前状态（Agent 收工前必须更新）
 
 - 当前目标：完善 iOS/Android 漫画、视频、直播、论坛、内置游戏及运营监测体验；严格执行持续交付、双端同步、全源连通性及 UI 防错位核验铁律：(1) 修复 iPhone 缺陷时必须同步排查并修复 iPad/Android 对应实现，严禁单端修复另一端遗留；(2) 修复 Bug 或更新后必须核验全部支持源的连通性与可用性（杜绝单源测试即交付），并全面核验多端多形态 UI 防错位；(3) 无论是 iOS 还是 Android，只要完成新的实质性功能开发、UI 调整或缺陷修复，必须立即执行自动化签名打包并上传发布至 OTA 服务器（`https://bananarey.us/app`，纯净标准 443 端口），递增版本号并全量推送到 Git 远程仓库与 GitHub Release；(4) 服务器严禁保留任何老版本安装包，每次发布执行同名原子覆盖并即时清理远端碎片，确保磁盘空间健康；(5) 模拟器核验必须与交付包一致，严禁使用独立无混淆 Debug 包检验。
-- 当前阶段（2026-12-30 · Build 292 / v2.22.5 · 全源修复＋每周五定时巡检配置＋全通道发布已完成）：完成双端原生来源与 AuroraCore JS 插件全源实网巡检，共修复 8 个失效或降级源（`baozi` 迁移主域至 `www.twmanga.com` 与章回退 `www.twbzmg.com`、`jcomic` 适配 Next.js App Router DOM 及 `*.jcomic.net` `Referer`、`xnxx` iOS `/THUMBNUM/` 归一化对齐 Android、`91porn` 修正 `mf`/`tf` 并前置免登可播「收藏最多」「上月最热」、`hanime1_me` `v1.1.0` 读 `<source data-src>` 恢复 4K/1080p MP4、`iwara_tv` `v1.1.0` 补域名白名单与 `preview` 降权、`kungal_res` `v1.2.0` 迁 SSR HTML 分页/详情、`dlsite_rank` `v1.2.0` 收紧排行选择器），并完成每周五 21:00（`Asia/Hong_Kong`）定时巡检自动化任务配置（默认未启用，待用户在 Automations Dashboard 一键开启）。双活插件已同步：`plugins-sources`（`d11d08c`）、`plugins-metadata`（`d6b4779`）与 `bananarey.us/plugins/` 三端 SHA-256 100% 一致（`52/52` 校验通过）。实测全绿：iOS `27/27` 非门禁视频 `AVPLAYER_AUDIT PASS`、`20/20` 非门禁漫画、`7` 原生 + `4` 非门禁论坛插件、`3/3` 直播、iPad 旋屏 `9/9`；Android `338` 单测通过、`lintDebug`/`lintVitalRelease`/16 KB 对齐/V2+V3 签名、`19/19` 视频 `[PASS]`+`[GROW]`、`10/10` 免登漫画、`2/2` 直播、冷启 `2117ms`/`ZERO_CRASHES`。已全渠道上线：Git `bea8223` / tag `v2.22.5` / GitHub Release `https://github.com/RandyVae/AuroraShelf/releases/tag/v2.22.5`（港式繁体说明，`Netgrey.apk` 157,012,730 B / `Netgrey.ipa` 144,927,459 B）；TestFlight Build `292`（`Upload succeeded.`）；Web OTA `https://bananarey.us/app/`（服务器经 GitHub Release 单流断点续传 + 双向 SHA-256 校验原子切换，`HTTP 200`、`/api/backup/cloud` `401`、远端 `/` 剩 `7.5G`、零残留 `.tmp`）；本地 `cleanup_dev_disk.sh` 完成，0 台模拟器在线，根分区剩 `32 GiB`。
+- 当前阶段（2027-01-02 · 零虚拟机纯代码全源刺探体系上线＋每 3 天自动刺探排程 · 客户端维持 v2.22.7 Build 294）：按用户指令全面废除「日常测源/修源/发版必须开 3 台模拟器」旧规（同步修订项目 [AGENTS.md](file:///Users/itou/Documents/ChatGPT/91pron/AGENTS.md) 与全局准则），落地一键零虚拟机全源刺探脚本 [run_headless_source_audit.sh](file:///Users/itou/Documents/ChatGPT/91pron/scripts/run_headless_source_audit.sh)（自动断言 0 模拟器在线；串联双端 57 文件 SHA-256 与 10 主镜像一致性、34 站 Node HTTP 预检、52 个 JS 插件 `--probe-live`、macOS 原生 Swift `URLSession`/TLS 探针及 Android JVM `FullSystemSourceProbeTest` + `ForumSourcesTest` 覆盖 19 视频封面/播放/翻页、10 免登漫画封面/正片图、2 直播与论坛楼层解析）。首轮实跑 143s 全绿（0 虚拟机）：双端一致性 PASS、34 站 30 PASS / 4 门禁 / 0 FAIL、52 插件 39 PASS / 13 门禁 / 0 FAIL、macOS `URLSession` 33/33 PASS、Android JVM 19/19 视频 + 19/19 `[GROW]` + 10/10 免登漫画封面与正片图 + 2/2 直播 + 论坛 10/10 PASS（`t66y` 6 楼、`t906` 4 楼）。已移除旧周五开模拟器任务，新建 **`Netgrey · 每3天零虛擬機全源代碼刺探與自動修復發版`**（`CRON_TZ=Asia/Hong_Kong 0 21 */3 * *`，待用户在 Automations Dashboard 开启）。客户端业务代码无变更，版本保持 `v2.22.7 (Build 294)` 未重复上传 OTA/TestFlight。
 - 进行中：无。
-- 下一步：待 Randy 在 Automations Dashboard 启用 **`Netgrey · 每週五全源實網巡檢與自動修復發版`**；其余存量非阻塞项同前（游戏大厅补拍、`t66y` 顶栏残余标签、`TelemetryManager.swift:491` 弃用警告、PocketBase SMTP）。
-- 阻塞：无（上游 CAPTCHA/Cloudflare Turnstile、登录墙与年龄确认门禁如实保留不绕过：`jable`/`supjav_com`/`literotica_novel`/`picacg`/`reddit_media`/`myfans_creator`/`fanbox_creator`/`metadata-fanza`/`metadata-javbus`；`ikmmh` 维持下架）。
-- 最近一次更新：2026-12-30 by Antigravity
+- 下一步：待 Randy 在 Automations Dashboard 启用 **`Netgrey · 每3天零虛擬機全源代碼刺探與自動修復發版`**；其余存量非阻塞项同前。
+- 阻塞：无（上游合法门禁诚实保留不绕过：`85po`/`spankbang`/`gedecomix`/`iwara_tv`/`jable`/`supjav_com`/`literotica_novel`/`hanime1_me`/`myfans_creator`/`tikporn_short`/`reddit_media`/`picacg`/`fanbox_creator`/`alist_voice`/`metadata-fanza`/`metadata-javbus`/`ao3_novel` 429 限流；`ikmmh` 维持下架）。
+- 最近一次更新：2027-01-02 by Antigravity
 
 ## 关键决策（日期 + 决定 + 原因；只追加）
+
+- 2027-01-02（Antigravity）：建立零虚拟机纯代码全源刺探体系与每 3 天自动刺探发版机制（客户端维持 `v2.22.7 Build 294`）。(1) **规则切换**：修订项目 `AGENTS.md` 与全局 `~/.gemini/config/plugins/agent-memory/rules/AGENTS.md` 2.6–2.9 节，将日常测源、修源与代码级发版默认路线改为宿主机纯代码 **0 虚拟机**（仅重大 UI 布局/原生播放器渲染改动或用户显式指定时串行启动 Release 模拟器）；(2) **统一工具链**：升级 `tools/plugin-runner/run.mjs`（支持 `scutil --proxy` 自动路由、`domains` 白名单校验、CF/WAF/429 诚实门禁与 1 次瞬时重试的 `--probe-live`），深化 `FullSystemSourceProbeTest.kt`（补齐漫画封面与第一章正片字节解码）与 `ForumSourcesTest.kt`（补齐 `t66y`/`t906` 真实帖子楼层解析），同步 `scripts/diagnose_sources.swift` 与 `scripts/probe_all_sources.mjs`（含双端 57 插件文件 SHA-256 与 10 主镜像一致性检查），新建一键入口 `scripts/run_headless_source_audit.sh`；(3) **首轮实网全绿**：`143s`、0 模拟器在线，全部 4 阶段 `EXIT 0`（双端一致、52 插件 39/13/0、macOS `URLSession` 33/33、JVM 19/19 视频 + 10/10 免登漫画封面与正片 + 2/2 直播 + 论坛 10/10）；(4) **定时自动化**：移除旧 `netgrey-weekly-source-audit`，新建 `Netgrey · 每3天零虛擬機全源代碼刺探與自動修復發版`（`CRON_TZ=Asia/Hong_Kong 0 21 */3 * *`），发现非门禁故障时自动双端修复并走零虚拟机正式签名编译与全渠道同步发版。
 
 - 2026-12-30（Antigravity）：发布 `v2.22.5 (Build 292)`，修复 8 个实网失效/降级源并建立每周五定时巡检机制。(1) **原生双端**：`baozi` 主域由超时 `cn.webmota.com` 迁移至 `www.twmanga.com`（规避 `cn.czmanga.com` 重定向丢参数陷阱）、章节 404 回退至 `www.twbzmg.com`；`jcomic` 适配 Next.js App Router DOM 并注入 `Referer: https://jcomic.net/` 消除 403；`xnxx` iOS 补齐 `/THUMBNUM/` 归一化；`91porn` 修正 `mf`/`tf` 颠倒并将游客可播 `category=mf` / `category=top&m=-1` 前置；(2) **JS 插件双活同步**：`hanime1_me` `v1.1.0` 支持 `<source data-src>`，`iwara_tv` `v1.1.0` 补 `iwara.tv`/`filesq.iwara.tv` 并降权 `preview` 至 `240`，`kungal_res` `v1.2.0` 迁 SSR HTML `/galgame?page=<n>` 与 `/galgame/<id>`，`dlsite_rank` `v1.2.0` 收紧排行选择器；同步 `plugins-sources`（`d11d08c`）、`plugins-metadata`（`d6b4779`）与 `bananarey.us/plugins/`（三端 SHA-256 100% 一致）；(3) **OTA 大包可靠分发**：因本机长连接 `scp` 传 138M 连续断流且远端无 `rsync`，改由远端服务器经 GitHub Release 单流 `curl -C -` 断点续传（`~105 KB/s`，显著快于 4 路并发 `38.6 KB/s`）并在双包 SHA-256 精确匹配后执行单次事务原子切换与清理；(4) **定时巡检**：已创建每周五 21:00（`Asia/Hong_Kong`）自动巡检任务 `Netgrey · 每週五全源實網巡檢與自動修復發版`（默认未启用，待用户在 Automations Dashboard 开启）。
 
